@@ -1,5 +1,11 @@
 # Historique — Visual Web Builder
 
+## 1.1.4-dev.37 — privée
+
+- Update Center : le mouvement vertical du contenu est isolé dans un conteneur de taille naturelle, sans créer de débordement défilable pendant le fondu d’ouverture ou un changement d’état. Le défilement réel des notes reste disponible.
+- Interface des catégories : le débordement horizontal du glissement est masqué uniquement pendant la transition, dans les deux sens. Le défilement vertical et les animations existantes sont conservés.
+- Vérifications Node et test Chromium ciblé ; validation native VS Code à effectuer.
+
 ## 1.1.4-dev.36 — privée
 
 - Vérification silencieuse toutes les 20 secondes en DEV connecté à GitHub, même sans ouvrir la popup ; point et bordure bleus diffusés automatiquement en classique et DM V3. Les vérifications anonymes sont espacées de 2 minutes et les limites GitHub sont respectées.

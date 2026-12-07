@@ -2203,3 +2203,6 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 /* 1.1.4-dev.35 — replace the browser/theme focus outline with the existing blue focus treatment. */
 #__vwb_root #__vwb_search_input:is(:focus,:focus-visible),
 #__vwb_search_panel #__vwb_search_input:is(:focus,:focus-visible){outline:none!important;}
+
+/* 1.1.4-dev.37 — the translating category grid must not create a transient horizontal scrollbar. Keep vertical scrolling and restore normal horizontal overflow after the entrance. */
+#__vwb_root #__vwb_drawer:has(> #__vwb_fields:is(.__vwb_tab_fields_in_forward,.__vwb_tab_fields_in_backward)){overflow-x:hidden!important;}
