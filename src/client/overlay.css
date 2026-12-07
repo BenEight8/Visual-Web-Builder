@@ -2140,3 +2140,33 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 /* An empty, closed CSS search has zero width. Its invisible child must not
    introduce a 4px gap when it moves between the toolbar and the popup. */
 #__vwb_root #__vwb_search_control:not(.open):not(.has-query){gap:0!important;}
+
+/* DEV.29 — Update belongs to the brand, not the action toolbar.
+   All three badge boxes use the same height, without altering title effects. */
+#__vwb_root #__vwb_brand #__vwb_brand_version,
+#__vwb_root #__vwb_brand #__vwb_environment {
+  box-sizing:border-box!important; height:19px!important;
+  display:inline-flex!important;align-items:center!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update {
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  box-sizing:border-box!important;flex:0 0 23px!important;
+  width:23px!important;min-width:23px!important;max-width:23px!important;
+  height:19px!important;min-height:19px!important;max-height:19px!important;
+  margin:0!important;padding:0!important;line-height:1!important;
+  border:1px solid var(--vwb-border)!important;border-radius:5px!important;
+  color:#9ac9ff!important;background:var(--vwb-bg2)!important;box-shadow:none!important;
+  cursor:pointer!important;transition:background .16s ease,border-color .16s ease!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update:hover {
+  border-color:#6aaeff!important;background:var(--vwb-bg3)!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update:focus-visible {
+  outline:2px solid #73baff!important;outline-offset:2px!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update svg {
+  display:block!important;width:13px!important;height:13px!important;pointer-events:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  #__vwb_root #__vwb_brand button#__vwb_update{transition:none!important;}
+}
