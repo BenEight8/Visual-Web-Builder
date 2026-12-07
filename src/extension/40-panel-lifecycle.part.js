@@ -726,6 +726,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
+    if(e.data?.command==='source-sync-refresh'){
+      if(!isTrustedHostMessage(e))return;
+      if(pendingFrame)return;
+      const target=e.data.entry===true?initialUrl:reloadTarget();
+      syncSourceToken(null);startSeamlessReload(target,null,false);return;
+    }
     if(e.data?.command==='source-sync-select'){
       if(!isTrustedHostMessage(e))return;const d=e.data;
       if(pendingFrame||d.token!==currentSourceSyncToken){vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:0,reason:'Aperçu en cours de navigation ou de rechargement.'});return;}
@@ -798,6 +804,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='source-sync-token'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)syncSourceToken(d.token);return;}
     if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
     if(d.__vwbHost==='dm-ui'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'dm-ui',channel:d.channel,ui:d.ui});return;}
     if(d.__vwbHost==='dm-state'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&(!pendingFrame||dmNativeMode))vscode.postMessage({command:'dm-state',channel:d.channel,snapshot:d.snapshot});return;}

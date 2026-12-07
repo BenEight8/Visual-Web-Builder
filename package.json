@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.4-dev.38",
+  "version": "1.1.4-dev.39",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -102,7 +102,7 @@
       },
       {
         "command": "visualWebBuilderDev.sourceSync",
-        "title": "Localiser la sélection dans l’aperçu",
+        "title": "🎯 Localiser dans l’aperçu VWB",
         "category": "Visual Web Builder"
       }
     ],

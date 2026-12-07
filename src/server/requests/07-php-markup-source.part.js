@@ -176,6 +176,30 @@ function sourceSyncRecords(text,phpMode){
   return {masked,scan,records:scan.records.filter(r=>sourceSyncVisibleRecord(r,scan)&&
     (r.closeEnd!==null||SOURCE_SYNC_VOID.has(r.tagName)||/\/\s*>$/.test(masked.slice(r.start,r.end))))};
 }
+// An empty VS Code selection denotes a caret. If it is on indentation or
+// after a tag, use the nearest actual tag on that SAME line, not a parent
+// merely spanning the line. Never expand an explicit nonempty selection.
+function sourceSyncCaretLine(parsed,offset){
+  const {masked,records}=parsed;
+  const start=masked.lastIndexOf('\n',Math.max(-1,offset-1))+1;
+  let end=masked.indexOf('\n',offset);if(end<0)end=masked.length;
+  if(!masked.slice(start,end).trim()||/[\uE000]/.test(masked[offset]||''))return null;
+  if(offset<end&&!/\s/.test(masked[offset]||' '))return null;
+  const candidates=[];
+  for(const r of records){
+    let distance=Infinity;
+    for(const [a,b] of [[r.start,r.end],[r.closeStart,r.closeEnd]]){
+      if(a===null||b===null||a>=end||b<=start)continue;
+      const left=Math.max(a,start),right=Math.min(b,end);
+      const gap=offset<left?masked.slice(offset,left):offset>=right?masked.slice(right,offset):'';
+      if(gap.trim())continue;
+      distance=Math.min(distance,offset<left?left-offset:offset>=right?offset-right:0);
+    }
+    if(Number.isFinite(distance))candidates.push({r,distance});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance);
+  return candidates.length&&(!candidates[1]||candidates[0].distance<candidates[1].distance)?candidates[0].r:null;
+}
 function sourceSyncTouched(parsed,ranges){
   const {masked,scan,records}=parsed,chosen=new Map();
   const intersects=(a,b,r)=>r.start===r.end?a<=r.start&&r.start<b:a<r.end&&r.start<b;
@@ -199,7 +223,22 @@ function sourceSyncTouched(parsed,ranges){
     });
     if(hits)chosen.set(r.id,r);
   }
+  // Evaluate empty ranges independently so a multicursor on indentation
+  // is not lost when another cursor already found an element.
+  for(const range of ranges)if(range.start===range.end){
+    const exact=sourceSyncExactCaret(parsed,range.start);
+    if(!exact){const nearby=sourceSyncCaretLine(parsed,range.start);if(nearby)chosen.set(nearby.id,nearby);}
+  }
   return [...chosen.values()];
+}
+function sourceSyncExactCaret(parsed,offset){
+  const {masked,scan,records}=parsed;
+  for(const r of records){
+    if(offset>=r.start&&offset<r.end||r.closeStart!==null&&offset>=r.closeStart&&offset<r.closeEnd)return true;
+    if(r.closeStart===null||offset<r.end||offset>=r.closeStart||/[\s\uE000]/.test(masked[offset]||' '))continue;
+    if(!r.children.some(id=>{const c=scan.byId.get(id);return c&&offset>=c.start&&offset<(c.closeEnd??c.end);}))return true;
+  }
+  return false;
 }
 function sourceSyncReadGraph(session,route,rendered){
   const workspace=fs.realpathSync(session.rootDir);
@@ -295,8 +334,14 @@ function sourceSyncPhpMatch(template,actual){
   // its source ancestry or a full, at least two-level document chain.
   return template.chain.some(sourceSyncIdentity)||template.chain.length>=3;
 }
+function sourceSyncFileEntry(snapshot,file){
+  const key=previewFileKey(file);
+  for(const [name,entry] of snapshot.files)if(previewFileKey(name)===key)return {name,entry};
+  return null;
+}
 function sourceSyncResolve(snapshot,file,ranges){
-  const selected=snapshot.files.get(file);if(!selected)return {ids:[],reason:'Ce fichier ne participe pas à cet aperçu.'};
+  const match=sourceSyncFileEntry(snapshot,file);if(match)file=match.name;
+  const selected=match?.entry;if(!selected)return {ids:[],reason:'Ce fichier ne participe pas à cet aperçu.'};
   for(const [name,entry] of snapshot.files){
     try{if(sourceSyncHash(fs.readFileSync(name,'utf8').replace(/^\uFEFF/,''))!==entry.hash)return {ids:[],reason:'Le code a changé : actualise l’aperçu puis réessaie.'};}
     catch(_){return {ids:[],reason:'Un fichier source a disparu : actualise l’aperçu.'};}
@@ -325,6 +370,32 @@ function sourceSyncResolve(snapshot,file,ranges){
   }
   return {ids,sourceCount:targets.length,missing:targets.length-found.size,reason:ids.length?'':'Aucune occurrence PHP rendue et non ambiguë n’a été identifiée.'};
 }
+function sourceSyncCandidates(file,text,ranges){
+  const candidates=[],related=[];let reason='Aucun aperçu correspondant.';
+  for(const session of previewSessions.values()){
+    if(session.disposed||!session.panel)continue;
+    const snapshot=session.sourceSyncRenders?.get(session.sourceSyncActive);
+    const match=snapshot&&sourceSyncFileEntry(snapshot,file);
+    const entryMatches=previewFileKey(session.entryHtml)===previewFileKey(file);
+    if(!match&&!entryMatches)continue;
+    related.push({session,snapshot,match,entryMatches});
+    if(!match){reason='Aperçu en cours de chargement ou autre page affichée.';continue;}
+    if(match.entry.text!==text){reason='Le code ne correspond plus au rendu.';continue;}
+    const result=sourceSyncResolve(snapshot,file,ranges);
+    if(result.ids.length)candidates.push({session,snapshot,result});else if(result.reason)reason=result.reason;
+  }
+  return {candidates,related,reason};
+}
+async function sourceSyncWait(session,file,previous=null,timeout=12000){
+  const deadline=Date.now()+timeout;
+  while(!session.disposed&&Date.now()<deadline){
+    const token=session.sourceSyncActive,snapshot=session.sourceSyncRenders?.get(token);
+    if(token&&token!==previous&&snapshot&&sourceSyncFileEntry(snapshot,file))return snapshot;
+    await new Promise(resolve=>setTimeout(resolve,80));
+  }
+  return null;
+}
+let sourceSyncEditorSerial=0;
 async function sourceSyncFromEditor(){
   const warn=message=>vscode.window.showWarningMessage('VWB Source Sync · '+message);
   try{
@@ -334,23 +405,43 @@ async function sourceSyncFromEditor(){
     if(doc.isDirty)return warn('Enregistre le fichier puis actualise l’aperçu.');
     const file=fs.realpathSync(doc.uri.fsPath),text=doc.getText();
     const ranges=editor.selections.map(s=>({start:doc.offsetAt(s.start),end:doc.offsetAt(s.end)}));
-    const candidates=[];let reason='Ouvre un aperçu VWB contenant ce fichier.';
-    for(const session of previewSessions.values()){
-      if(session.disposed||!session.panel)continue;
-      const snapshot=session.sourceSyncRenders?.get(session.sourceSyncActive);
-      if(!snapshot||!snapshot.files.has(file))continue;
-      if(snapshot.files.get(file).text!==text){reason='Le code ne correspond plus au rendu : actualise l’aperçu.';continue;}
-      const result=sourceSyncResolve(snapshot,file,ranges);
-      if(result.ids.length)candidates.push({session,snapshot,result});else if(result.reason)reason=result.reason;
+    const serial=++sourceSyncEditorSerial;
+    const current=()=>serial===sourceSyncEditorSerial&&!doc.isDirty&&doc.getText()===text;
+    const parsed=sourceSyncRecords(text,/\.(?:php|phtml|inc)$/i.test(file));
+    if(!sourceSyncTouched(parsed,ranges).length)return warn('Aucune balise HTML complète et identifiable à cet emplacement.');
+    let lookup=sourceSyncCandidates(file,text,ranges);
+    if(!lookup.candidates.length){
+      // A stale existing view is refreshed once. A source file that is not
+      // part of any open view gets its own normal VWB preview automatically.
+      const related=lookup.related.find(x=>x.entryMatches)||lookup.related.find(x=>x.match&&(!x.snapshot||x.match.entry.text!==text||lookup.reason.includes('actualise')));
+      if(related){
+        const {session,snapshot,entryMatches,match}=related;
+        if(!session.panel.visible)session.panel.reveal(undefined,true);
+        const previous=session.sourceSyncActive;
+        if(!match||match.entry.text!==text||lookup.reason.includes('actualise')){
+          const sent=await session.panel.webview.postMessage({command:'source-sync-refresh',entry:entryMatches&&!match});
+          if(!sent)return warn('Aperçu indisponible.');
+          vscode.window.setStatusBarMessage('VWB Source Sync · actualisation de l’aperçu…',4000);
+          await sourceSyncWait(session,file,previous);
+        }
+      }else if(!lookup.related.length&&/\.(?:html?|php)$/i.test(file)){
+        vscode.window.setStatusBarMessage('VWB Source Sync · ouverture de l’aperçu…',4000);
+        const session=await openPreviewForUri(doc.uri,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:true});
+        await sourceSyncWait(session,file);
+      }
+      if(!current())return;
+      lookup=sourceSyncCandidates(file,text,ranges);
     }
-    if(!candidates.length)return warn(reason);
+    const {candidates,reason}=lookup;
+    if(!candidates.length)return warn(reason==='Aucun aperçu correspondant.'?'Impossible de retrouver ce fichier dans un aperçu VWB.':reason);
     let chosen=candidates[0];
     if(candidates.length>1){
       const rows=candidates.map(c=>({label:c.session.panel.title||path.basename(c.session.entryHtml),description:c.session.id===activeSessionId?'Aperçu actif':path.basename(c.snapshot.page),detail:c.result.ids.length+' occurrence(s) · '+path.relative(c.session.rootDir,c.snapshot.page),candidate:c}));
       const picked=await vscode.window.showQuickPick(rows,{placeHolder:'Dans quel aperçu localiser la sélection ?'});if(!picked)return;chosen=picked.candidate;
     }
     const {session,snapshot,result}=chosen;
-    if(session.disposed||session.sourceSyncActive!==snapshot.token||doc.isDirty||doc.getText()!==text)return warn('Le document a changé : recommence la localisation.');
+    if(!current())return;
+    if(session.disposed||session.sourceSyncActive!==snapshot.token)return warn('Le document a changé : recommence la localisation.');
     const panel=session.panel;
     // Explicit navigation to the preview, not automatic activation on a DM edit.
     if(!panel.visible||!session.detached)panel.reveal(undefined,false);

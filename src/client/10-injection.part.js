@@ -8,7 +8,7 @@ function injectBuilder(input, runtimeConfig = {}, session = null) {
     previewHostHandshake: !!session, detachedAtBoot: !!session?.detached,
     // Le jeton n'est jamais inclus dans les snapshots de sites externes.
     __vwbRequestToken: runtimeConfig.externalReadOnly ? '' : activePreviewRequestToken };
-  const inject = `\n<style id="__vwb_overlay_styles">${overlayCss()}</style>\n<script id="__vwb_overlay_script" data-vwb-source-signature="${clientConfig.sourceSignature}"${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>${clientScript(clientConfig)}</script>\n`;
+  const inject = `\n<style id="__vwb_overlay_styles">${overlayCss()}</style>\n<script id="__vwb_overlay_script" data-vwb-source-signature="${clientConfig.sourceSignature}" data-vwb-source-sync="${sourceSyncToken||''}"${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>${clientScript(clientConfig)}</script>\n`;
   let output = annotated.html;
   // Native JS dialogs are suppressed in cross-origin Chromium iframes. Install
   // the synchronous bridge before site scripts; keep native browser previews untouched.
