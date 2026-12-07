@@ -103,3 +103,14 @@ test('failed checksum never turns the badge green or permits installation',async
  const id=p.msgs.at(-1).instance;await h.service.action(p,id,'download');assert.equal(h.service.getState().phase,'error');assert.equal(h.service.getState().indicator,'download');await h.service.action(p,id,'install');assert.equal(h.installed,0);
  }finally{h.service.dispose();}
 });
+
+test('blue and green states share the same pulse and cross the trusted preview bridges',async()=>{
+ const path=require('node:path');
+ const read=p=>fs.readFile(path.join(__dirname,'..',p),'utf8');
+ const [classic,dm,client,css,popup]=await Promise.all(['src/extension/40-panel-lifecycle.part.js','src/extension/45-detached-mode.part.js','src/client/runtime/00-bootstrap.part.jsfrag','src/client/overlay.css','src/extension/update-popup.js'].map(read));
+ assert.ok(classic.includes('available:updateAvailable,stage:updateStage'));assert.ok(dm.includes("['none','download','install','reload'].includes(d.stage)"));
+ assert.ok(client.includes("classList.toggle('vwb-update-ready',stage==='install'||stage==='reload')"));
+ assert.ok(css.includes('--vwb-update-dot:#69b8ff'));assert.ok(css.includes('--vwb-update-dot:#67d6a0'));
+ assert.ok(css.includes('vwb-update-enter .24s ease both,vwb-update-pulse 2.2s'));
+ assert.ok(popup.includes("s.phase==='ready'?'Installer':'Télécharger'"));
+});
