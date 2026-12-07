@@ -23,19 +23,36 @@ test('horizontal resize uses latest sample once per frame without persisting dur
  assert.equal(props.get('--vwb-panel-width'),'860px');assert.equal(layouts,1);assert.equal(docks,1);assert.equal(categories,0);assert.equal(stored,0);
  vm.runInContext('persistPanelWidth()',sandbox);assert.equal(stored,1);
 });
-test('update tooltip is suppressed on click and blur; native focus cannot resurrect it',()=>{
+test('update tooltip needs real hover, hides on popup open, click or blur',()=>{
  const s=read('src/client/runtime/04-floating-panel.part.jsfrag');
- assert.ok(s.includes("updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;hideActionTooltip();},true)"));
  assert.ok(s.includes('b!==opacityToggle&&b!==updateTipButton&&!actionTipBlocked(b)'));
- assert.ok(s.includes('target===updateTipButton&&(updateTipNeedsMove||!vwbUiHovered(target))'));
+ assert.ok(s.includes('target===updateTipButton&&!updateActuallyHovered()'));
  const a=s.indexOf('  const updateTipButton='),b=s.indexOf("  actionTipScope.querySelectorAll('[title]')",a);
  assert.ok(a>=0&&b>a);
- const handlers={},windowHandlers={};let hide=0,activate=0;
- const button={addEventListener:(type,fn)=>handlers[type]=fn};
- const ctx={root:{querySelector:()=>button},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn},actionTipTarget:button,hideActionTooltip:()=>hide++,activateActionTooltip:()=>activate++};
+ const handlers={},windowHandlers={},docHandlers={};let hide=0,activate=0;
+ const button={addEventListener:(type,fn)=>handlers[type]=fn,getBoundingClientRect:()=>({left:10,right:30,top:10,bottom:30}),contains:()=>false};
+ const ctx={root:{querySelector:()=>button},window:{parent:{},addEventListener:(type,fn)=>windowHandlers[type]=fn},document:{hidden:false,addEventListener:(type,fn)=>docHandlers[type]=fn},updatePopupOpen:false,actionTipTarget:button,hideActionTooltip:()=>hide++,activateActionTooltip:()=>activate++,vwbUiHitAt:()=>button,vwbUiHovered:()=>true,MutationObserver:class{observe(){}}};
  vm.createContext(ctx);vm.runInContext(s.slice(a,b),ctx);
- handlers.click();assert.equal(hide,1);handlers.pointermove({isTrusted:false,pointerType:'mouse'});assert.equal(activate,0);
- handlers.pointermove({isTrusted:true,pointerType:'mouse'});assert.equal(activate,1);
- windowHandlers.blur();assert.equal(hide,2);handlers.pointermove({isTrusted:true,pointerType:'touch'});assert.equal(activate,1);
- handlers.pointermove({isTrusted:true,pointerType:'mouse'});assert.equal(activate,2);
+ const event=(type,opts={})=>({type,isTrusted:true,pointerType:'mouse',clientX:20,clientY:20,...opts});
+ handlers.pointerenter(event('pointerenter'));assert.equal(activate,1);
+ handlers.click();assert.equal(hide,1);handlers.pointerenter(event('pointerenter'));assert.equal(activate,1);
+ handlers.pointermove(event('pointermove',{isTrusted:false}));assert.equal(activate,1);
+ handlers.pointermove(event('pointermove',{clientX:90}));assert.equal(activate,1);
+ handlers.pointermove(event('pointermove'));assert.equal(activate,2);
+ ctx.updatePopupOpen=true;windowHandlers.message({source:ctx.window.parent,data:{__vwbUpdatePopupOpen:true,open:true}});assert.equal(hide,2);
+ handlers.pointermove(event('pointermove'));assert.equal(activate,2);
+ ctx.updatePopupOpen=false;windowHandlers.message({source:ctx.window.parent,data:{__vwbUpdatePopupOpen:true,open:false}});
+ handlers.pointerenter(event('pointerenter'));assert.equal(activate,2);
+ handlers.pointermove(event('pointermove'));assert.equal(activate,3);
+ windowHandlers.blur();handlers.pointermove(event('pointermove',{pointerType:'touch'}));assert.equal(activate,3);
+ handlers.pointermove(event('pointermove'));assert.equal(activate,4);
+});
+test('update button uses shared tooltip label, popup text is not selectable',()=>{
+ const client=read('src/client/runtime/00-bootstrap.part.jsfrag'),popup=read('src/extension/update-popup.js');
+ assert.match(client,/id="__vwb_update"[^>]+data-vwb-action-tip="Mises à jour VWB"/);
+ assert.ok(client.includes("updateStatusButton.setAttribute('data-vwb-action-tip',label)"));
+ assert.ok(popup.includes('-webkit-user-select:none!important;user-select:none!important'));
+ assert.ok(popup.includes("card.addEventListener('selectstart',e=>e.preventDefault())"));
+ assert.ok(popup.includes("e.metaKey||e.ctrlKey"));
+ assert.ok(popup.includes('overflow:auto'));
 });

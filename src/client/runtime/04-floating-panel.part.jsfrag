@@ -484,8 +484,8 @@
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
   function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
-  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
-  function actionTipBlocked(target){return copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
+  function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
+  function actionTipBlocked(target){return !!(target===updateTipButton&&updatePopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
     if(!target||!target.isConnected||actionTipBlocked(target))return;
     if(menuTipButton(target)){
@@ -538,7 +538,7 @@
   document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearReloadTipPoint();},true);
   window.addEventListener('blur',clearReloadTipPoint);
   window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbHostCommand!=='restore-action-hover')return;const p=e.data.point;if(!p||![p.x,p.y].every(Number.isFinite)||document.hidden)return;
-    const el=reloadTipAt(p.x,p.y);if(!el||reloadTipKey(el)!==p.key||actionTipBlocked(el))return;
+    const el=reloadTipAt(p.x,p.y);if(!el||el===updateTipButton||reloadTipKey(el)!==p.key||actionTipBlocked(el))return;
     const tip=actionTipText(el);if(!tip)return;reloadTipPointer={x:p.x,y:p.y};
     if(actionTipTarget!==el)hideActionTooltip();actionTipTarget=el;renderActionTipContent(el,tip);positionActionTooltip(el);
     actionTooltip.classList.add('__vwb_reload_tip_restoring','show');publishReloadTip();requestAnimationFrame(()=>requestAnimationFrame(()=>actionTooltip.classList.remove('__vwb_reload_tip_restoring')));
@@ -612,10 +612,30 @@
   reloadTipObserver.observe(navReload,{attributes:true,attributeFilter:['aria-label']});
   const actionTipScope=root;
   const updateTipButton=root.querySelector('#__vwb_update');
-  let updateTipNeedsMove=false;
-  updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;hideActionTooltip();},true);
-  updateTipButton.addEventListener('pointermove',e=>{if(!e.isTrusted||e.pointerType==='touch')return;if(updateTipNeedsMove){updateTipNeedsMove=false;activateActionTooltip(updateTipButton,65);}});
-  window.addEventListener('blur',()=>{updateTipNeedsMove=true;if(actionTipTarget===updateTipButton)hideActionTooltip();});
+  let updateTipNeedsMove=false,updateHoverPoint=null;
+  function updateActuallyHovered(){
+    if(!updateHoverPoint||document.hidden||updatePopupOpen||updateTipNeedsMove)return false;
+    const {x,y}=updateHoverPoint,r=updateTipButton.getBoundingClientRect();
+    if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;
+    const hit=vwbUiHitAt(x,y);
+    return hit?hit===updateTipButton||updateTipButton.contains(hit):vwbUiHovered(updateTipButton);
+  }
+  function noteUpdateHover(e){
+    if(!e.isTrusted||e.pointerType==='touch'||updatePopupOpen)return;
+    if(updateTipNeedsMove&&e.type!=='pointermove')return;
+    updateTipNeedsMove=false;updateHoverPoint={x:e.clientX,y:e.clientY};
+    if(updateActuallyHovered())activateActionTooltip(updateTipButton,65);
+  }
+  function clearUpdateHover(){updateHoverPoint=null;if(actionTipTarget===updateTipButton)hideActionTooltip();}
+  updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;clearUpdateHover();},true);
+  updateTipButton.addEventListener('pointerenter',noteUpdateHover);
+  updateTipButton.addEventListener('pointermove',noteUpdateHover);
+  updateTipButton.addEventListener('pointerleave',()=>{updateTipNeedsMove=false;clearUpdateHover();});
+  window.addEventListener('blur',()=>{updateTipNeedsMove=true;clearUpdateHover();});
+  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbUpdatePopupOpen!==true)return;updateTipNeedsMove=true;clearUpdateHover();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){updateTipNeedsMove=true;clearUpdateHover();}});
+  const updateTipObserver=new MutationObserver(()=>{if(actionTipTarget===updateTipButton&&updateActuallyHovered()&&actionTooltip.classList.contains('show')){renderActionTipContent(updateTipButton,actionTipText(updateTipButton));scheduleActionTipPosition();}});
+  updateTipObserver.observe(updateTipButton,{attributes:true,attributeFilter:['data-vwb-action-tip']});
   actionTipScope.querySelectorAll('[title]').forEach(syncActionTitle);
   const actionTitleObserver=new MutationObserver(function(records){records.forEach(function(rec){if(rec.type==='attributes'&&rec.attributeName==='title')syncActionTitle(rec.target);});});
   actionTitleObserver.observe(actionTipScope,{subtree:true,attributes:true,attributeFilter:['title']});
@@ -628,13 +648,13 @@
     // the moving grip. They must not replace its already visible tooltip.
     if(STATE.menuResizing&&target!==resizeHandle)return;
     if(!target||!target.isConnected||target===actionTipTarget||actionTipBlocked(target))return;
-    if(target===updateTipButton&&updateTipNeedsMove)return;
+    if(target===updateTipButton&&!updateActuallyHovered())return;
     hideActionTooltip();actionTipTarget=target;
     const isVersion=target.id==='__vwb_brand_version';
     if(isVersion)beginVersionGlow(target);
     const reveal=function(){
       if(actionTipTarget!==target||!target.isConnected||actionTipBlocked(target))return;
-      if(target===updateTipButton&&(updateTipNeedsMove||!vwbUiHovered(target)))return;
+      if(target===updateTipButton&&!updateActuallyHovered()){hideActionTooltip();return;}
       if(target.id==='__vwb_environment'&&!environmentActuallyHovered())return;
       const tip=actionTipText(target);if(!tip)return;
       if(isVersion){

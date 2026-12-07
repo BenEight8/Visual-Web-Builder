@@ -7,7 +7,7 @@ function mountUpdatePopup(send){
  const scope=host.attachShadow({mode:'closed'}),style=document.createElement('style');
  style.textContent=`
 :host{color-scheme:dark;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e9edf4}
-*{box-sizing:border-box}button{font:inherit}
+*,*::before,*::after{box-sizing:border-box;-webkit-user-select:none!important;user-select:none!important}button{font:inherit}
 .card{background:linear-gradient(145deg,#1b2432,#181f2a);border:1px solid #46566b;border-radius:13px;box-shadow:0 20px 70px #0008;padding:16px;max-height:var(--popup-height,520px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;animation:enter .18s cubic-bezier(.16,1,.3,1) both}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:14px}.icon{color:#83b9ff;font-size:23px;line-height:1}.title{font-weight:700;font-size:16px;flex:1;margin:0}.close{background:transparent;color:#a8b4c5;border:0;border-radius:5px;font-size:22px;line-height:1;padding:2px 6px;cursor:pointer}.close:hover{color:white;background:#34445a}
 .meta{display:flex;align-items:center;gap:6px;margin:0 0 15px;color:#aab8ca;font-size:11px}.chip{padding:2px 6px;border:1px solid #405977;border-radius:5px;color:#9ac9ff;background:#263a54}.channel{color:#cdbdf6;background:#302b44;border-color:#594a77}.label{display:inline-block;font-size:12px;padding:4px 8px;border-radius:15px;background:#1d3853;color:#8abfff;margin-bottom:13px}
@@ -45,7 +45,8 @@ function mountUpdatePopup(send){
   top.append(node('span','icon','⇩'),node('h1','title','Mise à jour de VWB'),closeBtn);
   const meta=node('div','meta');version=node('span','chip');channel=node('span','chip channel');meta.append(version,channel);
   body=node('div');body.setAttribute('aria-live','polite');actions=node('div','actions');card.append(top,meta,body,actions);scope.appendChild(card);
-  card.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'){e.preventDefault();close();}});
+  card.addEventListener('selectstart',e=>e.preventDefault());
+  card.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'){e.preventDefault();close();}else if(e.isTrusted&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='a'){e.preventDefault();e.stopPropagation();}});
   host.style.display='block';
  }
  function render(s){
