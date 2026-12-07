@@ -67,10 +67,10 @@ const t=mod.exports.test;
   fs.writeFileSync(inc,"<?php $title='Après sauvegarde';");t.noteWorkspaceDocumentChange(inc,false,true,true);assert.equal(s.changeVersion,version+1);assert.equal(s.lastWorkspaceChange.kind,'php');
   r=await request('/index.php');assert.match(await r.text(),/>Après sauvegarde<\/h1>/);
   for(const route of ['/__vwb/style','/__vwb/html','/__vwb/gesture','/__vwb/style-batch','/__vwb/reveal-source']){r=await request(route,{method:'POST',headers:{'content-type':'application/json','x-vwb-session':s.requestToken},body:'{}'});assert.equal(r.status,403,route);}
-  const fallbackInfo=await call('php-css-source',{href:base+'/includes/assets/nested.css',selector:'nav',ancestors:[]});assert.equal(fallbackInfo.ok,true,JSON.stringify(fallbackInfo));assert.equal(fallbackInfo.properties[0].value,'flex');
-  const ambiguousInfo=await call('php-css-source',{href:base+'/includes/sub/assets/nested.css',selector:'nav',ancestors:[]});assert.equal(ambiguousInfo.ok,false);
   const cssFile=path.join(root,'style.css'),originalPhp=fs.readFileSync(src,'utf8');
   const call=async(route,payload,token=s.requestToken)=>{const response=await request('/__vwb/'+route,{method:'POST',headers:{'content-type':'application/json','x-vwb-session':token},body:JSON.stringify(payload)});return{status:response.status,...await response.json()};};
+  const fallbackInfo=await call('php-css-source',{href:base+'/includes/assets/nested.css',selector:'nav',ancestors:[]});assert.equal(fallbackInfo.ok,true,JSON.stringify(fallbackInfo));assert.equal(fallbackInfo.properties[0].value,'flex');
+  const ambiguousInfo=await call('php-css-source',{href:base+'/includes/sub/assets/nested.css',selector:'nav',ancestors:[]});assert.equal(ambiguousInfo.ok,false);
   const rule={href:base+'/style.css',selector:'h1',ancestors:[]};
   const info=await call('php-css-source',rule);assert.equal(info.ok,true,JSON.stringify(info));assert.equal(info.properties[0].value,'red');
   const reveal=await call('php-css-reveal',{...rule,digest:info.digest});assert.equal(reveal.ok,true,JSON.stringify(reveal));assert.equal(reveal.line,1);assert.equal(vscode.lastRevealed.file,cssFile);assert.equal(vscode.lastRevealed.range.start.offset,0);assert.equal((await call('php-css-reveal',{...rule,digest:'stale'})).ok,false);assert.equal((await call('php-css-reveal',{...rule,href:base+'/index.php',digest:info.digest})).ok,false);assert.equal((await call('php-css-reveal',{...rule,digest:info.digest},'bad')).status,403);
