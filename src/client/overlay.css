@@ -2170,3 +2170,19 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 @media(prefers-reduced-motion:reduce){
   #__vwb_root #__vwb_brand button#__vwb_update{transition:none!important;}
 }
+
+/* DEV.29 — consistent active outline for the three popup controls. */
+#__vwb_root #__vwb_search_control.open #__vwb_search_toggle,
+#__vwb_root #__vwb_family_row #__vwb_dom_search[aria-expanded="true"],
+#__vwb_root #__vwb_actions #__vwb_opacity_toggle[aria-expanded="true"]{
+  border-color:color-mix(in srgb,var(--vwb-accent) 70%,var(--vwb-border))!important;
+  background:color-mix(in srgb,var(--vwb-accent) 14%,var(--vwb-bg2))!important;
+  box-shadow:none!important;
+}
+#__vwb_root #__vwb_family_row #__vwb_dom_search,
+#__vwb_root #__vwb_actions #__vwb_opacity_toggle{transition:background .16s ease,border-color .16s ease!important;}
+@media(prefers-reduced-motion:reduce){
+  #__vwb_root #__vwb_family_row #__vwb_dom_search,
+  #__vwb_root #__vwb_actions #__vwb_opacity_toggle{transition:none!important;}
+}
+:host(.__vwb_dm_idle) #__vwb_root #__vwb_brand #__vwb_environment{display:none!important;}

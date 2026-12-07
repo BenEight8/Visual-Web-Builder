@@ -66,6 +66,9 @@
     if(hoverInfo.classList.contains('show')&&STATE.hoverInfoTarget&&document.contains(STATE.hoverInfoTarget))renderHoverInfo(STATE.hoverInfoTarget,STATE.hoverInfoX,STATE.hoverInfoY);
   }
   const domSearchButton=root.querySelector('#__vwb_dom_search');
+  function syncDomSearchExpanded(){domSearchButton.setAttribute('aria-expanded',String(domSearchPanel.classList.contains('open')));}
+  syncDomSearchExpanded();
+  new MutationObserver(syncDomSearchExpanded).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
   const domSearchCount=domSearchPanel.querySelector('#__vwb_dom_search_count');
   let domSearchMatches=[],domSearchShown=0;
   let domTreeRoots=[],domTreeChildren=new Map(),domTreeDepth=new Map(),domTreeMatched=new Set(),domTreeCollapsed=new WeakSet(),domTreeQuery="";
@@ -105,9 +108,9 @@
   function showDomSearch(){
     if(NATIVE_DM&&!domSearchPanel.classList.contains('open'))nativeSend('tree');
     if(EXTERNAL_BROWSER){notice.textContent='La recherche DOM nécessite le mode Inspecteur pour les pages externes.';return;} // Recherche de consultation autorisée en Édition OFF.
-    if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
+    if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');syncDomSearchExpanded();hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
     hideActionTooltip();
-    domSearchSide='';domSearchPanel.classList.add('open');renderDomSearch();positionDomSearch();
+    domSearchSide='';domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
     clearDomSearchPointerHighlight();
     // La fenêtre passe de visibility:hidden à visible. Le focus immédiat
     // pouvait échouer avant le calcul CSS (↑/↓ et Entrée semblaient inactifs).

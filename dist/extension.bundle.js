@@ -6671,7 +6671,7 @@ function clientScript(config = {}) {
   if(SAVED_PANEL_HIDDEN)root.style.display='none';
   root.innerHTML = '<div id="__vwb_shell">'+
     '<div id="__vwb_resize_handle" title="Glisser pour redimensionner le menu"><span></span></div>'+
-    '<div id="__vwb_top"><div id="__vwb_brand"><span id="__vwb_brand_name"><svg id="__vwb_brand_logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1-2.4 2.1m-1.6-4.7-2.8 5.4"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4m13.6 0h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg><span class="__vwb_brand_label">Visual Web Builder</span></span> <span id="__vwb_brand_version">V'+String(CONFIG.extensionVersion||'0.7.8')+'</span><button id="__vwb_update" class="icon" type="button" title="Mises à jour VWB DEV" aria-label="Mises à jour VWB DEV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg></button><span id="__vwb_environment" tabindex="0"></span></div><div id="__vwb_family_row"><button id="__vwb_dom_search" class="icon" title="Rechercher un élément HTML (DOM)" aria-label="Rechercher un élément HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21M10.5 7v7M7 10.5h7"></path></svg></button><div id="__vwb_breadcrumbs" aria-label="Fil d’Ariane DOM"><span class="__vwb_canvas_label">Clique un élément</span></div></div><div id="__vwb_source"></div><div id="__vwb_loading" aria-live="polite"><span class="spin">/</span><span class="label">Chargement</span><span class="percent" aria-label="Progression par étapes">~ 0%</span><button class="cancel" type="button" aria-label="Annuler le chargement"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div id="__vwb_actions">'+
+    '<div id="__vwb_top"><div id="__vwb_brand"><span id="__vwb_brand_name"><svg id="__vwb_brand_logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1-2.4 2.1m-1.6-4.7-2.8 5.4"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4m13.6 0h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg><span class="__vwb_brand_label">Visual Web Builder</span></span> <span id="__vwb_brand_version">V'+String(CONFIG.extensionVersion||'0.7.8')+'</span><button id="__vwb_update" class="icon" type="button" title="Mises à jour VWB DEV" aria-label="Mises à jour VWB DEV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg></button><span id="__vwb_environment" tabindex="0"></span></div><div id="__vwb_family_row"><button id="__vwb_dom_search" class="icon" type="button" aria-expanded="false" aria-controls="__vwb_dom_search_panel" title="Rechercher un élément HTML (DOM)" aria-label="Rechercher un élément HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21M10.5 7v7M7 10.5h7"></path></svg></button><div id="__vwb_breadcrumbs" aria-label="Fil d’Ariane DOM"><span class="__vwb_canvas_label">Clique un élément</span></div></div><div id="__vwb_source"></div><div id="__vwb_loading" aria-live="polite"><span class="spin">/</span><span class="label">Chargement</span><span class="percent" aria-label="Progression par étapes">~ 0%</span><button class="cancel" type="button" aria-label="Annuler le chargement"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div id="__vwb_actions">'+
     '<button id="__vwb_nav_back" class="icon __vwb_nav_btn" type="button" title="Page précédente" aria-label="Page précédente">←</button><button id="__vwb_nav_forward" class="icon __vwb_nav_btn" type="button" title="Page suivante" aria-label="Page suivante">→</button><button id="__vwb_nav_reload" class="icon __vwb_nav_btn" type="button" title="Recharger la page (Ctrl+R / Cmd+R)" aria-label="Recharger">↻</button><span class="__vwb_action_sep" aria-hidden="true"></span><div id="__vwb_search_control"><div id="__vwb_search_shell"><input id="__vwb_search_input" type="text" autocomplete="off" spellcheck="false" placeholder="Rechercher une option…" aria-label="Recherche VWB"><span id="__vwb_search_ghost" aria-hidden="true"></span><button id="__vwb_search_clear" type="button" title="Effacer la recherche">×</button></div><button id="__vwb_search_toggle" class="icon" title="Rechercher une option dans VWB" aria-label="Rechercher"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.25"></circle><path d="M12.5 12.5L17 17"></path></svg></button></div><button id="__vwb_undo" class="icon" title="Annuler">↶</button><button id="__vwb_redo" class="icon" title="Rétablir">↷</button><button id="__vwb_reveal" title="Voir le code HTML de l’élément sélectionné, sinon la dernière modification.">Source</button>'+(NATIVE_DM?'<button id="__vwb_dm_start" class="icon active" type="button" title="Rattacher VWB au site web" aria-label="Rattacher VWB au site web" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M21 3l-9 9M12 6v6h6"/></svg></button>':(!EXTERNAL_READONLY||PHP_PREVIEW)?'<button id="__vwb_dm_start" class="icon" type="button" title="Détacher VWB du site web" aria-label="Détacher VWB du site web"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M15 3h6v6M21 3l-9 9"/></svg></button>':'')+'<button id="__vwb_toggle" class="active">Édition ON</button><button id="__vwb_collapse">Réduire</button><button id="__vwb_opacity_toggle" class="icon" type="button" title="Opacité de VWB et des barres URL/Zoom" aria-label="Régler l’opacité de VWB" aria-expanded="false" aria-controls="__vwb_opacity_panel">◐</button><button id="__vwb_hide" title="Masquer le panneau VWB" aria-label="Masquer le panneau VWB">Masquer</button></div></div>'+
     '<div id="__vwb_tabs"></div><div id="__vwb_drawer"><div id="__vwb_fields"></div></div>'+
     '<div id="__vwb_statusbar" role="status" aria-live="polite"><span id="__vwb_notice_drag" aria-hidden="true">!</span><span id="__vwb_notice" hidden></span><span id="__vwb_notice_message"></span><span id="__vwb_notice_timer" aria-hidden="true"></span><button id="__vwb_notice_close" type="button" title="Fermer la notification" aria-label="Fermer la notification">×</button><i id="__vwb_notice_progress" aria-hidden="true"></i></div>'+
@@ -10165,25 +10165,43 @@ function clientScript(config = {}) {
     schedule(()=>change(versionStoryCredits,6500,nextFactFromDeck),5200);
   }
   function hideActionTooltip(){stopVersionTipStory();if(actionTipTimer){clearTimeout(actionTipTimer);actionTipTimer=0;}clearVersionGlow();clearDockToggleTooltipPin();actionTipGeneration++;actionTipTarget=null;actionTooltip.classList.remove('show');}
-  // A button can lose CSS :hover momentarily during an animated panel dismissal.
-  // Only the genuine pointer position authorizes restoring the opacity tooltip.
-  let opacityTipPointerX=NaN,opacityTipPointerY=NaN;
+  // After menu dismissal the native hover pseudo-class can be stale.
+  // Recheck the real pointer after the layout has settled, never fake hover.
+  let opacityTipPointerX=NaN,opacityTipPointerY=NaN,menuTipSerial=0;
   function rememberOpacityPointer(e){if(e&&e.pointerType!=='touch'){opacityTipPointerX=e.clientX;opacityTipPointerY=e.clientY;}}
   document.addEventListener('pointermove',rememberOpacityPointer,true);
   document.addEventListener('pointerdown',rememberOpacityPointer,true);
-  function opacityButtonActuallyHovered(){
-    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(opacityToggle);
-    if(!opacityToggle||!opacityToggle.isConnected||!Number.isFinite(opacityTipPointerX))return false;
-    const r=opacityToggle.getBoundingClientRect();
-    if(opacityTipPointerX<r.left||opacityTipPointerX>r.right||opacityTipPointerY<r.top||opacityTipPointerY>r.bottom)return false;
-    const owner=opacityToggle.getRootNode();
-    const hit=owner&&typeof owner.elementFromPoint==='function'?owner.elementFromPoint(opacityTipPointerX,opacityTipPointerY):null;
-    return hit===opacityToggle||opacityToggle.contains(hit);
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget){opacityTipPointerX=NaN;opacityTipPointerY=NaN;}},true);
+  window.addEventListener('blur',()=>{opacityTipPointerX=NaN;opacityTipPointerY=NaN;menuTipSerial++;});
+  function menuTipButton(target){return target===opacityToggle||target===searchToggle||target===domSearchButton;}
+  function menuButtonActuallyHovered(target){
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(target);
+    if(!target||!target.isConnected||document.hidden||!Number.isFinite(opacityTipPointerX))return false;
+    const r=target.getBoundingClientRect();
+    if(opacityTipPointerX<r.left||opacityTipPointerX>=r.right||opacityTipPointerY<r.top||opacityTipPointerY>=r.bottom)return false;
+    const hit=vwbUiHitAt(opacityTipPointerX,opacityTipPointerY);
+    return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
-  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():target===opacityToggle?opacityButtonActuallyHovered():vwbUiHovered(target);}
+  function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
+  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
   function actionTipBlocked(target){return copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
-    if(!target||!target.isConnected||!actionTipHovered(target)||actionTipBlocked(target))return;
+    if(!target||!target.isConnected||actionTipBlocked(target))return;
+    if(menuTipButton(target)){
+      const serial=++menuTipSerial;
+      // Do not require :hover at close time: search controls may still be
+      // moving. Check at 90 ms and once more after their transition.
+      const attempt=function(retry){
+        if(serial!==menuTipSerial||!target.isConnected||actionTipBlocked(target))return;
+        if(!actionTipHovered(target)){if(retry)setTimeout(()=>attempt(false),130);return;}
+        if(actionTipTarget&&actionTipTarget!==target&&actionTipHovered(actionTipTarget))return;
+        if(actionTipTarget===target&&actionTooltip.classList.contains('show'))return;
+        const tip=actionTipText(target);if(!tip)return;
+        hideActionTooltip();actionTipTarget=target;renderActionTipContent(target,tip);vwbUiMount.appendChild(actionTooltip);positionActionTooltip(target);actionTipAppear();
+      };
+      setTimeout(()=>attempt(true),90);return;
+    }
+    if(!actionTipHovered(target))return;
     hideActionTooltip();actionTipTarget=target;
     actionTipTimer=setTimeout(function(){
       if(actionTipTarget!==target||!actionTipHovered(target)||actionTipBlocked(target))return;
@@ -10471,7 +10489,7 @@ function clientScript(config = {}) {
     measureHiddenChrome();
     syncSharedDrawerHeight();
   },{passive:true});
-  searchToggle.onclick=function(e){e.preventDefault();e.stopPropagation();const wasOpen=STATE.searchOpen;hideActionTooltip();toggleSearch();if(wasOpen&&!STATE.searchOpen)restoreActionTipIfHovered(searchToggle);};
+  searchToggle.onclick=function(e){e.preventDefault();e.stopPropagation();hideActionTooltip();toggleSearch();};
   searchClear.onclick=function(e){e.preventDefault();e.stopPropagation();searchInput.value='';try{sessionStorage.setItem('__vwb_search_query','');}catch(_){}searchControl.classList.remove('has-query');searchPanel.classList.remove('has-query');STATE.searchActiveIndex=0;STATE.searchCategories.clear();STATE.searchExcludedCategories.clear();saveSearchCategoryFilters();updateSearchGhost();renderSearch();focusCssSearch();};
   searchInput.addEventListener('focus',function(){if(!STATE.searchOpen)openSearch({select:false});});
   searchInput.addEventListener('input',function(){try{sessionStorage.setItem('__vwb_search_query',searchInput.value);}catch(_){}if(!STATE.searchOpen)openSearch({select:false});searchControl.classList.toggle('has-query',!!searchInput.value.trim());searchPanel.classList.toggle('has-query',!!searchInput.value.trim());STATE.searchActiveIndex=0;updateSearchGhost();scheduleSearchRender();});
@@ -14521,6 +14539,9 @@ function clientScript(config = {}) {
     if(hoverInfo.classList.contains('show')&&STATE.hoverInfoTarget&&document.contains(STATE.hoverInfoTarget))renderHoverInfo(STATE.hoverInfoTarget,STATE.hoverInfoX,STATE.hoverInfoY);
   }
   const domSearchButton=root.querySelector('#__vwb_dom_search');
+  function syncDomSearchExpanded(){domSearchButton.setAttribute('aria-expanded',String(domSearchPanel.classList.contains('open')));}
+  syncDomSearchExpanded();
+  new MutationObserver(syncDomSearchExpanded).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
   const domSearchCount=domSearchPanel.querySelector('#__vwb_dom_search_count');
   let domSearchMatches=[],domSearchShown=0;
   let domTreeRoots=[],domTreeChildren=new Map(),domTreeDepth=new Map(),domTreeMatched=new Set(),domTreeCollapsed=new WeakSet(),domTreeQuery="";
@@ -14560,9 +14581,9 @@ function clientScript(config = {}) {
   function showDomSearch(){
     if(NATIVE_DM&&!domSearchPanel.classList.contains('open'))nativeSend('tree');
     if(EXTERNAL_BROWSER){notice.textContent='La recherche DOM nécessite le mode Inspecteur pour les pages externes.';return;} // Recherche de consultation autorisée en Édition OFF.
-    if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
+    if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');syncDomSearchExpanded();hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
     hideActionTooltip();
-    domSearchSide='';domSearchPanel.classList.add('open');renderDomSearch();positionDomSearch();
+    domSearchSide='';domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
     clearDomSearchPointerHighlight();
     // La fenêtre passe de visibility:hidden à visible. Le focus immédiat
     // pouvait échouer avant le calcul CSS (↑/↓ et Entrée semblaient inactifs).

@@ -466,25 +466,43 @@
     schedule(()=>change(versionStoryCredits,6500,nextFactFromDeck),5200);
   }
   function hideActionTooltip(){stopVersionTipStory();if(actionTipTimer){clearTimeout(actionTipTimer);actionTipTimer=0;}clearVersionGlow();clearDockToggleTooltipPin();actionTipGeneration++;actionTipTarget=null;actionTooltip.classList.remove('show');}
-  // A button can lose CSS :hover momentarily during an animated panel dismissal.
-  // Only the genuine pointer position authorizes restoring the opacity tooltip.
-  let opacityTipPointerX=NaN,opacityTipPointerY=NaN;
+  // After menu dismissal the native hover pseudo-class can be stale.
+  // Recheck the real pointer after the layout has settled, never fake hover.
+  let opacityTipPointerX=NaN,opacityTipPointerY=NaN,menuTipSerial=0;
   function rememberOpacityPointer(e){if(e&&e.pointerType!=='touch'){opacityTipPointerX=e.clientX;opacityTipPointerY=e.clientY;}}
   document.addEventListener('pointermove',rememberOpacityPointer,true);
   document.addEventListener('pointerdown',rememberOpacityPointer,true);
-  function opacityButtonActuallyHovered(){
-    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(opacityToggle);
-    if(!opacityToggle||!opacityToggle.isConnected||!Number.isFinite(opacityTipPointerX))return false;
-    const r=opacityToggle.getBoundingClientRect();
-    if(opacityTipPointerX<r.left||opacityTipPointerX>r.right||opacityTipPointerY<r.top||opacityTipPointerY>r.bottom)return false;
-    const owner=opacityToggle.getRootNode();
-    const hit=owner&&typeof owner.elementFromPoint==='function'?owner.elementFromPoint(opacityTipPointerX,opacityTipPointerY):null;
-    return hit===opacityToggle||opacityToggle.contains(hit);
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget){opacityTipPointerX=NaN;opacityTipPointerY=NaN;}},true);
+  window.addEventListener('blur',()=>{opacityTipPointerX=NaN;opacityTipPointerY=NaN;menuTipSerial++;});
+  function menuTipButton(target){return target===opacityToggle||target===searchToggle||target===domSearchButton;}
+  function menuButtonActuallyHovered(target){
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(target);
+    if(!target||!target.isConnected||document.hidden||!Number.isFinite(opacityTipPointerX))return false;
+    const r=target.getBoundingClientRect();
+    if(opacityTipPointerX<r.left||opacityTipPointerX>=r.right||opacityTipPointerY<r.top||opacityTipPointerY>=r.bottom)return false;
+    const hit=vwbUiHitAt(opacityTipPointerX,opacityTipPointerY);
+    return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
-  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():target===opacityToggle?opacityButtonActuallyHovered():vwbUiHovered(target);}
+  function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
+  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
   function actionTipBlocked(target){return copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
-    if(!target||!target.isConnected||!actionTipHovered(target)||actionTipBlocked(target))return;
+    if(!target||!target.isConnected||actionTipBlocked(target))return;
+    if(menuTipButton(target)){
+      const serial=++menuTipSerial;
+      // Do not require :hover at close time: search controls may still be
+      // moving. Check at 90 ms and once more after their transition.
+      const attempt=function(retry){
+        if(serial!==menuTipSerial||!target.isConnected||actionTipBlocked(target))return;
+        if(!actionTipHovered(target)){if(retry)setTimeout(()=>attempt(false),130);return;}
+        if(actionTipTarget&&actionTipTarget!==target&&actionTipHovered(actionTipTarget))return;
+        if(actionTipTarget===target&&actionTooltip.classList.contains('show'))return;
+        const tip=actionTipText(target);if(!tip)return;
+        hideActionTooltip();actionTipTarget=target;renderActionTipContent(target,tip);vwbUiMount.appendChild(actionTooltip);positionActionTooltip(target);actionTipAppear();
+      };
+      setTimeout(()=>attempt(true),90);return;
+    }
+    if(!actionTipHovered(target))return;
     hideActionTooltip();actionTipTarget=target;
     actionTipTimer=setTimeout(function(){
       if(actionTipTarget!==target||!actionTipHovered(target)||actionTipBlocked(target))return;
@@ -772,7 +790,7 @@
     measureHiddenChrome();
     syncSharedDrawerHeight();
   },{passive:true});
-  searchToggle.onclick=function(e){e.preventDefault();e.stopPropagation();const wasOpen=STATE.searchOpen;hideActionTooltip();toggleSearch();if(wasOpen&&!STATE.searchOpen)restoreActionTipIfHovered(searchToggle);};
+  searchToggle.onclick=function(e){e.preventDefault();e.stopPropagation();hideActionTooltip();toggleSearch();};
   searchClear.onclick=function(e){e.preventDefault();e.stopPropagation();searchInput.value='';try{sessionStorage.setItem('__vwb_search_query','');}catch(_){}searchControl.classList.remove('has-query');searchPanel.classList.remove('has-query');STATE.searchActiveIndex=0;STATE.searchCategories.clear();STATE.searchExcludedCategories.clear();saveSearchCategoryFilters();updateSearchGhost();renderSearch();focusCssSearch();};
   searchInput.addEventListener('focus',function(){if(!STATE.searchOpen)openSearch({select:false});});
   searchInput.addEventListener('input',function(){try{sessionStorage.setItem('__vwb_search_query',searchInput.value);}catch(_){}if(!STATE.searchOpen)openSearch({select:false});searchControl.classList.toggle('has-query',!!searchInput.value.trim());searchPanel.classList.toggle('has-query',!!searchInput.value.trim());STATE.searchActiveIndex=0;updateSearchGhost();scheduleSearchRender();});
