@@ -32,7 +32,7 @@ async function request(url,token,accept,signal,fetchImpl=fetch){
   const next=new URL(location);if(!redirectAllowed(next))throw Error('Redirection de téléchargement refusée');
   await res.body?.cancel();res=await fetchImpl(next,{redirect:'manual',signal});
  }
- if(!res.ok){await res.body?.cancel();const error=Error('GitHub HTTP '+res.status);error.status=res.status;throw error;}
+ if(!res.ok){await res.body?.cancel();const error=Error('GitHub HTTP '+res.status);error.status=res.status;const retry=res.headers?.get?.('retry-after'),remaining=res.headers?.get?.('x-ratelimit-remaining'),reset=res.headers?.get?.('x-ratelimit-reset');error.rateLimited=res.status===429||(res.status===403&&(remaining==='0'||retry!=null));if(error.rateLimited)error.retryAt=Math.max(Date.now()+60000,retry!=null&&Number.isFinite(Number(retry))?Date.now()+Number(retry)*1000:0,remaining==='0'&&reset?Number(reset)*1000||0:0);throw error;}
  return res;
 }
 async function readBounded(res,max,progress){
@@ -65,11 +65,13 @@ async function download(asset,token,progress,signal){
  return data;
 }
 // Popup UI is mounted only in the trusted parent preview webview.
-const CHECK_INTERVAL=30*60*1000;
+const CHECK_INTERVAL=20*1000;
+// Anonymous GitHub requests have a much smaller quota than authenticated DEV requests.
+const ANONYMOUS_INTERVAL=120*1000;
 function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
- let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null;
+ let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
  let state={phase:'checking',current,channel:channelLabel,available:false,indicator:'none',version:null,notes:'',progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
@@ -86,22 +88,30 @@ function register(vscode,context,options={}){
  async function check(interactive=false){
   if(disposed||installing||staged||pendingVersion||authBusy||resetPrevious||!channel||vscode.env.remoteName)return;
   if(checkTask)return checkTask;
+  if(Date.now()<retryAt){if(interactive)set({phase:'error',message:'Limite GitHub atteinte. Réessaie après le délai imposé.'});return;}
+  if(!interactive&&(Date.now()<nextSlowCheck||(panel&&state.phase==='error')))return;
   if(interactive)set({phase:'checking',message:'Recherche des mises à jour…',progress:0});
   checkTask=(async()=>{
    try{
-    let releases,token=null;
-    try{releases=await list(null);}
+    let releases,token=channel==='dev'?await context.secrets.get(SECRET):null;
+    // Use the stored private token directly, rather than spending anonymous quota on a guaranteed 404.
+    if(!token)nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;
+    try{releases=await list(token);}
     catch(e){
-     if(channel!=='dev'||e.status!==404)throw e;
-     token=await context.secrets.get(SECRET);
-     if(!token){set({phase:'auth',message:'Connecte le dépôt DEV privé pour recevoir ses mises à jour.'});return;}
-     try{releases=await list(token);}
-     catch(error){if([401,403,404].includes(error.status)){set({phase:'auth',message:'Le jeton GitHub est expiré ou non autorisé. Reconnecte le dépôt privé.'});return;}throw error;}
+     if(e.rateLimited||e.status===429)throw e;
+     if(channel!=='dev'||![401,403,404].includes(e.status))throw e;
+     nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;
+     set({phase:'auth',message:token?'Le jeton GitHub est expiré ou non autorisé. Reconnecte le dépôt privé.':'Connecte le dépôt DEV privé pour recevoir ses mises à jour.'});return;
     }
+    if(token)nextSlowCheck=0;
     if(disposed||installing||pendingVersion)return;
     selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();
-    set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,notes:selected?.notes?.slice(0,12000)||'',progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
-   }catch(e){if(interactive||panel)set({phase:'error',message:safeError(e)});else if(!lastSuccess)set({phase:'error',message:safeError(e)});}
+    const patch={phase:selected?'available':'current',available:!!selected,version:selected?.version||null,notes:selected?.notes?.slice(0,12000)||'',progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'};
+    const before=state.indicator;
+    if(interactive||Object.keys(patch).some(k=>state[k]!==patch[k]))set(patch);
+    // Refresh the badge even if the state did not change: a newly loaded iframe may have missed it.
+    if(before===state.indicator)notify();
+   }catch(e){if(e.rateLimited||e.status===429)retryAt=e.retryAt||Date.now()+60000;else if(!interactive)nextSlowCheck=Date.now()+60000;if(interactive||!lastSuccess)set({phase:'error',message:safeError(e)});}
   })();
   try{return await checkTask;}finally{checkTask=null;}
  }
@@ -115,7 +125,7 @@ function register(vscode,context,options={}){
    if(!token){set({phase:'auth',message:'Connexion annulée. Tu peux réessayer.'});return;}
    token=token.trim();set({phase:'checking',message:'Vérification de la connexion…'});
    const releases=await list(token);await context.secrets.store(SECRET,token);
-   selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();
+   selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();nextSlowCheck=0;retryAt=0;
    set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,notes:selected?.notes?.slice(0,12000)||'',progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
   }catch(e){set({phase:'auth',message:'Connexion impossible : '+safeError(e)});}
   finally{authBusy=false;}
@@ -176,17 +186,17 @@ function register(vscode,context,options={}){
   sendPopup(panel);
   if(vscode.env.remoteName)set({phase:'error',message:'Les mises à jour sont disponibles uniquement dans VS Code local.'});
   else if(!channel)set({phase:'error',message:'Canal de version non reconnu.'});
-  else if(!pendingVersion&&!installing&&!checkTask&&(!lastSuccess||Date.now()-lastSuccess>60000))void check(true);
+  else if(!pendingVersion&&!installing&&!checkTask&&(!lastSuccess||Date.now()-lastSuccess>CHECK_INTERVAL))void check(true);
  }
  async function action(target,instance,actionName){
   if(disposed||target!==panel||!popupInstance||instance!==popupInstance)return;
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible)return;
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
-  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;lastSuccess=0;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
+  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
   if(actionName==='connect'){await authenticate();return;}
-  if(actionName==='download'){await prepare();return;}
+  if(actionName==='download'){const requested=selected;if(checkTask)await checkTask;if(disposed||target!==panel||instance!==popupInstance||!target.active||!target.visible)return;if(!selected||!requested||selected.version!==requested.version||selected.asset.id!==requested.asset.id||selected.asset.digest!==requested.asset.digest){sendPopup(target);return;}await prepare();return;}
   if(actionName==='install'){await install();return;}
   if(actionName==='reload'&&pendingVersion&&!installing)await vscode.commands.executeCommand('workbench.action.reloadWindow');
  }

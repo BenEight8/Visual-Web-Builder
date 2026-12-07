@@ -19,7 +19,7 @@ function harness(secret,opts={}){
  return {service,commands,panels,calls,get prompts(){return prompts;},get reads(){return reads;},get installed(){return installed;}};
 }
 test('silent startup check broadcasts only availability, never prompts for secret',async()=>{
- assert.equal(CHECK_INTERVAL,1800000);
+ assert.equal(CHECK_INTERVAL,20000);
  const h=harness(null),classic=mockPanel(),dm=mockPanel();
  try{h.service.watch(classic,'classic');h.service.watch(dm,'dm');await h.service.check(false);assert.equal(h.prompts,0);assert.equal(h.service.getState().phase,'auth');assert.equal(classic.msgs.at(-1).available,false);assert.equal(dm.msgs.at(-1).type,'vwb-update-status');assert.equal(h.panels.length,0);}finally{h.service.dispose();}
 });
@@ -113,4 +113,30 @@ test('blue and green states share the same pulse and cross the trusted preview b
  assert.ok(css.includes('--vwb-update-dot:#69b8ff'));assert.ok(css.includes('--vwb-update-dot:#67d6a0'));
  assert.ok(css.includes('vwb-update-enter .24s ease both,vwb-update-pulse 2.2s'));
  assert.ok(popup.includes("s.phase==='ready'?'Installer':'Télécharger'"));
+});
+
+
+test('automatic checks detect newly published DEV without popup and reuse authenticated quota',async()=>{
+ const tokens=[];let rows=[];
+ const h=harness('github_pat_test',{listReleases:async token=>{tokens.push(token);return rows;}}),classic=mockPanel(),dm=mockPanel();
+ try{h.service.watch(classic,'classic');h.service.watch(dm,'dm');await h.service.check(false);
+ assert.equal(h.service.getState().indicator,'none');rows=[release];await h.service.check(false);
+ assert.deepEqual(tokens,['github_pat_test','github_pat_test']);
+ assert.equal(h.prompts,0);assert.equal(h.installed,0);
+ assert.deepEqual(classic.msgs.at(-1),{command:'vwb-update-status',available:true,stage:'download'});
+ assert.deepEqual(dm.msgs.at(-1),{type:'vwb-update-status',available:true,stage:'download'});
+ const n=classic.msgs.length;await h.service.check(false);assert.equal(classic.msgs.length,n+1);
+ }finally{h.service.dispose();}
+});
+test('anonymous and rate-limited checks are throttled, not repeated every 20 seconds',async()=>{
+ let calls=0;const h=harness(null,{listReleases:async()=>{calls++;throw Object.assign(Error('private'),{status:404});}});
+ try{await h.service.check(false);await h.service.check(false);assert.equal(calls,1);}finally{h.service.dispose();}
+ let rateCalls=0;const rate=harness('github_pat_test',{listReleases:async()=>{rateCalls++;throw Object.assign(Error('rate'),{status:429,rateLimited:true,retryAt:Date.now()+60000});}});
+ try{await rate.service.check(false);await rate.service.check(false);await rate.service.check(true);assert.equal(rateCalls,1);}finally{rate.service.dispose();}
+});
+test('unchanged background checks do not rebuild open update popup',async()=>{
+ const h=harness('github_pat_test'),p=mockPanel();try{h.service.watch(p,'classic');await h.service.check(false);h.service.open(p);
+ const before=p.msgs.filter(x=>x.command==='vwb-update-popup').length;await h.service.check(false);
+ assert.equal(p.msgs.filter(x=>x.command==='vwb-update-popup').length,before);
+ }finally{h.service.dispose();}
 });
