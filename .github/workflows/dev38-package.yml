@@ -5,10 +5,11 @@ on:
       - feature/vwb-dev38
     paths:
       - '.github/workflows/dev38-package.yml'
-      - 'src/extension/update-manager.js'
-      - 'tests/dev31-update-center.test.js'
-      - 'src/extension/update-popup.js'
-      - 'tests/dev38-*.test.js'
+      - 'src/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'dist/**'
+      - 'package.json'
 permissions:
   contents: read
 concurrency:
