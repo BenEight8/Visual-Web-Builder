@@ -5,6 +5,9 @@ on:
       - feature/vwb-dev35
     paths:
       - '.github/workflows/dev35-package.yml'
+      - 'src/client/overlay.css'
+      - 'src/extension/update-popup.js'
+      - 'tests/dev35-*.test.js'
 permissions:
   contents: read
 concurrency:

@@ -2199,3 +2199,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 @keyframes vwb-update-enter{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
 @keyframes vwb-update-pulse{0%{box-shadow:0 0 0 0 var(--vwb-update-ring)}70%{box-shadow:0 0 0 5px var(--vwb-update-ring-clear)}100%{box-shadow:0 0 0 0 var(--vwb-update-ring-clear)}}
 @media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available::after{animation:none!important;transition:none!important;}}
+
+/* 1.1.4-dev.35 — replace the browser/theme focus outline with the existing blue focus treatment. */
+#__vwb_root #__vwb_search_input:is(:focus,:focus-visible),
+#__vwb_search_panel #__vwb_search_input:is(:focus,:focus-visible){outline:none!important;}
