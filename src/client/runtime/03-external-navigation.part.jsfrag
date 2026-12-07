@@ -350,10 +350,15 @@
     requestCategoryCenter();
     if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
   }
+  function categoryRestoredOrder(order,name,defaults){
+    const original=defaults.indexOf(name),current=order.indexOf(name);
+    if(original<0||current<0||original===current)return order.slice();
+    const next=order.filter(n=>n!==name);next.splice(original,0,name);return next;
+  }
   function openCategoryMenu(button,x,y){
     closeCategoryTip();if(categoryDrag)finishCategoryDrag({pointerId:categoryDrag.pointerId},true);
     closeCategoryMenu(false,true);categoryMenuButton=button;
-    const name=button.dataset.tab,i=CATEGORY_ORDER.indexOf(name);
+    const name=button.dataset.tab,i=CATEGORY_ORDER.indexOf(name),defaults=normalizedCategoryOrder(Object.keys(GROUPS)),originalIndex=defaults.indexOf(name);
     // Même langage visuel que le menu contextuel de la page : titre clair,
     // identifiant de la catégorie, séparation et regroupement des actions.
     const header=document.createElement('div');header.className='__vwb_category_menu_header';
@@ -373,10 +378,10 @@
       ['→','Déplacer à droite',i<CATEGORY_ORDER.length-1,function(){const order=CATEGORY_ORDER.slice(),j=order.indexOf(name);[order[j],order[j+1]]=[order[j+1],order[j]];applyCategoryOrder(order);}],
       ['⇤','Placer en première position',i>0,function(){applyCategoryOrder([name].concat(CATEGORY_ORDER.filter(function(n){return n!==name;})));}],
       ['⇥','Placer en dernière position',i<CATEGORY_ORDER.length-1,function(){applyCategoryOrder(CATEGORY_ORDER.filter(function(n){return n!==name;}).concat(name));}],
-      ['↺','Rétablir l’ordre d’origine',CATEGORY_ORDER.join('\u0000')!==normalizedCategoryOrder(Object.keys(GROUPS)).join('\u0000'),function(){applyCategoryOrder(Object.keys(GROUPS));}]
+      ['↺','Position d’origine · '+(i+1)+' → '+(originalIndex+1),originalIndex>=0&&i!==originalIndex,function(){applyCategoryOrder(categoryRestoredOrder(CATEGORY_ORDER,name,defaults));}]
     ];
     actions.forEach(function(item,idx){
-      if(idx===4){const hr=document.createElement('div');hr.className='__vwb_category_menu_separator';categoryMenu.appendChild(hr);const label=document.createElement('div');label.className='__vwb_category_menu_group';label.textContent='ORDRE PAR DÉFAUT';categoryMenu.appendChild(label);}
+      if(idx===4){const hr=document.createElement('div');hr.className='__vwb_category_menu_separator';categoryMenu.appendChild(hr);const label=document.createElement('div');label.className='__vwb_category_menu_group';label.textContent='POSITION PAR DÉFAUT';categoryMenu.appendChild(label);}
       const entry=document.createElement('button');entry.type='button';entry.setAttribute('role','menuitem');entry.disabled=!item[2];
       const sym=document.createElement('span');sym.className='__vwb_category_menu_icon';sym.textContent=item[0];
       const label=document.createElement('span');label.className='__vwb_category_menu_action';label.textContent=item[1];entry.append(sym,label);

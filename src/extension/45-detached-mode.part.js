@@ -215,9 +215,12 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
         if(target.detached)closeDetachedController(target);
         // Keep the new site visible in a group other than the controller's when possible.
         const placement=dmPreviewPlacement(session,panel,target);
-        try{target.panel.reveal(placement.viewColumn,true);}catch(_){}
+        // Revealing an already visible preview can activate its auxiliary OS window.
+        try{if(!target.panel.visible||target.panel.viewColumn===panel.viewColumn)target.panel.reveal(placement.viewColumn,true);}catch(_){}
         releaseDmBinding(session,dm);void detachedSend(session,{command:'dm-control',enabled:false,channel:dm.channel});
         panel.title='VWB DM · '+path.basename(target.entryHtml);activeSessionId=target.id;await openDetachedController(target,true,panel,dm.layout);
+        // This was an explicit selection inside DM, not a request to reveal the preview.
+        try{if(!panel.active)panel.reveal(undefined,false);}catch(_){}
       }finally{dm.switching=false;}
       return;
     }
@@ -921,8 +924,14 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   function updateHover(inZone=inBarZone()){const over=!idle&&barPhase==='open'&&inZone;bar.classList.toggle('dm-hover',over);return over;}
   function clearBarTimer(){clearTimeout(barTimer);barTimer=0;}
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function fit(force=false){const r=bar.getBoundingClientRect(),bottom=Math.ceil(r.bottom)+(idle||barPhase==='collapsed'?0:22),top=bottom+8+'px';chooser.style.top=top;chooser.style.maxHeight='max(0px, calc(100% - '+top+' - 12px))';notice.style.top=top;
-    const saved=barContent.style.cssText;let openWidth=barContent.offsetWidth,openHeight=barContent.offsetHeight;if(barPhase==='collapsed'){barContent.style.cssText+=';display:flex!important;position:absolute!important;visibility:hidden!important;width:max-content!important;max-width:calc(100vw - 24px)!important;';openWidth=barContent.offsetWidth;openHeight=barContent.offsetHeight;barContent.style.cssText=saved;}const zone={left:Math.floor(r.left),right:Math.ceil(r.right),bottom,panelLeft:Math.floor((innerWidth-openWidth)/2),panelRight:Math.ceil((innerWidth+openWidth)/2),panelBottom:8+openHeight+22};const key=JSON.stringify(zone);if(force||zoneKey!==key){zoneKey=key;if(!idle)frame.contentWindow?.postMessage({__vwbDmHeaderZone:true,zone},'*');}}
+  function fit(force=false){
+    const r=bar.getBoundingClientRect(),saved=barContent.style.cssText;
+    let openWidth=barContent.offsetWidth,openHeight=barContent.offsetHeight,pinHeight=pin.offsetHeight;
+    if(barPhase==='collapsed'){barContent.style.cssText+=';display:flex!important;position:absolute!important;visibility:hidden!important;width:max-content!important;max-width:calc(100vw - 24px)!important;';openWidth=barContent.offsetWidth;openHeight=barContent.offsetHeight;pinHeight=pin.offsetHeight;barContent.style.cssText=saved;}
+    const pinSpace=Math.max(22,pinHeight+6),bottom=Math.ceil(r.bottom)+(idle||barPhase==='collapsed'?0:pinSpace),top=bottom+8+'px';
+    chooser.style.top=top;chooser.style.maxHeight='max(0px, calc(100% - '+top+' - 12px))';
+    notice.style.transition=pinned||reduced()?'opacity .17s ease,translate .17s ease':'top .32s cubic-bezier(.22,.8,.25,1),opacity .17s ease,translate .17s ease';notice.style.top=top;
+    const zone={left:Math.floor(r.left),right:Math.ceil(r.right),bottom,panelLeft:Math.floor((innerWidth-openWidth)/2),panelRight:Math.ceil((innerWidth+openWidth)/2),panelBottom:8+openHeight+pinSpace};const key=JSON.stringify(zone);if(force||zoneKey!==key){zoneKey=key;if(!idle)frame.contentWindow?.postMessage({__vwbDmHeaderZone:true,zone},'*');}}
   function renderBar(){bar.classList.toggle('dm-collapsed',barPhase==='collapsed');bar.classList.toggle('dm-preparing',barPhase==='preparing');bar.classList.toggle('dm-closing',barPhase==='closing');barContent.inert=barPhase!=='open';trigger.setAttribute('aria-expanded',String(barOpen));pin.setAttribute('aria-pressed',String(pinned));pin.querySelector('span').textContent=pinned?'Épinglé':'Épingler';updateHover();fit();}
   // Reserve the final geometry before the header becomes visible. Only wait
   // for width motion if a dock currently intersects that reserved area.

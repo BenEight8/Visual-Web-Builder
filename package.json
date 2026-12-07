@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.4-dev.37",
+  "version": "1.1.4-dev.38",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -292,11 +292,6 @@
           "command": "visualWebBuilderDev.openSettings",
           "when": "editorLangId == html || editorLangId == php",
           "group": "navigation@91"
-        },
-        {
-          "command": "visualWebBuilderDev.checkUpdates",
-          "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview' || activeWebviewPanelId == 'visualWebBuilderDev.detached'",
-          "group": "navigation@2"
         }
       ]
     }

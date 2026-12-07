@@ -85,7 +85,7 @@
     return {width:dock===urlDock?uWidth:zWidth,top:lane.top};
   }
   function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
-  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:z.panelBottom}:dmHeaderZone;positionZoomDock();});
+  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');positionZoomDock();});
   function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
   function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
   function dockSwapPlan(d,slot){
@@ -983,7 +983,7 @@
     if(NATIVE_DM&&rect){
       // A single geometry budget: top header + occupied top docks + default
       // dock rows. Side docks don't consume vertical panel space.
-      let floor=Math.max(8,(dmPanelZone?.bottom||0)+20);
+      let floor=Math.max(8,(dmPanelZone?.bottom||0)+48); // Reserve the pin and resize-tooltip clearance even while the header is collapsed.
       for(const dock of [urlDock,zoomDock]){const slot=dockVertical.get(dock);if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18);}
       if(!dockSide){const bottom=[urlDock,zoomDock].filter(d=>dockVertical.get(d)==='bottom').length; if(bottom)floor+=dockStacked?100:52;}
       const chrome=Math.max(0,root.offsetHeight-sharedDrawer.offsetHeight),shellLimit=Math.max(0,innerHeight-floor-10),drawerLimit=Math.max(0,shellLimit-chrome);

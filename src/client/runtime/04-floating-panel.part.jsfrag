@@ -286,7 +286,17 @@
     function developerWordAt(x,y){return developerWords.findIndex(word=>word.some(part=>{const r=part.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}));}
     function developerTick(now){
       if(!developerHold)return;const hold=developerHold,f=Math.min(1,(now-hold.start)/1500);
+      const before=developerProgress;
       paintDeveloperTitle(hold.enable?f:1-f);
+      if(!hold.enable&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        hold.bumped??=new Set();
+        for(const [index,word] of developerWords.entries()){
+          const first=developerParts.indexOf(word[0]),threshold=(first+1)/developerParts.length;
+          if(first<0||hold.bumped.has(index)||before<threshold||developerProgress>=threshold)continue;
+          hold.bumped.add(index);
+          for(const letter of word)letter.animate?.([{scale:'1',offset:0},{scale:'1.16',offset:.38},{scale:'1',offset:1}],{duration:240,easing:'cubic-bezier(.2,.8,.25,1)'});
+        }
+      }
       if(f<1){developerFrame=requestAnimationFrame(developerTick);return;}
       developerStep=0;developerStepUntil=0;
       if(hold.enable){openPin();clearDeveloperPress();}

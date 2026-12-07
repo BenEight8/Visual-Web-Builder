@@ -1808,9 +1808,12 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
         if(target.detached)closeDetachedController(target);
         // Keep the new site visible in a group other than the controller's when possible.
         const placement=dmPreviewPlacement(session,panel,target);
-        try{target.panel.reveal(placement.viewColumn,true);}catch(_){}
+        // Revealing an already visible preview can activate its auxiliary OS window.
+        try{if(!target.panel.visible||target.panel.viewColumn===panel.viewColumn)target.panel.reveal(placement.viewColumn,true);}catch(_){}
         releaseDmBinding(session,dm);void detachedSend(session,{command:'dm-control',enabled:false,channel:dm.channel});
         panel.title='VWB DM · '+path.basename(target.entryHtml);activeSessionId=target.id;await openDetachedController(target,true,panel,dm.layout);
+        // This was an explicit selection inside DM, not a request to reveal the preview.
+        try{if(!panel.active)panel.reveal(undefined,false);}catch(_){}
       }finally{dm.switching=false;}
       return;
     }
@@ -2514,8 +2517,14 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   function updateHover(inZone=inBarZone()){const over=!idle&&barPhase==='open'&&inZone;bar.classList.toggle('dm-hover',over);return over;}
   function clearBarTimer(){clearTimeout(barTimer);barTimer=0;}
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function fit(force=false){const r=bar.getBoundingClientRect(),bottom=Math.ceil(r.bottom)+(idle||barPhase==='collapsed'?0:22),top=bottom+8+'px';chooser.style.top=top;chooser.style.maxHeight='max(0px, calc(100% - '+top+' - 12px))';notice.style.top=top;
-    const saved=barContent.style.cssText;let openWidth=barContent.offsetWidth,openHeight=barContent.offsetHeight;if(barPhase==='collapsed'){barContent.style.cssText+=';display:flex!important;position:absolute!important;visibility:hidden!important;width:max-content!important;max-width:calc(100vw - 24px)!important;';openWidth=barContent.offsetWidth;openHeight=barContent.offsetHeight;barContent.style.cssText=saved;}const zone={left:Math.floor(r.left),right:Math.ceil(r.right),bottom,panelLeft:Math.floor((innerWidth-openWidth)/2),panelRight:Math.ceil((innerWidth+openWidth)/2),panelBottom:8+openHeight+22};const key=JSON.stringify(zone);if(force||zoneKey!==key){zoneKey=key;if(!idle)frame.contentWindow?.postMessage({__vwbDmHeaderZone:true,zone},'*');}}
+  function fit(force=false){
+    const r=bar.getBoundingClientRect(),saved=barContent.style.cssText;
+    let openWidth=barContent.offsetWidth,openHeight=barContent.offsetHeight,pinHeight=pin.offsetHeight;
+    if(barPhase==='collapsed'){barContent.style.cssText+=';display:flex!important;position:absolute!important;visibility:hidden!important;width:max-content!important;max-width:calc(100vw - 24px)!important;';openWidth=barContent.offsetWidth;openHeight=barContent.offsetHeight;pinHeight=pin.offsetHeight;barContent.style.cssText=saved;}
+    const pinSpace=Math.max(22,pinHeight+6),bottom=Math.ceil(r.bottom)+(idle||barPhase==='collapsed'?0:pinSpace),top=bottom+8+'px';
+    chooser.style.top=top;chooser.style.maxHeight='max(0px, calc(100% - '+top+' - 12px))';
+    notice.style.transition=pinned||reduced()?'opacity .17s ease,translate .17s ease':'top .32s cubic-bezier(.22,.8,.25,1),opacity .17s ease,translate .17s ease';notice.style.top=top;
+    const zone={left:Math.floor(r.left),right:Math.ceil(r.right),bottom,panelLeft:Math.floor((innerWidth-openWidth)/2),panelRight:Math.ceil((innerWidth+openWidth)/2),panelBottom:8+openHeight+pinSpace};const key=JSON.stringify(zone);if(force||zoneKey!==key){zoneKey=key;if(!idle)frame.contentWindow?.postMessage({__vwbDmHeaderZone:true,zone},'*');}}
   function renderBar(){bar.classList.toggle('dm-collapsed',barPhase==='collapsed');bar.classList.toggle('dm-preparing',barPhase==='preparing');bar.classList.toggle('dm-closing',barPhase==='closing');barContent.inert=barPhase!=='open';trigger.setAttribute('aria-expanded',String(barOpen));pin.setAttribute('aria-pressed',String(pinned));pin.querySelector('span').textContent=pinned?'Épinglé':'Épingler';updateHover();fit();}
   // Reserve the final geometry before the header becomes visible. Only wait
   // for width motion if a dock currently intersects that reserved area.
@@ -2870,6 +2879,13 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
   let result;
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(_){return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Vérifie les logs PHP avant de réessayer.');}
+  // Preview-only recovery of an unambiguous relative CSS URL. Never override
+  // a successful response, an external Apache route, a document or a POST.
+  if(result.status===404&&!session.phpBackend.existing&&!isDocument&&['GET','HEAD'].includes(req.method)&&
+      (req.headers['sec-fetch-dest']==='style'||/text\/css/i.test(String(req.headers.accept||'')))&&/\.css$/i.test(relative)){
+    const fallback=phpCssRelativeFallback(session.phpDocumentRoot,relative.split('/').filter(Boolean));
+    if(fallback){res.setHeader('Location',fallback.pathname+requestUrl.search);res.setHeader('Cache-Control','no-store');return send(res,302,'text/plain; charset=utf-8','');}
+  }
   const contentType=String(result.headers['content-type']||'application/octet-stream');
   const cookies=phpPreviewSetCookies(result.headers['set-cookie'],session);
   if(cookies.length)res.setHeader('Set-Cookie',cookies);
@@ -2913,6 +2929,20 @@ function phpCssUrl(href) {
   for(const key of ['__vwb_live','__vwb_soft','__vwbv'])url.searchParams.delete(key);
   return {url,segments};
 }
+// A broken relative stylesheet on an included PHP fragment may retain the
+// fragment directory in its URL. Only remove leading directories, keep the
+// complete asset subpath, and refuse ambiguous or out-of-root candidates.
+function phpCssRelativeFallback(documentRoot,segments) {
+  const root=fs.realpathSync(documentRoot);
+  if(!Array.isArray(segments)||segments.length<3||segments.length>12||segments.some(s=>!s||s.startsWith('.')||s.includes('\\')||s.includes('/')||s.includes('\0'))||!/^.+\.css$/i.test(segments.at(-1)))return null;
+  try{fs.lstatSync(path.join(root,...segments));return null;}catch(e){if(!['ENOENT','ENOTDIR'].includes(e.code))return null;}
+  const matches=new Map();
+  for(let i=1;i<=segments.length-2;i++){
+    const parts=segments.slice(i);
+    try{const file=phpCssCanonicalFile(path.join(root,...parts));if(isInside(root,file))matches.set(file,{file,pathname:'/'+parts.map(encodeURIComponent).join('/')});}catch(_){}
+  }
+  return matches.size===1?[...matches.values()][0]:null;
+}
 async function phpCssResolve(href,documentRoot,backend) {
   const {url,segments}=phpCssUrl(href);
   const primary=fs.realpathSync(documentRoot);
@@ -2936,7 +2966,8 @@ async function phpCssResolve(href,documentRoot,backend) {
   for(const root of roots){
     try{const file=phpCssCanonicalFile(path.join(root,...segments));if(isInside(root,file))candidates.add(file);}catch(_){}
   }
-  if(!candidates.size)throw new Error('Feuille CSS locale introuvable : '+url.pathname+'. Vérifie la racine web Apache (phpDocumentRoot, par ex. www/public).');
+  if(!candidates.size&&!backend?.existing){const fallback=phpCssRelativeFallback(primary,segments);if(fallback)candidates.add(fallback.file);}
+  if(!candidates.size)throw new Error('Feuille CSS locale introuvable : '+url.pathname+'. Vérifie le chemin relatif du lien CSS et la racine web (phpDocumentRoot, par ex. www/public).');
   if(!backend?.existing)return phpCssOpen([...candidates][0]).then(result=>({...result,file:[...candidates][0]}));
   const served=await phpGatewayRequest(backend,url.pathname+url.search,{host:'127.0.0.1:'+backend.port,accept:'text/css','cache-control':'no-cache','pragma':'no-cache'});
   if(served.status!==200||!/^text\/css(?:;|$)/i.test(String(served.headers['content-type']||'')))throw new Error('Apache ne renvoie pas une feuille CSS valide : '+url.pathname+'.');
@@ -6823,7 +6854,7 @@ function clientScript(config = {}) {
     return {width:dock===urlDock?uWidth:zWidth,top:lane.top};
   }
   function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
-  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:z.panelBottom}:dmHeaderZone;positionZoomDock();});
+  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');positionZoomDock();});
   function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
   function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
   function dockSwapPlan(d,slot){
@@ -7721,7 +7752,7 @@ function clientScript(config = {}) {
     if(NATIVE_DM&&rect){
       // A single geometry budget: top header + occupied top docks + default
       // dock rows. Side docks don't consume vertical panel space.
-      let floor=Math.max(8,(dmPanelZone?.bottom||0)+20);
+      let floor=Math.max(8,(dmPanelZone?.bottom||0)+48); // Reserve the pin and resize-tooltip clearance even while the header is collapsed.
       for(const dock of [urlDock,zoomDock]){const slot=dockVertical.get(dock);if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18);}
       if(!dockSide){const bottom=[urlDock,zoomDock].filter(d=>dockVertical.get(d)==='bottom').length; if(bottom)floor+=dockStacked?100:52;}
       const chrome=Math.max(0,root.offsetHeight-sharedDrawer.offsetHeight),shellLimit=Math.max(0,innerHeight-floor-10),drawerLimit=Math.max(0,shellLimit-chrome);
@@ -8539,6 +8570,7 @@ function clientScript(config = {}) {
   });
   // DEV.51: short intentional vertical gestures, independent of the card's
   // expanded height. Share the same distance for live preview and commit.
+  function noticeAnchorTop(){return NATIVE_DM?Math.max(14,parseFloat(vwbUiHost.style.getPropertyValue('--vwb-dm-notice-top'))||14):14;}
   function noticeGestureDistance(){return Math.max(60,Math.min(80,innerHeight*.10));}
   noticeBar.addEventListener('pointermove',e=>{
     const d=noticeDragState;if(!d||e.pointerId!==d.id)return;e.preventDefault();d.dy=e.clientY-d.y;
@@ -8547,8 +8579,8 @@ function clientScript(config = {}) {
     const compact=noticeCompactWidth||d.width;const wide=Math.min(innerWidth-24,650);
     noticeBar.classList.toggle('drag-preview',progress>.35);noticeBar.classList.toggle('drag-collapsing',d.expanded&&progress<=.35);
     noticeBar.style.setProperty('--vwb-notice-width',(compact+(wide-compact)*progress)+'px');
-    const maxTop=Math.max(14,innerHeight/2-noticeBar.offsetHeight/2);
-    const top=d.expanded?Math.max(14,Math.min(maxTop,d.top+d.dy)):Math.min(maxTop,14+d.dy);
+    const baseTop=noticeAnchorTop(),maxTop=Math.max(baseTop,innerHeight/2-noticeBar.offsetHeight/2);
+    const top=d.expanded?Math.max(baseTop,Math.min(maxTop,d.top+d.dy)):Math.max(baseTop,Math.min(maxTop,baseTop+d.dy));
     noticeBar.style.setProperty('--vwb-notice-top',top+'px');
     noticeBar.style.setProperty('--vwb-notice-drag-opacity',String(!d.expanded&&d.dy<0?Math.max(.24,1+d.dy/60):1));
   });
@@ -9177,10 +9209,15 @@ function clientScript(config = {}) {
     requestCategoryCenter();
     if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
   }
+  function categoryRestoredOrder(order,name,defaults){
+    const original=defaults.indexOf(name),current=order.indexOf(name);
+    if(original<0||current<0||original===current)return order.slice();
+    const next=order.filter(n=>n!==name);next.splice(original,0,name);return next;
+  }
   function openCategoryMenu(button,x,y){
     closeCategoryTip();if(categoryDrag)finishCategoryDrag({pointerId:categoryDrag.pointerId},true);
     closeCategoryMenu(false,true);categoryMenuButton=button;
-    const name=button.dataset.tab,i=CATEGORY_ORDER.indexOf(name);
+    const name=button.dataset.tab,i=CATEGORY_ORDER.indexOf(name),defaults=normalizedCategoryOrder(Object.keys(GROUPS)),originalIndex=defaults.indexOf(name);
     // Même langage visuel que le menu contextuel de la page : titre clair,
     // identifiant de la catégorie, séparation et regroupement des actions.
     const header=document.createElement('div');header.className='__vwb_category_menu_header';
@@ -9200,10 +9237,10 @@ function clientScript(config = {}) {
       ['→','Déplacer à droite',i<CATEGORY_ORDER.length-1,function(){const order=CATEGORY_ORDER.slice(),j=order.indexOf(name);[order[j],order[j+1]]=[order[j+1],order[j]];applyCategoryOrder(order);}],
       ['⇤','Placer en première position',i>0,function(){applyCategoryOrder([name].concat(CATEGORY_ORDER.filter(function(n){return n!==name;})));}],
       ['⇥','Placer en dernière position',i<CATEGORY_ORDER.length-1,function(){applyCategoryOrder(CATEGORY_ORDER.filter(function(n){return n!==name;}).concat(name));}],
-      ['↺','Rétablir l’ordre d’origine',CATEGORY_ORDER.join('\u0000')!==normalizedCategoryOrder(Object.keys(GROUPS)).join('\u0000'),function(){applyCategoryOrder(Object.keys(GROUPS));}]
+      ['↺','Position d’origine · '+(i+1)+' → '+(originalIndex+1),originalIndex>=0&&i!==originalIndex,function(){applyCategoryOrder(categoryRestoredOrder(CATEGORY_ORDER,name,defaults));}]
     ];
     actions.forEach(function(item,idx){
-      if(idx===4){const hr=document.createElement('div');hr.className='__vwb_category_menu_separator';categoryMenu.appendChild(hr);const label=document.createElement('div');label.className='__vwb_category_menu_group';label.textContent='ORDRE PAR DÉFAUT';categoryMenu.appendChild(label);}
+      if(idx===4){const hr=document.createElement('div');hr.className='__vwb_category_menu_separator';categoryMenu.appendChild(hr);const label=document.createElement('div');label.className='__vwb_category_menu_group';label.textContent='POSITION PAR DÉFAUT';categoryMenu.appendChild(label);}
       const entry=document.createElement('button');entry.type='button';entry.setAttribute('role','menuitem');entry.disabled=!item[2];
       const sym=document.createElement('span');sym.className='__vwb_category_menu_icon';sym.textContent=item[0];
       const label=document.createElement('span');label.className='__vwb_category_menu_action';label.textContent=item[1];entry.append(sym,label);
@@ -10018,7 +10055,17 @@ function clientScript(config = {}) {
     function developerWordAt(x,y){return developerWords.findIndex(word=>word.some(part=>{const r=part.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}));}
     function developerTick(now){
       if(!developerHold)return;const hold=developerHold,f=Math.min(1,(now-hold.start)/1500);
+      const before=developerProgress;
       paintDeveloperTitle(hold.enable?f:1-f);
+      if(!hold.enable&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        hold.bumped??=new Set();
+        for(const [index,word] of developerWords.entries()){
+          const first=developerParts.indexOf(word[0]),threshold=(first+1)/developerParts.length;
+          if(first<0||hold.bumped.has(index)||before<threshold||developerProgress>=threshold)continue;
+          hold.bumped.add(index);
+          for(const letter of word)letter.animate?.([{scale:'1',offset:0},{scale:'1.16',offset:.38},{scale:'1',offset:1}],{duration:240,easing:'cubic-bezier(.2,.8,.25,1)'});
+        }
+      }
       if(f<1){developerFrame=requestAnimationFrame(developerTick);return;}
       developerStep=0;developerStepUntil=0;
       if(hold.enable){openPin();clearDeveloperPress();}
@@ -11948,7 +11995,10 @@ function clientScript(config = {}) {
     e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const button=this,error=externalNavDialog.querySelector('.native-error');button.disabled=true;error.hidden=true;
     try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilise le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
   };
-  externalNavDialog.addEventListener('pointerdown',function(e){if(e.target===externalNavDialog)closeExternalNavDialog();});
+  // Keep the backdrop mounted through pointerup/click: closing on pointerdown
+  // lets Chromium retarget the click to the inspected page and lose its selection.
+  externalNavDialog.addEventListener('pointerdown',function(e){if(e.target===externalNavDialog){e.preventDefault();e.stopPropagation();}});
+  externalNavDialog.addEventListener('click',function(e){if(e.target===externalNavDialog){e.preventDefault();e.stopImmediatePropagation();closeExternalNavDialog();}});
 
   // Les points de redimensionnement recouvrent parfois le contenu à faible
   // zoom. Ils ne doivent pas interrompre le survol du VRAI élément HTML.
@@ -12014,13 +12064,13 @@ function clientScript(config = {}) {
   document.addEventListener('pointerdown',function(e){
     inspectPointerDown=null;
     if(NATIVE_DM)return;
-    if(e.button!==0||!canInspect()||STATE.textEditing||STATE.menuResizing||isBuilder(e.target))return;
+    if(e.button!==0||externalNavDialog.classList.contains('open')||!canInspect()||STATE.textEditing||STATE.menuResizing||isBuilder(e.target))return;
     const nativeTarget=e.composedPath?e.composedPath().find(node=>node&&node.nodeType===1&&!isBuilder(node)):e.target;
     inspectPointerDown={x:e.clientX,y:e.clientY,at:performance.now(),nativeTarget,
       candidates:pageCandidatesAt(e.clientX,e.clientY,nativeTarget)};
   },true);
   document.addEventListener('pointerdown',function(e){
-    if(NATIVE_DM||!canInspect()||STATE.textEditing||STATE.menuResizing||e.altKey||isBuilder(e.target)||e.button!==0||STATE.dragging||STATE.resizing)return;
+    if(NATIVE_DM||externalNavDialog.classList.contains('open')||!canInspect()||STATE.textEditing||STATE.menuResizing||e.altKey||isBuilder(e.target)||e.button!==0||STATE.dragging||STATE.resizing)return;
     cancelLasso();STATE.lassoPending=true;STATE.lassoActive=false;STATE.lassoAllLevels=!!e.shiftKey;STATE.lassoAdditive=!!(e.ctrlKey||e.metaKey);
     STATE.lassoPointerId=e.pointerId;STATE.lassoStartX=e.clientX;STATE.lassoStartY=e.clientY;
   },true);
@@ -12078,7 +12128,7 @@ function clientScript(config = {}) {
     void submitAddress(parsed.href);
   });
   document.addEventListener('click',function(e){
-    if(NATIVE_DM)return;
+    if(NATIVE_DM||externalNavDialog.classList.contains('open'))return;
     // DEV.3 : priorité stricte au geste sur les contours, même si Chromium
     // recible le clic natif vers l'élément HTML sous le bord orange.
     if(isGuardedResizeClick(e)){

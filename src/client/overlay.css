@@ -2206,3 +2206,8 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 
 /* 1.1.4-dev.37 — the translating category grid must not create a transient horizontal scrollbar. Keep vertical scrolling and restore normal horizontal overflow after the entrance. */
 #__vwb_root #__vwb_drawer:has(> #__vwb_fields:is(.__vwb_tab_fields_in_forward,.__vwb_tab_fields_in_backward)){overflow-x:hidden!important;}
+
+/* 1.1.4-dev.38 — native DM notifications follow the header's occupied zone. Expanded/dragging cards keep their independent geometry. */
+:host(.__vwb_dm_native_ui) #__vwb_statusbar:not(.expanded):not(.dragging){top:var(--vwb-dm-notice-top,14px)!important;}
+:host(.__vwb_dm_native_ui) #__vwb_notice_stack{top:var(--vwb-dm-notice-top,14px)!important;transition:top .32s cubic-bezier(.22,.8,.25,1),opacity .20s ease,transform .28s cubic-bezier(.22,.8,.25,1),visibility 0s linear .28s;}
+@media(prefers-reduced-motion:reduce){:host(.__vwb_dm_native_ui) #__vwb_notice_stack{transition:none!important;}}

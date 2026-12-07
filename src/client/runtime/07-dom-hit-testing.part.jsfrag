@@ -221,7 +221,10 @@
     e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const button=this,error=externalNavDialog.querySelector('.native-error');button.disabled=true;error.hidden=true;
     try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilise le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
   };
-  externalNavDialog.addEventListener('pointerdown',function(e){if(e.target===externalNavDialog)closeExternalNavDialog();});
+  // Keep the backdrop mounted through pointerup/click: closing on pointerdown
+  // lets Chromium retarget the click to the inspected page and lose its selection.
+  externalNavDialog.addEventListener('pointerdown',function(e){if(e.target===externalNavDialog){e.preventDefault();e.stopPropagation();}});
+  externalNavDialog.addEventListener('click',function(e){if(e.target===externalNavDialog){e.preventDefault();e.stopImmediatePropagation();closeExternalNavDialog();}});
 
   // Les points de redimensionnement recouvrent parfois le contenu à faible
   // zoom. Ils ne doivent pas interrompre le survol du VRAI élément HTML.
@@ -287,13 +290,13 @@
   document.addEventListener('pointerdown',function(e){
     inspectPointerDown=null;
     if(NATIVE_DM)return;
-    if(e.button!==0||!canInspect()||STATE.textEditing||STATE.menuResizing||isBuilder(e.target))return;
+    if(e.button!==0||externalNavDialog.classList.contains('open')||!canInspect()||STATE.textEditing||STATE.menuResizing||isBuilder(e.target))return;
     const nativeTarget=e.composedPath?e.composedPath().find(node=>node&&node.nodeType===1&&!isBuilder(node)):e.target;
     inspectPointerDown={x:e.clientX,y:e.clientY,at:performance.now(),nativeTarget,
       candidates:pageCandidatesAt(e.clientX,e.clientY,nativeTarget)};
   },true);
   document.addEventListener('pointerdown',function(e){
-    if(NATIVE_DM||!canInspect()||STATE.textEditing||STATE.menuResizing||e.altKey||isBuilder(e.target)||e.button!==0||STATE.dragging||STATE.resizing)return;
+    if(NATIVE_DM||externalNavDialog.classList.contains('open')||!canInspect()||STATE.textEditing||STATE.menuResizing||e.altKey||isBuilder(e.target)||e.button!==0||STATE.dragging||STATE.resizing)return;
     cancelLasso();STATE.lassoPending=true;STATE.lassoActive=false;STATE.lassoAllLevels=!!e.shiftKey;STATE.lassoAdditive=!!(e.ctrlKey||e.metaKey);
     STATE.lassoPointerId=e.pointerId;STATE.lassoStartX=e.clientX;STATE.lassoStartY=e.clientY;
   },true);
@@ -351,7 +354,7 @@
     void submitAddress(parsed.href);
   });
   document.addEventListener('click',function(e){
-    if(NATIVE_DM)return;
+    if(NATIVE_DM||externalNavDialog.classList.contains('open'))return;
     // DEV.3 : priorité stricte au geste sur les contours, même si Chromium
     // recible le clic natif vers l'élément HTML sous le bord orange.
     if(isGuardedResizeClick(e)){

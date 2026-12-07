@@ -308,6 +308,13 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
   let result;
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(_){return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Vérifie les logs PHP avant de réessayer.');}
+  // Preview-only recovery of an unambiguous relative CSS URL. Never override
+  // a successful response, an external Apache route, a document or a POST.
+  if(result.status===404&&!session.phpBackend.existing&&!isDocument&&['GET','HEAD'].includes(req.method)&&
+      (req.headers['sec-fetch-dest']==='style'||/text\/css/i.test(String(req.headers.accept||'')))&&/\.css$/i.test(relative)){
+    const fallback=phpCssRelativeFallback(session.phpDocumentRoot,relative.split('/').filter(Boolean));
+    if(fallback){res.setHeader('Location',fallback.pathname+requestUrl.search);res.setHeader('Cache-Control','no-store');return send(res,302,'text/plain; charset=utf-8','');}
+  }
   const contentType=String(result.headers['content-type']||'application/octet-stream');
   const cookies=phpPreviewSetCookies(result.headers['set-cookie'],session);
   if(cookies.length)res.setHeader('Set-Cookie',cookies);

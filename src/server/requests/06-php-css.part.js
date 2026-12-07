@@ -15,6 +15,20 @@ function phpCssUrl(href) {
   for(const key of ['__vwb_live','__vwb_soft','__vwbv'])url.searchParams.delete(key);
   return {url,segments};
 }
+// A broken relative stylesheet on an included PHP fragment may retain the
+// fragment directory in its URL. Only remove leading directories, keep the
+// complete asset subpath, and refuse ambiguous or out-of-root candidates.
+function phpCssRelativeFallback(documentRoot,segments) {
+  const root=fs.realpathSync(documentRoot);
+  if(!Array.isArray(segments)||segments.length<3||segments.length>12||segments.some(s=>!s||s.startsWith('.')||s.includes('\\')||s.includes('/')||s.includes('\0'))||!/^.+\.css$/i.test(segments.at(-1)))return null;
+  try{fs.lstatSync(path.join(root,...segments));return null;}catch(e){if(!['ENOENT','ENOTDIR'].includes(e.code))return null;}
+  const matches=new Map();
+  for(let i=1;i<=segments.length-2;i++){
+    const parts=segments.slice(i);
+    try{const file=phpCssCanonicalFile(path.join(root,...parts));if(isInside(root,file))matches.set(file,{file,pathname:'/'+parts.map(encodeURIComponent).join('/')});}catch(_){}
+  }
+  return matches.size===1?[...matches.values()][0]:null;
+}
 async function phpCssResolve(href,documentRoot,backend) {
   const {url,segments}=phpCssUrl(href);
   const primary=fs.realpathSync(documentRoot);
@@ -38,7 +52,8 @@ async function phpCssResolve(href,documentRoot,backend) {
   for(const root of roots){
     try{const file=phpCssCanonicalFile(path.join(root,...segments));if(isInside(root,file))candidates.add(file);}catch(_){}
   }
-  if(!candidates.size)throw new Error('Feuille CSS locale introuvable : '+url.pathname+'. Vérifie la racine web Apache (phpDocumentRoot, par ex. www/public).');
+  if(!candidates.size&&!backend?.existing){const fallback=phpCssRelativeFallback(primary,segments);if(fallback)candidates.add(fallback.file);}
+  if(!candidates.size)throw new Error('Feuille CSS locale introuvable : '+url.pathname+'. Vérifie le chemin relatif du lien CSS et la racine web (phpDocumentRoot, par ex. www/public).');
   if(!backend?.existing)return phpCssOpen([...candidates][0]).then(result=>({...result,file:[...candidates][0]}));
   const served=await phpGatewayRequest(backend,url.pathname+url.search,{host:'127.0.0.1:'+backend.port,accept:'text/css','cache-control':'no-cache','pragma':'no-cache'});
   if(served.status!==200||!/^text\/css(?:;|$)/i.test(String(served.headers['content-type']||'')))throw new Error('Apache ne renvoie pas une feuille CSS valide : '+url.pathname+'.');

@@ -146,6 +146,7 @@
   });
   // DEV.51: short intentional vertical gestures, independent of the card's
   // expanded height. Share the same distance for live preview and commit.
+  function noticeAnchorTop(){return NATIVE_DM?Math.max(14,parseFloat(vwbUiHost.style.getPropertyValue('--vwb-dm-notice-top'))||14):14;}
   function noticeGestureDistance(){return Math.max(60,Math.min(80,innerHeight*.10));}
   noticeBar.addEventListener('pointermove',e=>{
     const d=noticeDragState;if(!d||e.pointerId!==d.id)return;e.preventDefault();d.dy=e.clientY-d.y;
@@ -154,8 +155,8 @@
     const compact=noticeCompactWidth||d.width;const wide=Math.min(innerWidth-24,650);
     noticeBar.classList.toggle('drag-preview',progress>.35);noticeBar.classList.toggle('drag-collapsing',d.expanded&&progress<=.35);
     noticeBar.style.setProperty('--vwb-notice-width',(compact+(wide-compact)*progress)+'px');
-    const maxTop=Math.max(14,innerHeight/2-noticeBar.offsetHeight/2);
-    const top=d.expanded?Math.max(14,Math.min(maxTop,d.top+d.dy)):Math.min(maxTop,14+d.dy);
+    const baseTop=noticeAnchorTop(),maxTop=Math.max(baseTop,innerHeight/2-noticeBar.offsetHeight/2);
+    const top=d.expanded?Math.max(baseTop,Math.min(maxTop,d.top+d.dy)):Math.max(baseTop,Math.min(maxTop,baseTop+d.dy));
     noticeBar.style.setProperty('--vwb-notice-top',top+'px');
     noticeBar.style.setProperty('--vwb-notice-drag-opacity',String(!d.expanded&&d.dy<0?Math.max(.24,1+d.dy/60):1));
   });
