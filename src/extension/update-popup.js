@@ -4,6 +4,9 @@
 function mountUpdatePopup(send){
  const host=document.createElement('div');host.id='vwb-update-popup-host';
  Object.assign(host.style,{position:'fixed',zIndex:'2147483647',display:'none',margin:'0',padding:'0',border:'0',width:'min(520px, calc(100vw - 16px))',pointerEvents:'auto'});
+ // VS Code handles native webview menus; suppress them only inside this popup.
+ host.setAttribute('data-vscode-context',JSON.stringify({preventDefaultContextMenuItems:true}));
+ host.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();},{capture:true});
  const scope=host.attachShadow({mode:'closed'}),style=document.createElement('style');
  style.textContent=`
 :host{color-scheme:dark;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e9edf4}
