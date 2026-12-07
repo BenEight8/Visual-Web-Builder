@@ -69,7 +69,7 @@ const CHECK_INTERVAL=30*60*1000;
 function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
- let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false;
+ let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null;
  let state={phase:'checking',current,channel:channelLabel,available:false,version:null,notes:'',progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
@@ -82,7 +82,7 @@ function register(vscode,context,options={}){
  }
  function safeError(e){return String(e?.message||e||'Erreur inconnue').replace(/github_pat_[A-Za-z0-9_]+/g,'[masqué]').slice(0,350);}
  async function check(interactive=false){
-  if(disposed||installing||pendingVersion||authBusy||!channel||vscode.env.remoteName)return;
+  if(disposed||installing||pendingVersion||authBusy||resetPrevious||!channel||vscode.env.remoteName)return;
   if(checkTask)return checkTask;
   if(interactive)set({phase:'checking',message:'Recherche des mises à jour…',progress:0});
   checkTask=(async()=>{
@@ -105,6 +105,8 @@ function register(vscode,context,options={}){
  }
  async function authenticate(){
   if(channel!=='dev'||authBusy||installing||!panel?.active)return;
+  if(checkTask)await checkTask;
+  if(disposed||authBusy||installing||!panel?.active||state.phase!=='auth')return;
   authBusy=true;let token;
   try{
    token=await vscode.window.showInputBox({title:'VWB · Connexion GitHub privée',prompt:'Jeton fine-grained limité à Visual-Web-Builder, Contents: Read-only. Stockage sécurisé VS Code.',password:true,ignoreFocusOut:true,validateInput:v=>v.trim().startsWith('github_pat_')?undefined:'Utilise un jeton fine-grained GitHub (github_pat_…).'});
@@ -139,12 +141,14 @@ function register(vscode,context,options={}){
   if(Date.now()-lastOpen<1200)return;lastOpen=Date.now();
   panel=vscode.window.createWebviewPanel('visualWebBuilderDev.updateCenter','VWB · Update Center',vscode.window.activeTextEditor?.viewColumn||vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
   const owned=panel,nonce=crypto.randomBytes(24).toString('base64');
-  owned.onDidDispose(()=>{if(panel===owned)panel=null;});
+  owned.onDidDispose(()=>{if(panel===owned){panel=null;if(resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);}}});
   owned.webview.onDidReceiveMessage(async m=>{
    if(panel!==owned||!m||typeof m!=='object')return;
    if(m.action==='ready'){send(owned,{type:'state',state});return;}
    if(m.action==='close'){owned.dispose();return;}
    if(!owned.active||!owned.visible)return;
+   if(m.action==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
+   if(m.action==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;authToken=null;lastSuccess=0;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
    if(m.action==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
    if(m.action==='connect'){await authenticate();return;}
    if(m.action==='install'){await install();return;}
@@ -155,7 +159,7 @@ function register(vscode,context,options={}){
   else if(!channel)set({phase:'error',message:'Canal de version non reconnu.'});
   else if(!pendingVersion&&!installing&&!checkTask&&(!lastSuccess||Date.now()-lastSuccess>60000))void check(true);
  }
- const reset=async()=>{if(channel!=='dev'||installing||authBusy)return;await context.secrets.delete(SECRET);selected=null;authToken=null;lastSuccess=0;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});};
+ const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious)return;open();if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
  const subscriptions=[vscode.commands.registerCommand('visualWebBuilderDev.checkUpdates',open),vscode.commands.registerCommand('visualWebBuilderDev.watchUpdateStatus',watch),vscode.commands.registerCommand('visualWebBuilderDev.resetUpdateToken',reset)];
  const timer=options.disableTimer?null:setInterval(()=>void check(false),CHECK_INTERVAL);timer?.unref?.();
  const service={check,watch,open,getState:()=>({...state}),dispose(){disposed=true;if(timer)clearInterval(timer);watchers.clear();if(panel)panel.dispose();}};

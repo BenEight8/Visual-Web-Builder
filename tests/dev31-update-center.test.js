@@ -49,3 +49,19 @@ test('center is CSP-isolated and its script parses; public downloads use fixed r
  assert.equal(publicAssetUrl({name:'visual-web-builder-1.1.5.vsix'}),'https://github.com/BenEight8/Visual-Web-Builder/releases/download/v1.1.5/visual-web-builder-1.1.5.vsix');
  assert.throws(()=>publicAssetUrl({name:'../bad.vsix'}));
 });
+
+test('badge relay is read-only and the animated dot does not affect toolbar layout',async()=>{
+ const path=require('node:path');
+ const read=p=>fs.readFile(path.join(__dirname,'..',p),'utf8');
+ const [classic,dm,client,css]=await Promise.all(['src/extension/40-panel-lifecycle.part.js','src/extension/45-detached-mode.part.js','src/client/runtime/00-bootstrap.part.jsfrag','src/client/overlay.css'].map(read));
+ assert.ok(classic.includes("executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'classic')"));
+ assert.ok(dm.includes("executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm')"));
+ assert.ok(client.includes("event.source!==window.parent||event.data?.__vwbUpdateStatus!==true"));
+ assert.ok(client.includes("classList.toggle('vwb-update-available',available)"));
+ assert.match(css,/vwb-update-available::after\{\s*content:'';position:absolute;top:-3px;right:-3px/);
+ assert.ok(css.includes('vwb-update-enter .24s ease both,vwb-update-pulse'));
+});
+test('reset token asks for explicit confirmation in the isolated center',async()=>{
+ const h=harness('github_pat_test');
+ try{await h.service.check(false);await h.commands.get('visualWebBuilderDev.resetUpdateToken')();const p=h.panels[0];assert.equal(h.service.getState().phase,'reset');await p.message({action:'cancel-reset'});assert.equal(h.service.getState().phase,'available');await h.commands.get('visualWebBuilderDev.resetUpdateToken')();await p.message({action:'reset-token'});assert.equal(h.service.getState().phase,'auth');assert.equal(h.service.getState().available,false);}finally{h.service.dispose();}
+});

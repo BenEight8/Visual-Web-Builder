@@ -33,6 +33,7 @@ function render(s){
  const center=node('div','center');area.appendChild(center);
  if(busy){center.append(node('div','spin'),node('h2','','Mise à jour en cours'));const track=node('div','track'),fill=node('div','fill');fill.id='fill';fill.style.width=Math.max(0,Math.min(100,Number(s.progress)||0))+'%';track.appendChild(fill);const percent=node('div','percent',s.progress+' %');percent.id='percent';const status=node('p','',s.message);status.id='status';center.append(track,percent,status);return;}
  if(s.phase==='checking'){center.append(node('div','spin'),node('h2','','Recherche des mises à jour'),node('p','',s.message));button('Fermer','close');return;}
+ if(s.phase==='reset'){center.append(node('div','symbol','↗'),node('h2','','Supprimer le jeton GitHub ?'),node('p','',s.message));button('Annuler','cancel-reset');button('Supprimer','reset-token',true);return;}
  const data={current:['✓','VWB est à jour !','green'],done:['✓','Installation réussie !','green'],auth:['↗','Connexion GitHub privée',''],error:['!','Mise à jour indisponible','error']}[s.phase]||['…','VWB Update Center',''];
  center.append(node('div','symbol '+data[2],data[0]),node('h2','',data[1]),node('p','',s.message));
  button(s.phase==='done'?'Plus tard':'Fermer','close');if(s.phase==='done')button('Reload VSC','reload',true);else if(s.phase==='auth')button('Connecter GitHub','connect',true);else button(s.phase==='error'?'Réessayer':'Vérifier à nouveau','check',true);
