@@ -68,6 +68,6 @@ function mountUpdatePopup(send){
   position();
  }
  window.addEventListener('resize',position,{passive:true});
- return {receive(m){if(!m||typeof m.instance!=='string')return;if(!m.open){if(m.instance===instance)hide();return;}if(instance!==m.instance){hide();instance=m.instance;anchor=m.anchor;create();}if(!closing)render(m.state);},dismiss(){close();}};
+ return {receive(m){if(!m||typeof m.instance!=='string')return;if(!m.open){if(m.instance===instance&&!closing){closing=true;card.classList.add('leaving');closeTimer=setTimeout(hide,matchMedia('(prefers-reduced-motion: reduce)').matches?0:160);}return;}if(instance!==m.instance){hide();instance=m.instance;anchor=m.anchor;create();}if(!closing)render(m.state);},dismiss(){close();}};
 }
 module.exports={mountUpdatePopup};
