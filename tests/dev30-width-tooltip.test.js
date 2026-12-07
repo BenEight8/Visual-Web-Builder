@@ -54,5 +54,10 @@ test('update button uses shared tooltip label, popup text is not selectable',()=
  assert.ok(popup.includes('-webkit-user-select:none!important;user-select:none!important'));
  assert.ok(popup.includes("card.addEventListener('selectstart',e=>e.preventDefault())"));
  assert.ok(popup.includes("e.metaKey||e.ctrlKey"));
- assert.ok(popup.includes('overflow:auto'));
+ // The DEV.36 card no longer scrolls as a whole: only its central content does.
+ assert.match(popup,/\.card\{[^}]*display:flex;flex-direction:column;[^}]*overflow:hidden/);
+ assert.match(popup,/\.top,\.meta,\.actions\{flex-shrink:0\}/);
+ assert.match(popup,/\.content\{[^}]*min-height:0;overflow-y:auto;overflow-x:hidden/);
+ assert.ok(popup.includes("body=node('div','content')"));
+ assert.ok(popup.includes('card.append(top,meta,body,actions)'));
 });
