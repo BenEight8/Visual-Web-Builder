@@ -748,7 +748,12 @@ function clientScript(config = {}) {
   vwbUiMount.appendChild(root);
   const updateStatusButton=root.querySelector('#__vwb_update');
   window.addEventListener('message',function(event){if(event.source!==window.parent||event.data?.__vwbUpdateStatus!==true||typeof event.data.available!=='boolean')return;const available=event.data.available;if(updateStatusButton.classList.contains('vwb-update-available')===available)return;updateStatusButton.classList.toggle('vwb-update-available',available);const label=available?'Mises à jour VWB · Nouvelle version disponible':'Mises à jour VWB';updateStatusButton.setAttribute('title',label);updateStatusButton.setAttribute('aria-label',label);});
-  updateStatusButton.addEventListener('click',function(event){if(!event.isTrusted)return;event.preventDefault();event.stopPropagation();if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request'},'*');}});
+  let updatePopupOpen=false;
+  window.addEventListener('message',e=>{if(e.source===window.parent&&e.data?.__vwbUpdatePopupOpen===true&&typeof e.data.open==='boolean')updatePopupOpen=e.data.open;});
+  function dismissUpdatePopup(){if(!updatePopupOpen)return;updatePopupOpen=false;if(NATIVE_DM)window.parent.postMessage({__vwbNativeUpdateDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'update-dismiss'},'*');}
+  document.addEventListener('pointerdown',e=>{if(e.isTrusted&&updatePopupOpen&&!vwbEventInside(e,updateStatusButton))dismissUpdatePopup();},true);
+  document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&updatePopupOpen){dismissUpdatePopup();e.preventDefault();e.stopImmediatePropagation();}},true);
+  updateStatusButton.addEventListener('click',function(event){if(!event.isTrusted)return;event.preventDefault();event.stopPropagation();const b=updateStatusButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true,anchor},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request',anchor},'*');}});
   // Mode de sécurité : l'interface existante reste montée et conserve son état.
   // L'écran explicatif est le seul élément interactif du shell en aperçu étroit.
   const narrowGuard=document.createElement('section');

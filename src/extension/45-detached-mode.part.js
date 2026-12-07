@@ -172,7 +172,8 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
     if(m.type==='vwb-update-watch'){if(native)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');}catch(_){}return;}
-    if(m.type==='vwb-update-request'){if(panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates');return;}
+    if(m.type==='vwb-update-request'){if(native&&panel.visible){await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates',panel,m.anchor);}return;}
+    if(m.type==='vwb-update-popup-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.updatePopupAction',panel,m.instance,m.action);return;}
     if(m.type==='close'){closeDetachedController(session);return;}
     if(native&&m.type==='layout-save'){if(idle)return;dm.layout=dmSafeLayout({...m.layout,__vwb_dm_pinned:dm.layout.__vwb_dm_pinned??'1'});void dmSaveLayout(dm.layout,session);return;}
     if(native&&m.type==='global-ui-save'&&!idle&&vscode.workspace.isTrusted&&typeof updateGlobalUiState==='function'){const patch=m.patch||{};await updateGlobalUiState({...(Array.isArray(patch.cssFavorites)?{cssFavorites:patch.cssFavorites}:{}),...(Array.isArray(patch.categoryOrder)?{categoryOrder:patch.categoryOrder}:{})});return;}
@@ -851,6 +852,8 @@ function detachedNativeHtml(session){
 }
 function detachedNativeShell(html,idle=false,persisted=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),bar=document.getElementById('dmbar'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
+  const updatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()})((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance}));
+  let updatePopupOpen=false;
   let latest=null,ready=false,connected=false;
   const stored=persisted||api.getState?.()?.vwbDm||null;
   function saveDmState(){if(stored)api.setState?.({...api.getState?.(),vwbDm:stored});}
@@ -945,12 +948,14 @@ function detachedNativeShell(html,idle=false,persisted=null){
       if(d.__vwbNativeReady===true){ready=true;fit(true);deliver();api.postMessage({type:'ready'});api.postMessage({type:'vwb-update-watch'});return;}
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
-      if(d.__vwbNativeUpdate===true){api.postMessage({type:'vwb-update-request'});return;}
+      if(d.__vwbNativeUpdate===true){const a=d.anchor,r=frame.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;api.postMessage({type:'vwb-update-request',anchor});return;}
+      if(d.__vwbNativeUpdateDismiss===true){updatePopup.dismiss();return;}
       if(d.__vwbNativeClose===true){api.postMessage({type:'close'});return;}
       if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
     }
+    if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){updatePopup.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
     if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available},'*');}catch(_){}return;}
     if(d.type==='local-notice'){closeChooser();showNotice(d.message);return;}
     if(d.type==='preview-list'&&Array.isArray(d.rows)){renderRows(d.rows,!d.refresh);return;}
