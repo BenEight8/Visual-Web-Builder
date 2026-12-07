@@ -171,6 +171,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
+    if(m.type==='vwb-update-watch'){if(native)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');}catch(_){}return;}
     if(m.type==='vwb-update-request'){if(panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates');return;}
     if(m.type==='close'){closeDetachedController(session);return;}
     if(native&&m.type==='layout-save'){if(idle)return;dm.layout=dmSafeLayout({...m.layout,__vwb_dm_pinned:dm.layout.__vwb_dm_pinned??'1'});void dmSaveLayout(dm.layout,session);return;}
@@ -941,7 +942,7 @@ function detachedNativeShell(html,idle=false,persisted=null){
   window.addEventListener('message',e=>{
     const d=e.data;if(!d||typeof d!=='object')return;
     if(e.source===frame.contentWindow){
-      if(d.__vwbNativeReady===true){ready=true;fit(true);deliver();api.postMessage({type:'ready'});return;}
+      if(d.__vwbNativeReady===true){ready=true;fit(true);deliver();api.postMessage({type:'ready'});api.postMessage({type:'vwb-update-watch'});return;}
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
       if(d.__vwbNativeUpdate===true){api.postMessage({type:'vwb-update-request'});return;}
@@ -950,6 +951,7 @@ function detachedNativeShell(html,idle=false,persisted=null){
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
     }
+    if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available},'*');}catch(_){}return;}
     if(d.type==='local-notice'){closeChooser();showNotice(d.message);return;}
     if(d.type==='preview-list'&&Array.isArray(d.rows)){renderRows(d.rows,!d.refresh);return;}
     if(d.type==='state'){latest=d.state;connected=true;caption();deliver();}

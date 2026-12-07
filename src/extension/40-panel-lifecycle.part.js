@@ -482,6 +482,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   };
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
+  let updateAvailable=null,updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
   function reloadTarget(){return currentPageUrl||f.src;}
@@ -721,6 +722,11 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
+    if(e.data?.command==='vwb-update-status'){
+      if(!isTrustedHostMessage(e)||typeof e.data.available!=='boolean')return;
+      updateAvailable=e.data.available;
+      try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},new URL(initialUrl).origin);if(pendingFrame)pendingFrame.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},new URL(initialUrl).origin);}catch(_){}return;
+    }
     if(e.data?.command==='dm-control'||e.data?.command==='dm-action'){
       if(!isTrustedHostMessage(e))return;const d=e.data;
       if(d.command==='dm-control'){if(d.enabled===true){dmChannel=d.channel;dmMirrorMode=d.mirror===true;dmNativeMode=d.native===true;clearNavigationDocks();}else if(dmChannel===d.channel)dmChannel=null;else return;}
@@ -845,6 +851,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       vscode.postMessage({command:'openNativeDevTools'});
     }
     if(d.__vwbHost==='ready'){
+      if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},e.origin);}catch(_){}}
       // Signal de bon fonctionnement, jamais un point de nettoyage console.
       if(validDockToken(d.dockToken)){const changed=currentDockToken!==d.dockToken;currentDockToken=d.dockToken;currentDockOrigin=e.origin;if(changed&&opacityHoverPoint){try{f.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:opacityHoverPoint},'*');}catch(_){}}}
       readyAt=Date.now();hideRecovery();clearNavigationDocks();
@@ -912,6 +919,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if (!message || typeof message !== 'object') return;
     if(message.command==='dm-ui'){if(session.panel===panel)acceptDetachedUi(session,message);return;}
     if(message.command==='dm-state'){if(session.panel===panel)acceptDetachedSnapshot(session,message);return;}
+    if(message.command==='vwb-update-watch'){if(session.panel===panel&&!session.disposed)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'classic');}catch(_){}return;}
     if(message.command==='vwb-update-request'){if(session.panel===panel&&!session.disposed&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates');return;}
     if(message.command==='dm-open-request'){
       await dmLaunch.request();return;
