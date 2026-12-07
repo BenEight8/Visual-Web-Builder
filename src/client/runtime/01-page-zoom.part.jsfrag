@@ -1034,7 +1034,7 @@
   function followZoomDock(ms){
     zoomFollowUntil=Math.max(zoomFollowUntil,performance.now()+(ms||500));
     if(zoomFollowFrame)return;
-    const step=function(){zoomFollowFrame=0;positionZoomDock();
+    const step=function(){zoomFollowFrame=0;if(root.classList.contains('__vwb_width_dragging'))return;positionZoomDock();
       // Suivre les géométries réelles des deux docks pendant leurs 250 ms de
       // transition. Le tooltip épinglé garde le même axe que le survol suivant.
       if(dockToggleTipPin&&dockToggleTipPin.target&&dockToggleTipPin.target.isConnected){
@@ -1045,12 +1045,12 @@
           dockToggleTipPin.dockTop=dr.top;dockToggleTipPin.edgeX=edgeX;
         }
       }
-      if(performance.now()<zoomFollowUntil)zoomFollowFrame=requestAnimationFrame(step);
+      if(!root.classList.contains('__vwb_width_dragging')&&performance.now()<zoomFollowUntil)zoomFollowFrame=requestAnimationFrame(step);
     };
     zoomFollowFrame=requestAnimationFrame(step);
   }
   if(typeof ResizeObserver==='function'){
-    const zoomResizeObserver=new ResizeObserver(function(){positionZoomDock();});
+    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))positionZoomDock();});
     zoomResizeObserver.observe(root);
   }
   addEventListener('resize',positionZoomDock,{passive:true});

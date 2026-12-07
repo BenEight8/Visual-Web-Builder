@@ -7739,7 +7739,7 @@ function clientScript(config = {}) {
   function followZoomDock(ms){
     zoomFollowUntil=Math.max(zoomFollowUntil,performance.now()+(ms||500));
     if(zoomFollowFrame)return;
-    const step=function(){zoomFollowFrame=0;positionZoomDock();
+    const step=function(){zoomFollowFrame=0;if(root.classList.contains('__vwb_width_dragging'))return;positionZoomDock();
       // Suivre les géométries réelles des deux docks pendant leurs 250 ms de
       // transition. Le tooltip épinglé garde le même axe que le survol suivant.
       if(dockToggleTipPin&&dockToggleTipPin.target&&dockToggleTipPin.target.isConnected){
@@ -7750,12 +7750,12 @@ function clientScript(config = {}) {
           dockToggleTipPin.dockTop=dr.top;dockToggleTipPin.edgeX=edgeX;
         }
       }
-      if(performance.now()<zoomFollowUntil)zoomFollowFrame=requestAnimationFrame(step);
+      if(!root.classList.contains('__vwb_width_dragging')&&performance.now()<zoomFollowUntil)zoomFollowFrame=requestAnimationFrame(step);
     };
     zoomFollowFrame=requestAnimationFrame(step);
   }
   if(typeof ResizeObserver==='function'){
-    const zoomResizeObserver=new ResizeObserver(function(){positionZoomDock();});
+    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))positionZoomDock();});
     zoomResizeObserver.observe(root);
   }
   addEventListener('resize',positionZoomDock,{passive:true});
@@ -10310,6 +10310,11 @@ function clientScript(config = {}) {
   });
   reloadTipObserver.observe(navReload,{attributes:true,attributeFilter:['aria-label']});
   const actionTipScope=root;
+  const updateTipButton=root.querySelector('#__vwb_update');
+  let updateTipNeedsMove=false;
+  updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;hideActionTooltip();},true);
+  updateTipButton.addEventListener('pointermove',e=>{if(!e.isTrusted||e.pointerType==='touch')return;if(updateTipNeedsMove){updateTipNeedsMove=false;activateActionTooltip(updateTipButton,65);}});
+  window.addEventListener('blur',()=>{updateTipNeedsMove=true;if(actionTipTarget===updateTipButton)hideActionTooltip();});
   actionTipScope.querySelectorAll('[title]').forEach(syncActionTitle);
   const actionTitleObserver=new MutationObserver(function(records){records.forEach(function(rec){if(rec.type==='attributes'&&rec.attributeName==='title')syncActionTitle(rec.target);});});
   actionTitleObserver.observe(actionTipScope,{subtree:true,attributes:true,attributeFilter:['title']});
@@ -10322,11 +10327,13 @@ function clientScript(config = {}) {
     // the moving grip. They must not replace its already visible tooltip.
     if(STATE.menuResizing&&target!==resizeHandle)return;
     if(!target||!target.isConnected||target===actionTipTarget||actionTipBlocked(target))return;
+    if(target===updateTipButton&&updateTipNeedsMove)return;
     hideActionTooltip();actionTipTarget=target;
     const isVersion=target.id==='__vwb_brand_version';
     if(isVersion)beginVersionGlow(target);
     const reveal=function(){
       if(actionTipTarget!==target||!target.isConnected||actionTipBlocked(target))return;
+      if(target===updateTipButton&&(updateTipNeedsMove||!vwbUiHovered(target)))return;
       if(target.id==='__vwb_environment'&&!environmentActuallyHovered())return;
       const tip=actionTipText(target);if(!tip)return;
       if(isVersion){
@@ -10465,7 +10472,7 @@ function clientScript(config = {}) {
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&(event.target===actionTipTarget||actionTipTarget.contains(event.target))&&!actionTipTarget.contains(event.relatedTarget))hideActionTooltip();
   });
-  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
+  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&b!==updateTipButton&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
   actionTipScope.addEventListener('focusout',function(e){
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&vwbUiHovered(actionTipTarget))return;hideActionTooltip();
@@ -10698,6 +10705,7 @@ function clientScript(config = {}) {
   const resizeHandle=root.querySelector('#__vwb_resize_handle'),drawer=root.querySelector('#__vwb_drawer');
   const widthGrip=document.createElement('button');widthGrip.type='button';widthGrip.id='__vwb_width_grip';widthGrip.setAttribute('aria-label','Ajuster la largeur du panneau · double-clic pour réinitialiser');widthGrip.setAttribute('data-vwb-action-tip','Glisser pour ajuster la largeur · double-clic pour réinitialiser');widthGrip.appendChild(document.createElement('span'));root.appendChild(widthGrip);
   let widthDrag=null,widthResetTimer=0,widthGripPointer=null,widthGripApproach=null,widthGripFrame=0;
+  let widthDragFrame=0,widthDragPending=null;
   // One fixed-duration approach; moving targets never restart the clock.
   function updateWidthGripMarker(){
     if(!widthGripPointer)return;
@@ -10741,14 +10749,41 @@ function clientScript(config = {}) {
   document.documentElement.addEventListener('pointerleave',()=>{if(!widthDrag)resetWidthGripMarker();});
 
   function panelWidthLimit(){return Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth)-6);}
-  function setPanelPreferredWidth(value,detached=false){const max=detached?16384:panelWidthLimit();panelPreferredWidth=Math.round(Math.max(Math.min(560,max),Math.min(max,value)));root.style.setProperty('--vwb-panel-width',panelPreferredWidth+'px');widthGrip.setAttribute('aria-label','Ajuster la largeur du panneau · '+panelPreferredWidth+' px · double-clic pour réinitialiser');try{localStorage.setItem('__vwb_panel_width_v1',String(panelPreferredWidth));}catch(_){}positionZoomDock();requestCategoryCenter();}
+  function persistPanelWidth(){widthGrip.setAttribute('aria-label','Ajuster la largeur du panneau · '+panelPreferredWidth+' px · double-clic pour réinitialiser');try{localStorage.setItem('__vwb_panel_width_v1',String(panelPreferredWidth));}catch(_){}}
+  function setPanelPreferredWidth(value,detached=false,live=false){
+    const max=detached?16384:panelWidthLimit();
+    panelPreferredWidth=Math.round(Math.max(Math.min(560,max),Math.min(max,value)));
+    const px=panelPreferredWidth+'px';
+    if(root.style.getPropertyValue('--vwb-panel-width')!==px)root.style.setProperty('--vwb-panel-width',px);
+    if(!live){persistPanelWidth();positionZoomDock();requestCategoryCenter();}
+  }
+  // Latest pointer sample wins. Persist only after the gesture.
+  function flushWidthDrag(){
+    widthDragFrame=0;
+    const point=widthDragPending;widthDragPending=null;
+    if(!widthDrag||!point)return;
+    widthGripPointer=point;
+    const previous=root.style.getPropertyValue('--vwb-panel-width');
+    setPanelPreferredWidth(widthDrag.width+2*(widthDrag.x-point.x),false,true);
+    if(previous!==root.style.getPropertyValue('--vwb-panel-width')){
+      syncPanelWidthLayout();positionZoomDock();
+    }else updateWidthGripMarker();
+  }
+  function queueWidthDrag(x,y){
+    widthDragPending={x,y};
+    if(!widthDragFrame)widthDragFrame=requestAnimationFrame(flushWidthDrag);
+  }
   widthGrip.addEventListener('pointerdown',e=>{if(e.button!==0||!widthGrip.firstElementChild.contains(e.target)||STATE.menuResizing||STATE.hidden||STATE.textEditing||STATE.dragging||STATE.resizing)return;e.preventDefault();e.stopPropagation();trackWidthGrip(e);finishWidthGripApproach();updateWidthGripMarker();const visibleWidth=root.getBoundingClientRect().width;clearTimeout(widthResetTimer);root.classList.remove('__vwb_width_resetting');root.style.setProperty('--vwb-panel-width',visibleWidth+'px');hideActionTooltip();closeCategoryTip();widthDrag={id:e.pointerId,x:e.clientX,width:root.getBoundingClientRect().width};widthGrip.classList.add('dragging');root.classList.add('__vwb_width_dragging');try{if(!dmReplay)widthGrip.firstElementChild.setPointerCapture(e.pointerId);}catch(_){}});
-  widthGrip.addEventListener('pointermove',e=>{if(!widthDrag||widthDrag.id!==e.pointerId)return;e.preventDefault();setPanelPreferredWidth(widthDrag.width+2*(widthDrag.x-e.clientX));trackWidthGrip(e);});
+  widthGrip.addEventListener('pointermove',e=>{if(!widthDrag||widthDrag.id!==e.pointerId)return;e.preventDefault();queueWidthDrag(e.clientX,e.clientY);});
   function endWidthDrag(e){
     if(!widthDrag)return;
     if(e&&e.pointerId!==undefined&&e.pointerId!==widthDrag.id)return;
-    widthDrag=null;widthGrip.classList.remove('dragging');root.classList.remove('__vwb_width_dragging');followZoomDock(300);
-    const rect=widthGrip.getBoundingClientRect();
+    if(widthDragFrame)cancelAnimationFrame(widthDragFrame);
+    widthDragFrame=0;
+    if(widthDragPending)flushWidthDrag();
+    widthDrag=null;widthDragPending=null;
+    widthGrip.classList.remove('dragging');root.classList.remove('__vwb_width_dragging');
+    persistPanelWidth();syncPanelWidthLayout();positionZoomDock();requestCategoryCenter();followZoomDock(300);
     if(e&&e.type==='pointerup')widthGripPointer={x:e.clientX,y:e.clientY};
     const p=widthGripPointer;
     if(!p||!e||e.type==='pointercancel'||e.type==='blur'||!nearWidthGrip(p.x,p.y))resetWidthGripMarker();else updateWidthGripMarker();
@@ -10766,10 +10801,10 @@ function clientScript(config = {}) {
     if(domSearchPanel.classList.contains('open'))positionDomSearch();
   }
   function syncPanelWidthLayout(){const max=panelWidthLimit();const cssMax=max+'px';if(root.style.getPropertyValue('--vwb-panel-viewport')!==cssMax)root.style.setProperty('--vwb-panel-viewport',cssMax);const w=root.offsetWidth;if(w){root.classList.toggle('__vwb_width_compact',w<=900);root.classList.toggle('__vwb_width_small',w<=680);const edge=root.getBoundingClientRect().left;const inside=edge<9;widthGrip.classList.toggle('at-limit',inside);widthGrip.classList.toggle('inside',inside);updateWidthGripMarker();syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();}}
-  if(typeof ResizeObserver==='function'){const widthObserver=new ResizeObserver(syncPanelWidthLayout);widthObserver.observe(root);}
+  if(typeof ResizeObserver==='function'){const widthObserver=new ResizeObserver(()=>{if(!widthDrag)syncPanelWidthLayout();});widthObserver.observe(root);}
   const headerTrail=root.querySelector('#__vwb_breadcrumbs');
   let headerLayoutFrame=0;
-  function requestHeaderLayout(){if(headerLayoutFrame)return;headerLayoutFrame=requestAnimationFrame(()=>{headerLayoutFrame=0;syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();});}
+  function requestHeaderLayout(){if(widthDrag||headerLayoutFrame)return;headerLayoutFrame=requestAnimationFrame(()=>{headerLayoutFrame=0;if(!widthDrag){syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();}});}
   const headerMutation=new MutationObserver(requestHeaderLayout);
   headerMutation.observe(headerTrail,{childList:true,subtree:true,characterData:true});
   if(EXTERNAL_READONLY&&!PHP_PREVIEW)headerMutation.observe(root.querySelector('#__vwb_source'),{childList:true,subtree:true,characterData:true});

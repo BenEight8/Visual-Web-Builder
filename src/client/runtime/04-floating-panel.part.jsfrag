@@ -611,6 +611,11 @@
   });
   reloadTipObserver.observe(navReload,{attributes:true,attributeFilter:['aria-label']});
   const actionTipScope=root;
+  const updateTipButton=root.querySelector('#__vwb_update');
+  let updateTipNeedsMove=false;
+  updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;hideActionTooltip();},true);
+  updateTipButton.addEventListener('pointermove',e=>{if(!e.isTrusted||e.pointerType==='touch')return;if(updateTipNeedsMove){updateTipNeedsMove=false;activateActionTooltip(updateTipButton,65);}});
+  window.addEventListener('blur',()=>{updateTipNeedsMove=true;if(actionTipTarget===updateTipButton)hideActionTooltip();});
   actionTipScope.querySelectorAll('[title]').forEach(syncActionTitle);
   const actionTitleObserver=new MutationObserver(function(records){records.forEach(function(rec){if(rec.type==='attributes'&&rec.attributeName==='title')syncActionTitle(rec.target);});});
   actionTitleObserver.observe(actionTipScope,{subtree:true,attributes:true,attributeFilter:['title']});
@@ -623,11 +628,13 @@
     // the moving grip. They must not replace its already visible tooltip.
     if(STATE.menuResizing&&target!==resizeHandle)return;
     if(!target||!target.isConnected||target===actionTipTarget||actionTipBlocked(target))return;
+    if(target===updateTipButton&&updateTipNeedsMove)return;
     hideActionTooltip();actionTipTarget=target;
     const isVersion=target.id==='__vwb_brand_version';
     if(isVersion)beginVersionGlow(target);
     const reveal=function(){
       if(actionTipTarget!==target||!target.isConnected||actionTipBlocked(target))return;
+      if(target===updateTipButton&&(updateTipNeedsMove||!vwbUiHovered(target)))return;
       if(target.id==='__vwb_environment'&&!environmentActuallyHovered())return;
       const tip=actionTipText(target);if(!tip)return;
       if(isVersion){
@@ -766,7 +773,7 @@
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&(event.target===actionTipTarget||actionTipTarget.contains(event.target))&&!actionTipTarget.contains(event.relatedTarget))hideActionTooltip();
   });
-  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
+  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&b!==updateTipButton&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
   actionTipScope.addEventListener('focusout',function(e){
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&vwbUiHovered(actionTipTarget))return;hideActionTooltip();
