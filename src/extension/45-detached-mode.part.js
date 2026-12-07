@@ -852,7 +852,7 @@ function detachedNativeHtml(session){
 }
 function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),bar=document.getElementById('dmbar'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
-  const updatePopup=mountUpdatePopup?mountUpdatePopup((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance})):{receive(){},dismiss(){}};
+  let updatePopup=null;
   let updatePopupOpen=false;
   let latest=null,ready=false,connected=false;
   const stored=persisted||api.getState?.()?.vwbDm||null;
@@ -949,13 +949,13 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
       if(d.__vwbNativeUpdate===true){const a=d.anchor,r=frame.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;api.postMessage({type:'vwb-update-request',anchor});return;}
-      if(d.__vwbNativeUpdateDismiss===true){updatePopup.dismiss();return;}
+      if(d.__vwbNativeUpdateDismiss===true){updatePopup?.dismiss();return;}
       if(d.__vwbNativeClose===true){api.postMessage({type:'close'});return;}
       if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
     }
-    if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){updatePopup.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
+    if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){if(d.open===true&&!updatePopup&&mountUpdatePopup)updatePopup=mountUpdatePopup((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance}));updatePopup?.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
     if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available},'*');}catch(_){}return;}
     if(d.type==='local-notice'){closeChooser();showNotice(d.message);return;}
     if(d.type==='preview-list'&&Array.isArray(d.rows)){renderRows(d.rows,!d.refresh);return;}

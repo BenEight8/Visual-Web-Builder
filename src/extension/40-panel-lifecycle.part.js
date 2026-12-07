@@ -475,7 +475,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // un rechargement de la fenêtre VS Code depuis les DevTools.
   addEventListener('pagehide',function(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}});
   const vscode=acquireVsCodeApi();
-  const updatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()})((action,instance)=>vscode.postMessage({command:'vwb-update-popup-action',action,instance}));
+  const mountUpdatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()});
+  let updatePopup=null;
   let updatePopupOpen=false;
   window.__vwbHostApi={
     getState:()=>vscode.getState()||{},
@@ -725,7 +726,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   }
   addEventListener('message',e=>{
     if(e.data?.command==='vwb-update-popup'){
-      if(!isTrustedHostMessage(e))return;updatePopup.receive(e.data);updatePopupOpen=e.data.open===true;
+      if(!isTrustedHostMessage(e))return;
+      if(e.data.open===true&&!updatePopup)updatePopup=mountUpdatePopup((action,instance)=>vscode.postMessage({command:'vwb-update-popup-action',action,instance}));
+      updatePopup?.receive(e.data);updatePopupOpen=e.data.open===true;
       try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},new URL(initialUrl).origin);}catch(_){}return;
     }
     if(e.data?.command==='vwb-update-status'){
@@ -852,7 +855,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request',anchor:d.anchor});return;}
-    if(d.__vwbHost==='update-dismiss'){if(e.origin===new URL(initialUrl).origin)updatePopup.dismiss();return;}
+    if(d.__vwbHost==='update-dismiss'){if(e.origin===new URL(initialUrl).origin)updatePopup?.dismiss();return;}
     if(d.__vwbHost==='dm-open-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'dm-open-request'});return;}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});

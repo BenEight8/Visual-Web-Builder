@@ -982,7 +982,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // un rechargement de la fenêtre VS Code depuis les DevTools.
   addEventListener('pagehide',function(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}});
   const vscode=acquireVsCodeApi();
-  const updatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()})((action,instance)=>vscode.postMessage({command:'vwb-update-popup-action',action,instance}));
+  const mountUpdatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()});
+  let updatePopup=null;
   let updatePopupOpen=false;
   window.__vwbHostApi={
     getState:()=>vscode.getState()||{},
@@ -1232,7 +1233,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   }
   addEventListener('message',e=>{
     if(e.data?.command==='vwb-update-popup'){
-      if(!isTrustedHostMessage(e))return;updatePopup.receive(e.data);updatePopupOpen=e.data.open===true;
+      if(!isTrustedHostMessage(e))return;
+      if(e.data.open===true&&!updatePopup)updatePopup=mountUpdatePopup((action,instance)=>vscode.postMessage({command:'vwb-update-popup-action',action,instance}));
+      updatePopup?.receive(e.data);updatePopupOpen=e.data.open===true;
       try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},new URL(initialUrl).origin);}catch(_){}return;
     }
     if(e.data?.command==='vwb-update-status'){
@@ -1359,7 +1362,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request',anchor:d.anchor});return;}
-    if(d.__vwbHost==='update-dismiss'){if(e.origin===new URL(initialUrl).origin)updatePopup.dismiss();return;}
+    if(d.__vwbHost==='update-dismiss'){if(e.origin===new URL(initialUrl).origin)updatePopup?.dismiss();return;}
     if(d.__vwbHost==='dm-open-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'dm-open-request'});return;}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});
@@ -2442,7 +2445,7 @@ function detachedNativeHtml(session){
 }
 function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),bar=document.getElementById('dmbar'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
-  const updatePopup=mountUpdatePopup?mountUpdatePopup((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance})):{receive(){},dismiss(){}};
+  let updatePopup=null;
   let updatePopupOpen=false;
   let latest=null,ready=false,connected=false;
   const stored=persisted||api.getState?.()?.vwbDm||null;
@@ -2539,13 +2542,13 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
       if(d.__vwbNativeUpdate===true){const a=d.anchor,r=frame.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;api.postMessage({type:'vwb-update-request',anchor});return;}
-      if(d.__vwbNativeUpdateDismiss===true){updatePopup.dismiss();return;}
+      if(d.__vwbNativeUpdateDismiss===true){updatePopup?.dismiss();return;}
       if(d.__vwbNativeClose===true){api.postMessage({type:'close'});return;}
       if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
     }
-    if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){updatePopup.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
+    if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){if(d.open===true&&!updatePopup&&mountUpdatePopup)updatePopup=mountUpdatePopup((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance}));updatePopup?.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
     if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available},'*');}catch(_){}return;}
     if(d.type==='local-notice'){closeChooser();showNotice(d.message);return;}
     if(d.type==='preview-list'&&Array.isArray(d.rows)){renderRows(d.rows,!d.refresh);return;}
