@@ -839,6 +839,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       else{try{f.contentWindow.postMessage({__vwbHostCommand:'clipboard-result',id:id,ok:false,error:'Texte vide ou trop volumineux'},'*');}catch(_){}}
       return;
     }
+    if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request'});return;}
     if(d.__vwbHost==='dm-open-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'dm-open-request'});return;}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});
@@ -911,6 +912,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if (!message || typeof message !== 'object') return;
     if(message.command==='dm-ui'){if(session.panel===panel)acceptDetachedUi(session,message);return;}
     if(message.command==='dm-state'){if(session.panel===panel)acceptDetachedSnapshot(session,message);return;}
+    if(message.command==='vwb-update-request'){if(session.panel===panel&&!session.disposed&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates');return;}
     if(message.command==='dm-open-request'){
       await dmLaunch.request();return;
     }
