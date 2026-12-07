@@ -7,6 +7,8 @@ mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={openPreviewFor
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'vwb-persistence-'));
 const state=()=>{const map=new Map();return{get:(k,d)=>map.has(k)?structuredClone(map.get(k)):d,update:async(k,v)=>{map.set(k,structuredClone(v));},map}};
 const globalState=state(),workspaceState=state();t.context({globalState,workspaceState});
+let restoreOnReload=true;
+const originalConfig=vscode.workspace.getConfiguration;vscode.workspace.getConfiguration=(...args)=>{const config=originalConfig(...args);return {...config,get:(key,fallback)=>key==='restoreWebviewsOnReload'?restoreOnReload:config.get(key,fallback)};};
 vscode.workspace.getWorkspaceFolder=()=>({uri:{fsPath:root}});vscode.ViewColumn={One:1,Active:-1,Beside:-2};vscode.window.tabGroups={all:[]};
 function panelFactory(type,title,placement){const listeners=new Set(),disposeListeners=new Set();const panel={type,title,viewColumn:typeof placement==='object'?placement.viewColumn:type.endsWith('detached')?2:1,active:true,visible:true,disposed:false,listeners,posted:[],webview:{html:'',options:{},postMessage(m){panel.posted.push(m);return Promise.resolve(true);},onDidReceiveMessage(f){listeners.add(f);return{dispose:()=>listeners.delete(f)}}},onDidDispose(f){disposeListeners.add(f);return{dispose:()=>disposeListeners.delete(f)}},onDidChangeViewState(){return{dispose(){}}},dispose(){this.disposed=true;for(const f of [...disposeListeners])f();},reveal(){this.revealed=true;}};return panel;}
 vscode.window.createWebviewPanel=panelFactory;vscode.window.showWarningMessage=m=>{throw Error(m)};
@@ -45,6 +47,16 @@ async function read(s){const html=await(await fetch(`http://127.0.0.1:${s.server
  dpa.dispose();await t.closePreviewSession(a,true,true);assert(!b.disposed);a=await t.openPreviewForUri(uri('a.html'));assert(!a.detached);assert.deepEqual(await read(a),patchA);
  await t.openDetachedController(a,true);assert.equal(a.detached.layout.__vwb_url_width_v2,'760');assert.equal(a.detached.layout.__vwb_dm_pinned,'0');
  const idle=panelFactory('visualWebBuilderDev.detached','idle',2);await t.restoreDetachedPanel(idle,{vwbDm:{version:1,entry:'',layout:la}});assert.equal(idle.title,'VWB DM · Aucun aperçu');assert.equal(t.idleDmSessions.size,1);
+ // Default clean restart must close the actual VWB panels, not just mocked serializers.
+ restoreOnReload=false;
+ const cleanA=a.panel,cleanB=b.panel,cleanDm=a.detached.panel;
+ await t.deactivate();assert(cleanA.disposed&&cleanB.disposed&&cleanDm.disposed&&idle.disposed);assert.equal(t.previewSessions.size,0);assert.equal(t.idleDmSessions.size,0);
+ t.context({globalState,workspaceState});
+ const stale=panelFactory('visualWebBuilderDev.preview','stale',1),staleDm=panelFactory('visualWebBuilderDev.detached','stale DM',2);
+ await t.restorePreviewPanel(stale,desc(a));await t.restoreDetachedPanel(staleDm,dmDesc(a,la));
+ assert(stale.disposed&&staleDm.disposed);assert.equal(t.previewSessions.size,0);assert.equal(t.pendingDmRestores.size,0);
+ a=await t.openPreviewForUri(uri('a.html'));assert(!a.detached);assert.deepEqual(await read(a),patchA);
+ await t.openDetachedController(a,true);assert.equal(a.detached.layout.__vwb_url_width_v2,'760');
  // Different VS Code workspace has no per-file layout state even for same URI.
  t.context({globalState,workspaceState:state()});await t.closePreviewSession(a,true);a=await t.openPreviewForUri(uri('a.html'));assert.deepEqual(await read(a),{});
  console.log('PASS authenticated allowlist, independent HTML/PHP prefs, fresh token, both serializer orders, native tab survival, pin/layout, voluntary closure, idle DM, workspace isolation');
