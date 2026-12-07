@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vwb-private-dev32-release
+  group: vwb-private-dev32-publish
   cancel-in-progress: false
 jobs:
   package:
