@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.4-dev.27",
+  "version": "1.1.4-dev.28",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -27,7 +27,9 @@
     "onCommand:visualWebBuilderDev.detach",
     "onCommand:visualWebBuilderDev.reattach",
     "onCommand:visualWebBuilderDev.detachLegacy",
-    "onWebviewPanel:visualWebBuilderDev.detached"
+    "onWebviewPanel:visualWebBuilderDev.detached",
+    "onCommand:visualWebBuilderDev.checkUpdates",
+    "onCommand:visualWebBuilderDev.resetUpdateToken"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -87,6 +89,15 @@
         "command": "visualWebBuilderDev.detachLegacy",
         "title": "Visual Web Builder: Détacher le panneau (DM V2 de secours)",
         "icon": "$(open-preview)"
+      },
+      {
+        "command": "visualWebBuilderDev.checkUpdates",
+        "title": "Visual Web Builder : Vérifier les mises à jour DEV",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "visualWebBuilderDev.resetUpdateToken",
+        "title": "Visual Web Builder : Supprimer le jeton de mise à jour"
       }
     ],
     "keybindings": [
@@ -281,6 +292,11 @@
           "command": "visualWebBuilderDev.openSettings",
           "when": "editorLangId == html || editorLangId == php",
           "group": "navigation@91"
+        },
+        {
+          "command": "visualWebBuilderDev.checkUpdates",
+          "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview' || activeWebviewPanelId == 'visualWebBuilderDev.detached'",
+          "group": "navigation@2"
         }
       ]
     }

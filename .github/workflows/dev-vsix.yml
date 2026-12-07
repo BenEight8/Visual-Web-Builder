@@ -1,0 +1,57 @@
+name: VWB DEV - Package and optional private release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish private DEV release (main only, explicit approval)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate source and tests
+        run: |
+          php -v
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test tests/*.test.js
+      - name: Package DEV VSIX
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-$version.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-dev-vsix
+          path: ${{ runner.temp }}/vwb/*.vsix
+          if-no-files-found: error
+  release:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-dev-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish approved DEV release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
+          test -f "docs/release-notes/VWB-$version-NOTES.md"
+          gh release create "v$version" "$RUNNER_TEMP/vwb/visual-web-builder-dev-$version.vsix" --target "$GITHUB_SHA" --prerelease --title "VWB $version" --notes-file "docs/release-notes/VWB-$version-NOTES.md"
