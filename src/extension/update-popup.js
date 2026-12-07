@@ -1,0 +1,73 @@
+'use strict';
+// This code executes only in the VS Code-owned parent webview, not in the
+// untrusted localhost preview. No secrets, HTML from releases or install URLs.
+function mountUpdatePopup(send){
+ const host=document.createElement('div');host.id='vwb-update-popup-host';
+ Object.assign(host.style,{position:'fixed',zIndex:'2147483647',display:'none',margin:'0',padding:'0',border:'0',width:'min(520px, calc(100vw - 16px))',pointerEvents:'auto'});
+ const scope=host.attachShadow({mode:'closed'}),style=document.createElement('style');
+ style.textContent=`
+:host{color-scheme:dark;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e9edf4}
+*{box-sizing:border-box}button{font:inherit}
+.card{background:linear-gradient(145deg,#1b2432,#181f2a);border:1px solid #46566b;border-radius:13px;box-shadow:0 20px 70px #0008;padding:16px;max-height:var(--popup-height,520px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;animation:enter .18s cubic-bezier(.16,1,.3,1) both}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:14px}.icon{color:#83b9ff;font-size:23px;line-height:1}.title{font-weight:700;font-size:16px;flex:1;margin:0}.close{background:transparent;color:#a8b4c5;border:0;border-radius:5px;font-size:22px;line-height:1;padding:2px 6px;cursor:pointer}.close:hover{color:white;background:#34445a}
+.meta{display:flex;align-items:center;gap:6px;margin:0 0 15px;color:#aab8ca;font-size:11px}.chip{padding:2px 6px;border:1px solid #405977;border-radius:5px;color:#9ac9ff;background:#263a54}.channel{color:#cdbdf6;background:#302b44;border-color:#594a77}.label{display:inline-block;font-size:12px;padding:4px 8px;border-radius:15px;background:#1d3853;color:#8abfff;margin-bottom:13px}
+.versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 0 15px;border-bottom:1px solid #384558;margin-bottom:15px}.muted{color:#aab8ca;font-size:12px;margin:0 0 4px}.ver{font-size:17px;font-weight:650;overflow-wrap:anywhere}.green{color:#67d6a0}h2{font-size:14px;margin:0 0 9px}.notes{overflow-wrap:anywhere;color:#c9d4e4;line-height:1.55;max-height:min(28vh,240px);overflow:auto;scrollbar-width:thin}.notes p{margin:0 0 7px;white-space:pre-wrap}.notes h3{margin:7px 0;font-size:13px}.notes ul{margin:4px 0 8px;padding-left:18px}.notes li{margin:4px 0}
+.center{text-align:center;padding:12px 4px 16px}.center h2{font-size:16px;margin:9px 0}.center p{color:#b4c2d5;margin:6px 0;overflow-wrap:anywhere}.symbol{font-size:32px;color:#83b9ff}.symbol.green{color:#67d6a0}.symbol.error{color:#ff9da7}.spin{width:28px;height:28px;border:3px solid #364759;border-top-color:#80b8ff;border-radius:50%;margin:0 auto;animation:spin 1s linear infinite}.track{height:7px;background:#303e50;border-radius:9px;overflow:hidden;margin:16px 0 8px}.fill{height:100%;width:0;background:#6cafff;border-radius:9px;transition:width .22s ease}.percent{font-variant-numeric:tabular-nums;color:#9ac9ff}
+.actions{display:flex;gap:8px;margin-top:13px;flex-wrap:wrap}.actions button{flex:1 1 120px;border:1px solid #46566b;background:#222d3c;color:#e9edf4;padding:9px 11px;border-radius:8px;cursor:pointer;font-weight:600;transition:background .16s,border-color .16s,transform .12s}.actions button:hover{background:#30445c;border-color:#7199c9}.actions button.primary{background:#e8eef6;color:#111923;border-color:#e8eef6}.actions button.primary:hover{background:#b8d7ff}button:focus-visible{outline:2px solid #83b9ff;outline-offset:2px}button:active{transform:scale(.985)}button:disabled{opacity:.5;cursor:default}.phase{animation:enter .17s ease both}.leaving{animation:leave .16s ease both;pointer-events:none}
+@keyframes enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}@keyframes leave{to{opacity:0;transform:translateY(-5px)}}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+`;
+ scope.appendChild(style);document.body.appendChild(host);
+ function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
+ let instance=null,anchor=null,previous='',closing=false,closeTimer=0,card,body,actions,version,channel,fill,percent,status;
+ function emit(action){if(instance)send(action,instance);}
+ function button(text,action,primary=false){const b=node('button',primary?'primary':'',text);b.type='button';b.onclick=e=>{if(!e.isTrusted)return;if(action==='close')close();else{b.disabled=true;emit(action);}};actions.appendChild(b);}
+ function notes(text){const box=node('div','notes');let list=null;for(const line of String(text||'Aucune note de version.').split('\n')){const bullet=/^\s*[-*]\s+(.+)$/.exec(line);if(bullet){if(!list){list=node('ul');box.appendChild(list);}list.appendChild(node('li','',bullet[1]));continue;}list=null;if(!line.trim())continue;const heading=/^#{1,6}\s+(.+)$/.exec(line);box.appendChild(node(heading?'h3':'p','',heading?heading[1]:line));}return box;}
+ function position(){
+  if(!instance||!card)return;
+  const vw=window.innerWidth,vh=window.innerHeight,gap=8;
+  const w=Math.min(520,Math.max(1,vw-16));
+  const ax=anchor?Math.max(0,Math.min(vw,(anchor.left+anchor.right)/2)):vw/2;
+  const top=anchor?Math.max(0,Math.min(vh,anchor.panelTop)):vh/2;
+  const bottom=anchor?Math.max(0,Math.min(vh,anchor.panelBottom)):vh/2;
+  const above=top-gap*2,below=vh-bottom-gap*2;
+  const side=above>=180?'above':below>=180?'below':'overlap';
+  const limit=Math.max(1,Math.min(520,side==='above'?above:side==='below'?below:vh-16));
+  host.style.width=w+'px';host.style.left=Math.max(gap,Math.min(vw-w-gap,ax-w/2))+'px';host.style.setProperty('--popup-height',limit+'px');
+  const h=Math.min(limit,card.offsetHeight||limit);
+  const y=side==='above'?top-gap-h:side==='below'?bottom+gap:Math.max(gap,Math.min(vh-h-gap,(anchor?.top??vh/2)-h-gap));
+  host.style.top=Math.max(gap,Math.min(vh-h-gap,y))+'px';
+ }
+ function hide(){clearTimeout(closeTimer);closeTimer=0;instance=null;anchor=null;previous='';closing=false;host.style.display='none';card?.remove();card=null;}
+ function close(){if(!instance||closing)return;closing=true;card.classList.add('leaving');const id=instance;closeTimer=setTimeout(()=>{if(instance===id){emit('close');hide();}},matchMedia('(prefers-reduced-motion: reduce)').matches?0:160);}
+ function create(){
+  card=node('section','card');card.setAttribute('role','dialog');card.setAttribute('aria-label','Mise à jour de VWB');
+  const top=node('div','top'),closeBtn=node('button','close','×');closeBtn.type='button';closeBtn.setAttribute('aria-label','Fermer');closeBtn.onclick=e=>{if(e.isTrusted)close();};
+  top.append(node('span','icon','⇩'),node('h1','title','Mise à jour de VWB'),closeBtn);
+  const meta=node('div','meta');version=node('span','chip');channel=node('span','chip channel');meta.append(version,channel);
+  body=node('div');body.setAttribute('aria-live','polite');actions=node('div','actions');card.append(top,meta,body,actions);scope.appendChild(card);
+  card.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'){e.preventDefault();close();}});
+  host.style.display='block';
+ }
+ function render(s){
+  if(!s||typeof s.phase!=='string')return;
+  version.textContent='V'+s.current;channel.textContent=s.channel;
+  const busy=['download','verify','install'].includes(s.phase);
+  if(busy&&previous==='busy'){fill.style.width=Math.max(0,Math.min(100,Number(s.progress)||0))+'%';percent.textContent=s.progress+' %';status.textContent=s.message;position();return;}
+  previous=busy?'busy':s.phase;body.replaceChildren();actions.replaceChildren();const area=node('div','phase');body.appendChild(area);
+  if(s.phase==='available'){
+   area.appendChild(node('span','label','Nouvelle version disponible'));const versions=node('div','versions');
+   for(const [label,value,cls] of [['Version installée',s.current,'ver'],['Nouvelle version',s.version,'ver green']]){const v=node('div');v.append(node('p','muted',label),node('div',cls,value));versions.appendChild(v);}
+   area.append(versions,node('h2','','Notes de mise à jour'),notes(s.notes));button('Plus tard','close');button('Mettre à jour','install',true);
+  }else{
+   const center=node('div','center');area.appendChild(center);
+   if(busy){center.append(node('div','spin'),node('h2','','Mise à jour en cours'));const track=node('div','track');fill=node('div','fill');fill.style.width=Math.max(0,Math.min(100,Number(s.progress)||0))+'%';track.appendChild(fill);percent=node('div','percent',s.progress+' %');status=node('p','',s.message);center.append(track,percent,status);}
+   else if(s.phase==='checking'){center.append(node('div','spin'),node('h2','','Recherche des mises à jour'),node('p','','Interrogation du dépôt GitHub…'));button('Fermer','close');}
+   else if(s.phase==='reset'){center.append(node('div','symbol','↗'),node('h2','','Supprimer le jeton GitHub ?'),node('p','',s.message));button('Annuler','cancel-reset');button('Supprimer','reset-token',true);}
+   else{const data={current:['✓','VWB est à jour !','green'],done:['✓','Installation réussie !','green'],auth:['↗','Connexion GitHub privée',''],error:['!','Mise à jour indisponible','error']}[s.phase]||['…','VWB Update Center',''];center.append(node('div','symbol '+data[2],data[1]),node('p','',s.phase==='current'?'Tu disposes de la dernière version de VWB.':s.message));button(s.phase==='done'?'Plus tard':'Fermer','close');if(s.phase==='done')button('Reload VSC','reload',true);else if(s.phase==='auth')button('Connecter GitHub','connect',true);else button(s.phase==='error'?'Réessayer':'Vérifier à nouveau','check',true);}
+  }
+  position();
+ }
+ window.addEventListener('resize',position,{passive:true});
+ return {receive(m){if(!m||typeof m.instance!=='string')return;if(!m.open){if(m.instance===instance)hide();return;}if(instance!==m.instance){hide();instance=m.instance;anchor=m.anchor;create();}if(!closing)render(m.state);},dismiss(){close();}};
+}
+module.exports={mountUpdatePopup};
