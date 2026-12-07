@@ -373,7 +373,7 @@
     if(STATE.tab===DEVELOPER_TAB&&developerEnabled){renderDeveloperFields();return;}
     fields.innerHTML='';notice.textContent='';
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
-    if(NATIVE_DM&&['Avancé',DEVELOPER_TAB].includes(STATE.tab)){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
+    if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
@@ -391,7 +391,7 @@
       fields.appendChild(groupDelete);
     }
     if(STATE.tab==='HTML'){renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
-    if(STATE.tab==='Avancé'){renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
+    if(STATE.tab==='Avancé'){if(NATIVE_DM){renderNativeAdvancedFields();return;}renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Modifs'){if(INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode"><b>Historique indisponible</b><div style="margin-top:5px;color:var(--vwb-muted)">Un snapshot externe ne crée aucune modification VWB.</div></div>';return;}return renderHistoryFields();}
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();

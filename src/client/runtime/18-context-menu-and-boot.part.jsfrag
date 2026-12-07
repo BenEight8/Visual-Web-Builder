@@ -610,7 +610,7 @@
       const next=e.data.state;if(!next||typeof next.document!=='string')return;
       const identity=next.document+'|'+next.selection+'|'+next.selected+'|'+next.count;
       const changed=identity!==lastIdentity,editChanged=next.edit!==lastEdit;
-      const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);
+      const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);const advancedChanged=JSON.stringify(next.advanced||null)!==JSON.stringify(nativeState?.advanced||null);
       const documentChanged=nativeState?.document!==next.document;
       if(documentChanged){if(nativeState){domSearchPanel.classList.remove('open');hideChildExplorer();}nativeTreeVersion=-1;nativeTreeRoot.replaceChildren();nativeTreeNodes.clear();nativeChildPending=0;nativePreviewId=0;clearTimeout(nativeZoomTimer);nativeZoomTimer=0;if(nativeZoomFrame)cancelAnimationFrame(nativeZoomFrame);nativeZoomFrame=0;nativeZoomDragging=false;nativeZoomQueued=null;nativePendingZoom=null;}
       nativeState=next;nativeApplying=true;syncDmButtonLabel();
@@ -626,6 +626,8 @@
           lastIdentity=identity;lastEdit=next.edit;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;hideChildExplorer();hideCrumbInfo();for(const t of STATE.commitTimers.values())clearTimeout(t);STATE.commitTimers.clear();STATE.preview={};
           STATE.selected=next.selected&&next.edit?nativeModel:null;STATE.selection=STATE.selected?[nativeModel]:[];STATE.nodeId=STATE.selected?'remote-selection':'';STATE.selector='';
           STATE.emptyReason='';renderBreadcrumbs();if(editChanged||documentChanged)updateEditUi();renderFields();
+        }else if(STATE.tab==='Avancé'&&advancedChanged){
+          const active=vwbUiMount.activeElement;if(!(active&&fields.contains(active)&&/^(INPUT|TEXTAREA)$/.test(active.tagName)))renderFields();
         }else if(STATE.tab==='HTML'&&htmlChanged){
           const active=vwbUiMount.activeElement;if(!(active&&fields.contains(active)&&/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)))renderFields();else fields.addEventListener('focusout',()=>requestAnimationFrame(()=>{if(STATE.tab==='HTML'&&!fields.contains(vwbUiMount.activeElement))renderFields();}),{once:true});
         }else if(valuesChanged){
@@ -783,6 +785,8 @@
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
       snapshot.html={tag:el.tagName.toLowerCase(),attrs,text:text.slice(0,16384),editable:canMutate()&&validTargets&&!truncated&&text.length<=16384,textEditable:!el.children.length&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName),targets:targets.slice(0,80).map(n=>({id:dmNodeId(n),label:labelFor(n)}))};
+      const inner=targets.length===1?cleanInnerHtml(el):'';
+      snapshot.advanced={selector:(STATE.selector+STATE.pseudo).slice(0,2048),source:String(sourceLabel.textContent||'Déterminée à la prochaine modification').slice(0,500),inner:inner.slice(0,16384),innerEditable:snapshot.html.editable&&targets.length===1&&inner.length<=16384&&!hasNonSourceDescendant(el)&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName)};
     }
     if(dmNative){const navRows=direction=>navHistoryItems(direction).slice(0,30).map(it=>{const index=Number(it.value),entry=normalizedNavEntry(NAV.items[index]);return {index,active:true,label:it.label,file:String(entry.url||'').slice(0,2048),line:0,at:entry.at||0};});snapshot.navBackItems=navRows(-1);snapshot.navForwardItems=navRows(1);if(dmHistoryItems)snapshot.historyItems=dmHistoryItems;snapshot.family=el&&document.contains(el)?dmFamily(el):[];snapshot.childCount=el?explorerChildren(el).length:0;if(dmTree)snapshot.tree=dmTree;snapshot.address=currentPreviewAddress().slice(0,2048);snapshot.pageName=dmPageName();snapshot.back=!!navBack&&!navBack.disabled;snapshot.forward=!!navForward&&!navForward.disabled;snapshot.backTip=navBack?.getAttribute('data-vwb-action-tip')||'';snapshot.forwardTip=navForward?.getAttribute('data-vwb-action-tip')||'';snapshot.loading={active:loadingUi.classList.contains('cancelable'),completed:loadingUi.classList.contains('show')&&loadingUi.classList.contains('completed'),phase:loadingPhase,label:loadingTitle};}
     window.parent.postMessage({__vwbHost:'dm-state',channel:dmChannel,snapshot},'*');
@@ -830,6 +834,7 @@
     dmBusy=true;dmSnapshot();
     try{
       switch(a.action){
+        case 'raw-css':if(dmNative&&canCssMutate()&&STATE.selected&&!STATE.pseudo&&!STATE.media&&typeof a.property==='string'&&/^[a-z][a-z0-9-]{0,80}$/.test(a.property)&&typeof a.value==='string'&&a.value.length<=512&&![...a.value].some(c=>';{}'.includes(c))&&validateFieldValue(a.property,a.value)){await commitCss(a.property,a.value);dmNativeDataKey='';dmHistoryItems=null;}else notice.textContent='⚠ DM : CSS libre invalide ou non modifiable.';break;
         case 'css':if(!(dmNative?Object.values(GROUPS).some(defs=>defs.some(def=>def[0]===a.property)):dmProperties.includes(a.property))||typeof a.value!=='string'||a.value.length>512||/[;{}]/.test(a.value)||!canCssMutate()||!STATE.selected||STATE.pseudo||STATE.media||!propertyApplicability(a.property).active){notice.textContent='⚠ DM : propriété non modifiable dans ce contexte.';break;}if(!validateFieldValue(a.property,a.value)){notice.textContent='⚠ DM : valeur CSS invalide pour '+a.property;break;}await commitCss(a.property,a.value,dmNative&&['important','normal'].includes(a.priority)?a.priority:undefined);dmNativeDataKey='';dmHistoryItems=null;break;
         case 'html-body':if(dmNative&&canInspect())select(document.body);break;
         case 'html':{
@@ -844,6 +849,7 @@
               if(result.ok){if(typeof result.sourceSignature==='string'&&/^[a-f0-9]{64}$/.test(result.sourceSignature))CONFIG.sourceSignature=result.sourceSignature;if(op==='setAttribute')el.setAttribute(a.name,a.value);else el.removeAttribute(a.name);if(a.name==='class'&&STATE.selected===el)el.classList.add('__vwb_selected');updateBox();}
             }else if(op==='setText'&&typeof a.value==='string'&&a.value.length<=16384&&!el.children.length){const result=await htmlAction(op,{value:a.value},false);if(result.ok){if(typeof result.sourceSignature==='string'&&/^[a-f0-9]{64}$/.test(result.sourceSignature))CONFIG.sourceSignature=result.sourceSignature;el.textContent=a.value;updateBox();}}
             else if(op==='renameTag'&&typeof a.value==='string'&&/^[a-z][a-z0-9-]{0,79}$/.test(a.value))await htmlAction(op,{value:a.value},true);
+            else if(op==='setInnerHtml'&&typeof a.value==='string'&&a.value.length<=16384&&!hasNonSourceDescendant(el)&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName))await htmlAction(op,{value:a.value},true);
             else if(op==='duplicate')await htmlAction(op,{},true);
           }
           dmNativeDataKey='';dmHistoryItems=null;break;

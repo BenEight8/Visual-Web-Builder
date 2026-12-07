@@ -1,4 +1,14 @@
-async function restorePreviewPanel(panel, state) {
+async function restorePreviewPanel(panel,state){
+  const entry=state?.vwbPanel?.entryHtml;
+  if(typeof entry!=='string'||!entry)return restorePreviewPanelImpl(panel,state);
+  const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
+  if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
+  const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.panel!==panel&&previewFileKey(s.entryHtml)===key);
+  if(existing){panel.dispose();return;}
+  const opening=restorePreviewPanelImpl(panel,state);previewOpeningByFile.set(key,opening);
+  try{return await opening;}finally{if(previewOpeningByFile.get(key)===opening)previewOpeningByFile.delete(key);}
+}
+async function restorePreviewPanelImpl(panel, state) {
   const stored = state && typeof state === 'object' ? state.vwbPanel : null;
   const entry = stored && typeof stored.entryHtml === 'string' ? stored.entryHtml : '';
   const entryPath = entry ? path.resolve(entry) : '';
@@ -17,11 +27,12 @@ async function restorePreviewPanel(panel, state) {
     (previousRoot && isInside(previousRoot, entryPath) ? previousRoot : path.dirname(entryPath));
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
-  session.panel = panel;
+  session.panel = panel;session.restoredFromSerializer=true;
   activeSessionId = session.id;
   attachPreviewPanelDispose(session, panel);
 
   try {
+    panel.webview.html='<!doctype html><html lang="fr"><body style="font:14px system-ui;padding:24px;color:var(--vscode-editor-foreground)">VWB · Restauration de l’aperçu…</body></html>';
     // Nouveau port sur chaque activation : ne jamais réutiliser celui de l'ancienne session.
     await startPreviewServer(session);
     if (session.disposed) { // Onglet fermé pendant la création du serveur.
@@ -36,6 +47,7 @@ async function restorePreviewPanel(panel, state) {
     createPreviewPanel(session, previewUrl, panel);
     restorePendingDmForPreview(session);
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
+    return session;
   } catch (error) {
     await closePreviewSession(session, false);
     try {
@@ -66,9 +78,11 @@ async function openPreview() {
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
+  const openingInProgress=previewOpeningByFile.get(key);
+  if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement){activeSessionId=restored.id;try{restored.panel.reveal(undefined,false);}catch(_){}void ensurePreviewRenderer(restored);}return restored;}}
   const existingSession=[...previewSessions.values()].find(item=>!item.disposed&&previewFileKey(item.entryHtml)===key&&item.panel);
   if(existingSession){
-    if(!placement){activeSessionId=existingSession.id;try{existingSession.panel.reveal(undefined,false);}catch(_){}vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu déjà ouvert · ${path.basename(entryPath)}`,2500);}
+    if(!placement){activeSessionId=existingSession.id;try{existingSession.panel.reveal(undefined,false);}catch(_){}void ensurePreviewRenderer(existingSession);vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu déjà ouvert · ${path.basename(entryPath)}`,2500);}
     return existingSession;
   }
   if(previewOpeningByFile.has(key))return previewOpeningByFile.get(key);
@@ -319,6 +333,21 @@ function createMacHoverMonitor(panel, enabled) {
   return {update(m){if(!enabled||failed||!tracker.update(m))return;if(idle)clearTimeout(idle);idle=null;start();},stopWatch,dispose};
 }
 
+// A delivery acknowledgement is not proof that the webview script ran.
+async function ensurePreviewRenderer(session){
+  if(session.disposed||!session.panel||!session.previewShell||session.javascriptDialogOpen||session.rendererProbe)return;
+  const panel=session.panel,id=crypto.randomBytes(12).toString('hex');
+  const probe={id,answered:false};session.rendererProbe=probe;
+  // Do not await postMessage indefinitely when a renderer is disconnected.
+  try{void Promise.resolve(panel.webview.postMessage({command:'preview-renderer-probe',id})).catch(()=>{});}catch(_){}
+  await new Promise(resolve=>setTimeout(resolve,3000));
+  if(session.rendererProbe!==probe)return;
+  session.rendererProbe=null;
+  if(probe.answered||session.disposed||session.panel!==panel||!panel.visible||session.javascriptDialogOpen)return;
+  if(session.rendererRepairAt&&Date.now()-session.rendererRepairAt<15000)return;
+  session.rendererRepairAt=Date.now();session.sourceSyncActive=null;
+  try{panel.webview.html=session.previewShell;vscode.window.setStatusBarMessage('VWB · aperçu réparé dans son onglet',2500);}catch(_){}
+}
 function createPreviewPanel(session, previewUrl, restoredPanel = null, placement = null) {
   const config = vscode.workspace.getConfiguration('visualWebBuilderDev');
   const openBeside = config.get('openPreviewBeside', false);
@@ -348,7 +377,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
   const clearDevtoolsConsoleOnReload = config.get('clearDevToolsConsoleOnReload', true) !== false;
   const safeUrl = escapeHtml(previewUrl);
   const nonce = crypto.randomBytes(16).toString('base64');
-  panel.webview.html = `<!DOCTYPE html>
+  session.previewShell = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src http://127.0.0.1:*; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
@@ -726,6 +755,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
+    if(e.data?.command==='preview-renderer-probe'){
+      if(!isTrustedHostMessage(e))return;
+      vscode.postMessage({command:'preview-renderer-pong',id:e.data.id});
+      if(!readyAt&&!pendingFrame&&Date.now()-navigatingAt>5500&&!javascriptDialogOpen)recoverIfUnresponsive();
+      return;
+    }
     if(e.data?.command==='source-sync-refresh'){
       if(!isTrustedHostMessage(e))return;
       if(pendingFrame)return;
@@ -942,6 +977,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='preview-renderer-pong'){if(session.panel===panel&&session.rendererProbe?.id===message.id)session.rendererProbe.answered=true;return;}
     if(message.command==='source-sync-ready'){if(session.panel===panel&&!session.disposed)session.sourceSyncActive=session.sourceSyncRenders?.has(message.token)?message.token:null;return;}
     if(message.command==='source-sync-result'){
       const request=session.sourceSyncRequest;
@@ -1044,10 +1080,13 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   });
 
   panel.onDidChangeViewState(event => {
-    if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();}
+    if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();if(session.restoredFromSerializer)void ensurePreviewRenderer(session);}
     else {if(!event.webviewPanel.visible)dmLaunch.cancel();nativeHoverMonitor.dispose();void panel.webview.postMessage({command:'clear-page-hover'});}
   });
   attachPreviewPanelDispose(session, panel);
+  // Register all message handlers before starting the renderer.
+  panel.webview.html=session.previewShell;
+  if(restoredPanel&&panel.visible)void ensurePreviewRenderer(session);
 }
 
 async function stopPreview() {

@@ -12,17 +12,17 @@ const pendingDmRestores=new Map();
 function finishDmRestore(panel,record,session){
   if(pendingDmRestores.get(panel)!==record)return;
   pendingDmRestores.delete(panel);clearTimeout(record.timer);record.dispose?.dispose?.();
-  if(!session||session.disposed||session.detached){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
+  if(!session||session.disposed||session.detached||!session.restoredFromSerializer){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
   void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(()=>{idleDmSessions.delete(session);});
 }
-function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 async function restoreDetachedPanel(panel,state){
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   if(!vscode.workspace.isTrusted){panel.webview.html='<p>VWB DM : espace de travail non approuvé.</p>';return;}
   const raw=state?.vwbDm,entry=raw?.version===1&&typeof raw.entry==='string'&&/\.(?:html?|php)$/i.test(raw.entry)?raw.entry:'';
   const record={entry,layout:dmSafeLayout(raw?.layout),native:raw?.native!==false,timer:null,dispose:null};
   pendingDmRestores.set(panel,record);record.dispose=panel.onDidDispose(()=>{clearTimeout(record.timer);pendingDmRestores.delete(panel);});
-  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.serverPort&&previewFileKey(s.entryHtml)===previewFileKey(entry));
+  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
   if(session||!entry){finishDmRestore(panel,record,session);return;}
   // Leave native tab in place during async restoration. No focus or split.
   panel.webview.html='<p style="font:14px system-ui;padding:20px">VWB DM · restauration de l’aperçu…</p>';
@@ -31,16 +31,17 @@ async function restoreDetachedPanel(panel,state){
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
   const action=message.action;
-  if(!['css','toggle','undo','redo','source','css-source','clear','parent','zoom','reload','back','forward','cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action))return null;
+  if(!['raw-css','css','toggle','undo','redo','source','css-source','clear','parent','zoom','reload','back','forward','cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action))return null;
   if(['cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action)&&!native)return null;
   const result={action,document:message.document,selection:message.selection};
-  if(action==='html'){const op=message.operation;if(!['setAttribute','removeAttribute','setText','renameTag','duplicate','delete'].includes(op))return null;result.operation=op;
+  if(action==='html'){const op=message.operation;if(!['setAttribute','removeAttribute','setText','setInnerHtml','renameTag','duplicate','delete'].includes(op))return null;result.operation=op;
     if(['setAttribute','removeAttribute'].includes(op)){if(typeof message.name!=='string'||! /^[a-zA-Z_:][a-zA-Z0-9_.:-]{0,127}$/.test(message.name)||/^on/i.test(message.name)||message.name.toLowerCase()==='data-vwb-node'||message.name.startsWith('__vwb_'))return null;result.name=message.name;}
-    if(['setAttribute','setText','renameTag'].includes(op)){if(typeof message.value!=='string'||message.value.length>16384||op==='renameTag'&&!/^[a-z][a-z0-9-]{0,79}$/.test(message.value))return null;result.value=message.value;}
+    if(['setAttribute','setText','setInnerHtml','renameTag'].includes(op)){if(typeof message.value!=='string'||message.value.length>16384||op==='renameTag'&&!/^[a-z][a-z0-9-]{0,79}$/.test(message.value))return null;result.value=message.value;}
     if(op==='delete'){if(message.confirmed!==true)return null;result.confirmed=true;}
   }
   if(action==='history-reveal'){if(!Number.isSafeInteger(message.target)||message.target<0||typeof message.value!=='string'||message.value.length>30)return null;result.target=message.target;result.value=message.value;}
   if(action==='address'){if(typeof message.value!=='string'||!message.value.trim()||message.value.length>2048)return null;result.value=message.value;}
+  if(action==='raw-css'){if(!native||typeof message.property!=='string'||!/^[a-z][a-z0-9-]{0,80}$/.test(message.property)||typeof message.value!=='string'||message.value.length>512||/[;{}]/.test(message.value))return null;result.property=message.property;result.value=message.value;}
   if(action==='css'||action==='css-preview'){
     if(!(native?typeof message.property==='string'&&/^[a-z][a-z0-9-]{0,80}$/.test(message.property):detachedProperties.has(message.property))||typeof message.value!=='string'||message.value.length>512||/[;{}]/.test(message.value))return null;
     result.property=message.property;result.value=message.value;if(native&&['normal','important'].includes(message.priority))result.priority=message.priority;
@@ -85,6 +86,7 @@ function acceptDetachedSnapshot(session,message){
       const h=s.html;let length=0,invalid=false;const attrs=[];for(const a of (Array.isArray(h.attrs)?h.attrs:[]).slice(0,250)){if(!a||typeof a.name!=='string'||a.name.length>128||typeof a.value!=='string'||a.value.length>16384||length+a.value.length>65536){invalid=true;continue;}if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;length+=a.value.length;attrs.push({name:a.name,value:a.value});}
       safe.html={tag:str(h.tag,80),attrs,text:str(h.text,16384),editable:safe.mode==='HTML'&&safe.edit&&h.editable===true&&!invalid,textEditable:h.textEditable===true,targets:(Array.isArray(h.targets)?h.targets:[]).slice(0,80).filter(x=>x&&id(x.id)).map(x=>({id:x.id,label:str(x.label,320)}))};
     }
+    const adv=s.advanced;if(adv&&typeof adv==='object')safe.advanced={selector:str(adv.selector,2048),source:str(adv.source,500),inner:str(adv.inner,16384),innerEditable:safe.mode==='HTML'&&safe.count===1&&safe.html?.editable===true&&adv.innerEditable===true};
     const historyRows=(rows,max)=>Array.isArray(rows)?rows.slice(0,max).filter(x=>x&&Number.isSafeInteger(x.index)&&x.index>=0).map(x=>({index:x.index,active:x.active===true,label:str(x.label,320),detail:str(x.detail,500),file:str(x.file,2048),line:Math.max(0,Number(x.line)||0),at:Math.max(0,Number(x.at)||0)})):[];safe.navBackItems=historyRows(s.navBackItems,30);safe.navForwardItems=historyRows(s.navForwardItems,30);if(Array.isArray(s.historyItems))safe.historyItems=historyRows(s.historyItems,60);
     safe.family=(Array.isArray(s.family)?s.family:[]).slice(0,81).filter(x=>x&&id(x.id)).map(x=>({id:x.id,crumb:str(x.crumb,320),info:str(x.info,900),current:x.current===true,future:x.future===true}));safe.childCount=Math.max(0,Math.min(100000,Number(s.childCount)||0));
     if(s.tree&&Number.isSafeInteger(s.tree.version)&&Array.isArray(s.tree.rows)){
@@ -164,7 +166,7 @@ function dmPreviewPlacement(source,controller,target){
 }
 async function openDetachedController(session=previewSessions.get(activeSessionId),native=false,reusePanel=null,reuseLayout=null){
   if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvre un aperçu HTML ou PHP local de confiance.');return;}
-  if(session.detached){session.detached.panel.reveal(undefined,false);return;}
+  if(session.detached){if(!reusePanel)session.detached.panel.reveal(undefined,false);return;}
   const idle=session.dmIdle===true;
   const panel=reusePanel||vscode.window.createWebviewPanel('visualWebBuilderDev.detached','VWB DM · '+path.basename(session.entryHtml),vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
   const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;if(idle)panel.title='VWB DM · Aucun aperçu';
@@ -255,7 +257,8 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     if(native&&action.action==='history-reveal'&&!s.historyItems?.some(x=>x.index===action.target&&String(x.at)===action.value))return;
     if(native&&action.action==='history-jump'){const rows=(s.historyItems||[]).filter(x=>action.direction==='undo'?x.active:!x.active);if(action.direction==='redo')rows.reverse();if(rows.length<action.steps||action.value!==JSON.stringify(rows.slice(0,action.steps).map(x=>[x.index,x.at])))return;}
     if(['css','css-preview'].includes(action.action)&&(!s.editable||!s.values[action.property]?.active))return;
-    if(action.action==='html'&&(!s.html?.editable||s.mode!=='HTML'||action.operation!=='delete'&&s.count!==1))return;
+    if(action.action==='raw-css'&&(!native||!s.editable||!s.count))return;
+    if(action.action==='html'&&(!s.html?.editable||s.mode!=='HTML'||action.operation!=='delete'&&s.count!==1||action.operation==='setInnerHtml'&&!s.advanced?.innerEditable))return;
     if(native&&((action.action==='back'&&!s.back)||(action.action==='forward'&&!s.forward)||(action.action==='cancel-loading'&&!s.loading?.active)))return;
     await detachedSend(session,{command:'dm-action',channel:dm.channel,action});
   }

@@ -506,7 +506,17 @@ function openSettingsPanel(context) {
 // VS Code ne peut sérialiser que l'état explicitement enregistré par la
 // Webview hôte via acquireVsCodeApi().setState(). Les URLs HTTP/ports sont
 // éphémères : seul le fichier source (et son dossier) doit être conservé.
-async function restorePreviewPanel(panel, state) {
+async function restorePreviewPanel(panel,state){
+  const entry=state?.vwbPanel?.entryHtml;
+  if(typeof entry!=='string'||!entry)return restorePreviewPanelImpl(panel,state);
+  const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
+  if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
+  const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.panel!==panel&&previewFileKey(s.entryHtml)===key);
+  if(existing){panel.dispose();return;}
+  const opening=restorePreviewPanelImpl(panel,state);previewOpeningByFile.set(key,opening);
+  try{return await opening;}finally{if(previewOpeningByFile.get(key)===opening)previewOpeningByFile.delete(key);}
+}
+async function restorePreviewPanelImpl(panel, state) {
   const stored = state && typeof state === 'object' ? state.vwbPanel : null;
   const entry = stored && typeof stored.entryHtml === 'string' ? stored.entryHtml : '';
   const entryPath = entry ? path.resolve(entry) : '';
@@ -525,11 +535,12 @@ async function restorePreviewPanel(panel, state) {
     (previousRoot && isInside(previousRoot, entryPath) ? previousRoot : path.dirname(entryPath));
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
-  session.panel = panel;
+  session.panel = panel;session.restoredFromSerializer=true;
   activeSessionId = session.id;
   attachPreviewPanelDispose(session, panel);
 
   try {
+    panel.webview.html='<!doctype html><html lang="fr"><body style="font:14px system-ui;padding:24px;color:var(--vscode-editor-foreground)">VWB · Restauration de l’aperçu…</body></html>';
     // Nouveau port sur chaque activation : ne jamais réutiliser celui de l'ancienne session.
     await startPreviewServer(session);
     if (session.disposed) { // Onglet fermé pendant la création du serveur.
@@ -544,6 +555,7 @@ async function restorePreviewPanel(panel, state) {
     createPreviewPanel(session, previewUrl, panel);
     restorePendingDmForPreview(session);
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
+    return session;
   } catch (error) {
     await closePreviewSession(session, false);
     try {
@@ -574,9 +586,11 @@ async function openPreview() {
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
+  const openingInProgress=previewOpeningByFile.get(key);
+  if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement){activeSessionId=restored.id;try{restored.panel.reveal(undefined,false);}catch(_){}void ensurePreviewRenderer(restored);}return restored;}}
   const existingSession=[...previewSessions.values()].find(item=>!item.disposed&&previewFileKey(item.entryHtml)===key&&item.panel);
   if(existingSession){
-    if(!placement){activeSessionId=existingSession.id;try{existingSession.panel.reveal(undefined,false);}catch(_){}vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu déjà ouvert · ${path.basename(entryPath)}`,2500);}
+    if(!placement){activeSessionId=existingSession.id;try{existingSession.panel.reveal(undefined,false);}catch(_){}void ensurePreviewRenderer(existingSession);vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu déjà ouvert · ${path.basename(entryPath)}`,2500);}
     return existingSession;
   }
   if(previewOpeningByFile.has(key))return previewOpeningByFile.get(key);
@@ -827,6 +841,21 @@ function createMacHoverMonitor(panel, enabled) {
   return {update(m){if(!enabled||failed||!tracker.update(m))return;if(idle)clearTimeout(idle);idle=null;start();},stopWatch,dispose};
 }
 
+// A delivery acknowledgement is not proof that the webview script ran.
+async function ensurePreviewRenderer(session){
+  if(session.disposed||!session.panel||!session.previewShell||session.javascriptDialogOpen||session.rendererProbe)return;
+  const panel=session.panel,id=crypto.randomBytes(12).toString('hex');
+  const probe={id,answered:false};session.rendererProbe=probe;
+  // Do not await postMessage indefinitely when a renderer is disconnected.
+  try{void Promise.resolve(panel.webview.postMessage({command:'preview-renderer-probe',id})).catch(()=>{});}catch(_){}
+  await new Promise(resolve=>setTimeout(resolve,3000));
+  if(session.rendererProbe!==probe)return;
+  session.rendererProbe=null;
+  if(probe.answered||session.disposed||session.panel!==panel||!panel.visible||session.javascriptDialogOpen)return;
+  if(session.rendererRepairAt&&Date.now()-session.rendererRepairAt<15000)return;
+  session.rendererRepairAt=Date.now();session.sourceSyncActive=null;
+  try{panel.webview.html=session.previewShell;vscode.window.setStatusBarMessage('VWB · aperçu réparé dans son onglet',2500);}catch(_){}
+}
 function createPreviewPanel(session, previewUrl, restoredPanel = null, placement = null) {
   const config = vscode.workspace.getConfiguration('visualWebBuilderDev');
   const openBeside = config.get('openPreviewBeside', false);
@@ -856,7 +885,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
   const clearDevtoolsConsoleOnReload = config.get('clearDevToolsConsoleOnReload', true) !== false;
   const safeUrl = escapeHtml(previewUrl);
   const nonce = crypto.randomBytes(16).toString('base64');
-  panel.webview.html = `<!DOCTYPE html>
+  session.previewShell = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src http://127.0.0.1:*; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
@@ -1234,6 +1263,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
+    if(e.data?.command==='preview-renderer-probe'){
+      if(!isTrustedHostMessage(e))return;
+      vscode.postMessage({command:'preview-renderer-pong',id:e.data.id});
+      if(!readyAt&&!pendingFrame&&Date.now()-navigatingAt>5500&&!javascriptDialogOpen)recoverIfUnresponsive();
+      return;
+    }
     if(e.data?.command==='source-sync-refresh'){
       if(!isTrustedHostMessage(e))return;
       if(pendingFrame)return;
@@ -1450,6 +1485,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='preview-renderer-pong'){if(session.panel===panel&&session.rendererProbe?.id===message.id)session.rendererProbe.answered=true;return;}
     if(message.command==='source-sync-ready'){if(session.panel===panel&&!session.disposed)session.sourceSyncActive=session.sourceSyncRenders?.has(message.token)?message.token:null;return;}
     if(message.command==='source-sync-result'){
       const request=session.sourceSyncRequest;
@@ -1552,10 +1588,13 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   });
 
   panel.onDidChangeViewState(event => {
-    if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();}
+    if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();if(session.restoredFromSerializer)void ensurePreviewRenderer(session);}
     else {if(!event.webviewPanel.visible)dmLaunch.cancel();nativeHoverMonitor.dispose();void panel.webview.postMessage({command:'clear-page-hover'});}
   });
   attachPreviewPanelDispose(session, panel);
+  // Register all message handlers before starting the renderer.
+  panel.webview.html=session.previewShell;
+  if(restoredPanel&&panel.visible)void ensurePreviewRenderer(session);
 }
 
 async function stopPreview() {
@@ -1632,17 +1671,17 @@ const pendingDmRestores=new Map();
 function finishDmRestore(panel,record,session){
   if(pendingDmRestores.get(panel)!==record)return;
   pendingDmRestores.delete(panel);clearTimeout(record.timer);record.dispose?.dispose?.();
-  if(!session||session.disposed||session.detached){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
+  if(!session||session.disposed||session.detached||!session.restoredFromSerializer){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
   void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(()=>{idleDmSessions.delete(session);});
 }
-function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 async function restoreDetachedPanel(panel,state){
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   if(!vscode.workspace.isTrusted){panel.webview.html='<p>VWB DM : espace de travail non approuvé.</p>';return;}
   const raw=state?.vwbDm,entry=raw?.version===1&&typeof raw.entry==='string'&&/\.(?:html?|php)$/i.test(raw.entry)?raw.entry:'';
   const record={entry,layout:dmSafeLayout(raw?.layout),native:raw?.native!==false,timer:null,dispose:null};
   pendingDmRestores.set(panel,record);record.dispose=panel.onDidDispose(()=>{clearTimeout(record.timer);pendingDmRestores.delete(panel);});
-  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.serverPort&&previewFileKey(s.entryHtml)===previewFileKey(entry));
+  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
   if(session||!entry){finishDmRestore(panel,record,session);return;}
   // Leave native tab in place during async restoration. No focus or split.
   panel.webview.html='<p style="font:14px system-ui;padding:20px">VWB DM · restauration de l’aperçu…</p>';
@@ -1651,16 +1690,17 @@ async function restoreDetachedPanel(panel,state){
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
   const action=message.action;
-  if(!['css','toggle','undo','redo','source','css-source','clear','parent','zoom','reload','back','forward','cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action))return null;
+  if(!['raw-css','css','toggle','undo','redo','source','css-source','clear','parent','zoom','reload','back','forward','cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action))return null;
   if(['cancel-loading','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','address','css-preview','css-preview-clear','history-reveal','html','html-body'].includes(action)&&!native)return null;
   const result={action,document:message.document,selection:message.selection};
-  if(action==='html'){const op=message.operation;if(!['setAttribute','removeAttribute','setText','renameTag','duplicate','delete'].includes(op))return null;result.operation=op;
+  if(action==='html'){const op=message.operation;if(!['setAttribute','removeAttribute','setText','setInnerHtml','renameTag','duplicate','delete'].includes(op))return null;result.operation=op;
     if(['setAttribute','removeAttribute'].includes(op)){if(typeof message.name!=='string'||! /^[a-zA-Z_:][a-zA-Z0-9_.:-]{0,127}$/.test(message.name)||/^on/i.test(message.name)||message.name.toLowerCase()==='data-vwb-node'||message.name.startsWith('__vwb_'))return null;result.name=message.name;}
-    if(['setAttribute','setText','renameTag'].includes(op)){if(typeof message.value!=='string'||message.value.length>16384||op==='renameTag'&&!/^[a-z][a-z0-9-]{0,79}$/.test(message.value))return null;result.value=message.value;}
+    if(['setAttribute','setText','setInnerHtml','renameTag'].includes(op)){if(typeof message.value!=='string'||message.value.length>16384||op==='renameTag'&&!/^[a-z][a-z0-9-]{0,79}$/.test(message.value))return null;result.value=message.value;}
     if(op==='delete'){if(message.confirmed!==true)return null;result.confirmed=true;}
   }
   if(action==='history-reveal'){if(!Number.isSafeInteger(message.target)||message.target<0||typeof message.value!=='string'||message.value.length>30)return null;result.target=message.target;result.value=message.value;}
   if(action==='address'){if(typeof message.value!=='string'||!message.value.trim()||message.value.length>2048)return null;result.value=message.value;}
+  if(action==='raw-css'){if(!native||typeof message.property!=='string'||!/^[a-z][a-z0-9-]{0,80}$/.test(message.property)||typeof message.value!=='string'||message.value.length>512||/[;{}]/.test(message.value))return null;result.property=message.property;result.value=message.value;}
   if(action==='css'||action==='css-preview'){
     if(!(native?typeof message.property==='string'&&/^[a-z][a-z0-9-]{0,80}$/.test(message.property):detachedProperties.has(message.property))||typeof message.value!=='string'||message.value.length>512||/[;{}]/.test(message.value))return null;
     result.property=message.property;result.value=message.value;if(native&&['normal','important'].includes(message.priority))result.priority=message.priority;
@@ -1705,6 +1745,7 @@ function acceptDetachedSnapshot(session,message){
       const h=s.html;let length=0,invalid=false;const attrs=[];for(const a of (Array.isArray(h.attrs)?h.attrs:[]).slice(0,250)){if(!a||typeof a.name!=='string'||a.name.length>128||typeof a.value!=='string'||a.value.length>16384||length+a.value.length>65536){invalid=true;continue;}if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;length+=a.value.length;attrs.push({name:a.name,value:a.value});}
       safe.html={tag:str(h.tag,80),attrs,text:str(h.text,16384),editable:safe.mode==='HTML'&&safe.edit&&h.editable===true&&!invalid,textEditable:h.textEditable===true,targets:(Array.isArray(h.targets)?h.targets:[]).slice(0,80).filter(x=>x&&id(x.id)).map(x=>({id:x.id,label:str(x.label,320)}))};
     }
+    const adv=s.advanced;if(adv&&typeof adv==='object')safe.advanced={selector:str(adv.selector,2048),source:str(adv.source,500),inner:str(adv.inner,16384),innerEditable:safe.mode==='HTML'&&safe.count===1&&safe.html?.editable===true&&adv.innerEditable===true};
     const historyRows=(rows,max)=>Array.isArray(rows)?rows.slice(0,max).filter(x=>x&&Number.isSafeInteger(x.index)&&x.index>=0).map(x=>({index:x.index,active:x.active===true,label:str(x.label,320),detail:str(x.detail,500),file:str(x.file,2048),line:Math.max(0,Number(x.line)||0),at:Math.max(0,Number(x.at)||0)})):[];safe.navBackItems=historyRows(s.navBackItems,30);safe.navForwardItems=historyRows(s.navForwardItems,30);if(Array.isArray(s.historyItems))safe.historyItems=historyRows(s.historyItems,60);
     safe.family=(Array.isArray(s.family)?s.family:[]).slice(0,81).filter(x=>x&&id(x.id)).map(x=>({id:x.id,crumb:str(x.crumb,320),info:str(x.info,900),current:x.current===true,future:x.future===true}));safe.childCount=Math.max(0,Math.min(100000,Number(s.childCount)||0));
     if(s.tree&&Number.isSafeInteger(s.tree.version)&&Array.isArray(s.tree.rows)){
@@ -1784,7 +1825,7 @@ function dmPreviewPlacement(source,controller,target){
 }
 async function openDetachedController(session=previewSessions.get(activeSessionId),native=false,reusePanel=null,reuseLayout=null){
   if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvre un aperçu HTML ou PHP local de confiance.');return;}
-  if(session.detached){session.detached.panel.reveal(undefined,false);return;}
+  if(session.detached){if(!reusePanel)session.detached.panel.reveal(undefined,false);return;}
   const idle=session.dmIdle===true;
   const panel=reusePanel||vscode.window.createWebviewPanel('visualWebBuilderDev.detached','VWB DM · '+path.basename(session.entryHtml),vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
   const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;if(idle)panel.title='VWB DM · Aucun aperçu';
@@ -1875,7 +1916,8 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     if(native&&action.action==='history-reveal'&&!s.historyItems?.some(x=>x.index===action.target&&String(x.at)===action.value))return;
     if(native&&action.action==='history-jump'){const rows=(s.historyItems||[]).filter(x=>action.direction==='undo'?x.active:!x.active);if(action.direction==='redo')rows.reverse();if(rows.length<action.steps||action.value!==JSON.stringify(rows.slice(0,action.steps).map(x=>[x.index,x.at])))return;}
     if(['css','css-preview'].includes(action.action)&&(!s.editable||!s.values[action.property]?.active))return;
-    if(action.action==='html'&&(!s.html?.editable||s.mode!=='HTML'||action.operation!=='delete'&&s.count!==1))return;
+    if(action.action==='raw-css'&&(!native||!s.editable||!s.count))return;
+    if(action.action==='html'&&(!s.html?.editable||s.mode!=='HTML'||action.operation!=='delete'&&s.count!==1||action.operation==='setInnerHtml'&&!s.advanced?.innerEditable))return;
     if(native&&((action.action==='back'&&!s.back)||(action.action==='forward'&&!s.forward)||(action.action==='cancel-loading'&&!s.loading?.active)))return;
     await detachedSend(session,{command:'dm-action',channel:dm.channel,action});
   }
@@ -13201,7 +13243,7 @@ function clientScript(config = {}) {
     if(STATE.tab===DEVELOPER_TAB&&developerEnabled){renderDeveloperFields();return;}
     fields.innerHTML='';notice.textContent='';
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
-    if(NATIVE_DM&&['Avancé',DEVELOPER_TAB].includes(STATE.tab)){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
+    if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
@@ -13219,7 +13261,7 @@ function clientScript(config = {}) {
       fields.appendChild(groupDelete);
     }
     if(STATE.tab==='HTML'){renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
-    if(STATE.tab==='Avancé'){renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
+    if(STATE.tab==='Avancé'){if(NATIVE_DM){renderNativeAdvancedFields();return;}renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Modifs'){if(INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode"><b>Historique indisponible</b><div style="margin-top:5px;color:var(--vwb-muted)">Un snapshot externe ne crée aucune modification VWB.</div></div>';return;}return renderHistoryFields();}
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();
@@ -14044,6 +14086,22 @@ function clientScript(config = {}) {
     return Array.from(new Set(out));
   }
 
+  function renderNativeAdvancedFields(){
+    const state=nativeState,data=state?.advanced;
+    const valid=()=>state?.document===nativeState?.document&&state?.selection===nativeState?.selection;
+    if(!state?.selected||!state.count){
+      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionne un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
+    }
+    root.classList.toggle('__vwb_advanced_compact',true);
+    const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
+    const apply=raw.querySelector('button');apply.textContent=state.count>1?'Appliquer au groupe':'Appliquer';
+    raw.querySelectorAll('input,button').forEach(el=>el.disabled=!state.editable);
+    apply.onclick=()=>{const property=raw.querySelector('#__vwb_raw_prop').value.trim(),value=raw.querySelector('#__vwb_raw_value').value;if(!valid()||!nativeState?.editable)return;if(!/^[a-z][a-z0-9-]{0,80}$/.test(property)||!validateFieldValue(property,value)){notice.textContent='⚠ Propriété ou valeur CSS invalide.';return;}nativeSend('raw-css',{property,value});};
+    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionne une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
+    for(const [label,value] of [['Sélecteur ciblé',data?.selector||''],['Source automatique',data?.source||'Déterminée à la prochaine modification']]){const wrap=document.createElement('label');wrap.className='wide';wrap.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=value;wrap.appendChild(input);fields.appendChild(wrap);}
+    const html=htmlTextarea('HTML interne — édition code',data?.inner||'','inner','full'),ta=html.querySelector('textarea');ta.style.minHeight='150px';ta.style.fontFamily='ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';ta.readOnly=!data?.innerEditable;
+    const button=document.createElement('button');button.textContent='Appliquer le HTML interne';button.disabled=!data?.innerEditable;button.onclick=()=>{if(valid()&&nativeState?.advanced?.innerEditable&&ta.value.length<=16384)nativeSend('html',{operation:'setInnerHtml',value:ta.value});};html.appendChild(button);fields.appendChild(html);
+  }
   function renderAdvancedFields(){
     root.classList.toggle('__vwb_advanced_compact',!!STATE.selected);
     if(selectionTargets().length>1){renderMultiAdvancedFields();return;}
@@ -15928,7 +15986,7 @@ function clientScript(config = {}) {
       const next=e.data.state;if(!next||typeof next.document!=='string')return;
       const identity=next.document+'|'+next.selection+'|'+next.selected+'|'+next.count;
       const changed=identity!==lastIdentity,editChanged=next.edit!==lastEdit;
-      const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);
+      const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);const advancedChanged=JSON.stringify(next.advanced||null)!==JSON.stringify(nativeState?.advanced||null);
       const documentChanged=nativeState?.document!==next.document;
       if(documentChanged){if(nativeState){domSearchPanel.classList.remove('open');hideChildExplorer();}nativeTreeVersion=-1;nativeTreeRoot.replaceChildren();nativeTreeNodes.clear();nativeChildPending=0;nativePreviewId=0;clearTimeout(nativeZoomTimer);nativeZoomTimer=0;if(nativeZoomFrame)cancelAnimationFrame(nativeZoomFrame);nativeZoomFrame=0;nativeZoomDragging=false;nativeZoomQueued=null;nativePendingZoom=null;}
       nativeState=next;nativeApplying=true;syncDmButtonLabel();
@@ -15944,6 +16002,8 @@ function clientScript(config = {}) {
           lastIdentity=identity;lastEdit=next.edit;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;hideChildExplorer();hideCrumbInfo();for(const t of STATE.commitTimers.values())clearTimeout(t);STATE.commitTimers.clear();STATE.preview={};
           STATE.selected=next.selected&&next.edit?nativeModel:null;STATE.selection=STATE.selected?[nativeModel]:[];STATE.nodeId=STATE.selected?'remote-selection':'';STATE.selector='';
           STATE.emptyReason='';renderBreadcrumbs();if(editChanged||documentChanged)updateEditUi();renderFields();
+        }else if(STATE.tab==='Avancé'&&advancedChanged){
+          const active=vwbUiMount.activeElement;if(!(active&&fields.contains(active)&&/^(INPUT|TEXTAREA)$/.test(active.tagName)))renderFields();
         }else if(STATE.tab==='HTML'&&htmlChanged){
           const active=vwbUiMount.activeElement;if(!(active&&fields.contains(active)&&/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)))renderFields();else fields.addEventListener('focusout',()=>requestAnimationFrame(()=>{if(STATE.tab==='HTML'&&!fields.contains(vwbUiMount.activeElement))renderFields();}),{once:true});
         }else if(valuesChanged){
@@ -16101,6 +16161,8 @@ function clientScript(config = {}) {
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
       snapshot.html={tag:el.tagName.toLowerCase(),attrs,text:text.slice(0,16384),editable:canMutate()&&validTargets&&!truncated&&text.length<=16384,textEditable:!el.children.length&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName),targets:targets.slice(0,80).map(n=>({id:dmNodeId(n),label:labelFor(n)}))};
+      const inner=targets.length===1?cleanInnerHtml(el):'';
+      snapshot.advanced={selector:(STATE.selector+STATE.pseudo).slice(0,2048),source:String(sourceLabel.textContent||'Déterminée à la prochaine modification').slice(0,500),inner:inner.slice(0,16384),innerEditable:snapshot.html.editable&&targets.length===1&&inner.length<=16384&&!hasNonSourceDescendant(el)&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName)};
     }
     if(dmNative){const navRows=direction=>navHistoryItems(direction).slice(0,30).map(it=>{const index=Number(it.value),entry=normalizedNavEntry(NAV.items[index]);return {index,active:true,label:it.label,file:String(entry.url||'').slice(0,2048),line:0,at:entry.at||0};});snapshot.navBackItems=navRows(-1);snapshot.navForwardItems=navRows(1);if(dmHistoryItems)snapshot.historyItems=dmHistoryItems;snapshot.family=el&&document.contains(el)?dmFamily(el):[];snapshot.childCount=el?explorerChildren(el).length:0;if(dmTree)snapshot.tree=dmTree;snapshot.address=currentPreviewAddress().slice(0,2048);snapshot.pageName=dmPageName();snapshot.back=!!navBack&&!navBack.disabled;snapshot.forward=!!navForward&&!navForward.disabled;snapshot.backTip=navBack?.getAttribute('data-vwb-action-tip')||'';snapshot.forwardTip=navForward?.getAttribute('data-vwb-action-tip')||'';snapshot.loading={active:loadingUi.classList.contains('cancelable'),completed:loadingUi.classList.contains('show')&&loadingUi.classList.contains('completed'),phase:loadingPhase,label:loadingTitle};}
     window.parent.postMessage({__vwbHost:'dm-state',channel:dmChannel,snapshot},'*');
@@ -16148,6 +16210,7 @@ function clientScript(config = {}) {
     dmBusy=true;dmSnapshot();
     try{
       switch(a.action){
+        case 'raw-css':if(dmNative&&canCssMutate()&&STATE.selected&&!STATE.pseudo&&!STATE.media&&typeof a.property==='string'&&/^[a-z][a-z0-9-]{0,80}$/.test(a.property)&&typeof a.value==='string'&&a.value.length<=512&&![...a.value].some(c=>';{}'.includes(c))&&validateFieldValue(a.property,a.value)){await commitCss(a.property,a.value);dmNativeDataKey='';dmHistoryItems=null;}else notice.textContent='⚠ DM : CSS libre invalide ou non modifiable.';break;
         case 'css':if(!(dmNative?Object.values(GROUPS).some(defs=>defs.some(def=>def[0]===a.property)):dmProperties.includes(a.property))||typeof a.value!=='string'||a.value.length>512||/[;{}]/.test(a.value)||!canCssMutate()||!STATE.selected||STATE.pseudo||STATE.media||!propertyApplicability(a.property).active){notice.textContent='⚠ DM : propriété non modifiable dans ce contexte.';break;}if(!validateFieldValue(a.property,a.value)){notice.textContent='⚠ DM : valeur CSS invalide pour '+a.property;break;}await commitCss(a.property,a.value,dmNative&&['important','normal'].includes(a.priority)?a.priority:undefined);dmNativeDataKey='';dmHistoryItems=null;break;
         case 'html-body':if(dmNative&&canInspect())select(document.body);break;
         case 'html':{
@@ -16162,6 +16225,7 @@ function clientScript(config = {}) {
               if(result.ok){if(typeof result.sourceSignature==='string'&&/^[a-f0-9]{64}$/.test(result.sourceSignature))CONFIG.sourceSignature=result.sourceSignature;if(op==='setAttribute')el.setAttribute(a.name,a.value);else el.removeAttribute(a.name);if(a.name==='class'&&STATE.selected===el)el.classList.add('__vwb_selected');updateBox();}
             }else if(op==='setText'&&typeof a.value==='string'&&a.value.length<=16384&&!el.children.length){const result=await htmlAction(op,{value:a.value},false);if(result.ok){if(typeof result.sourceSignature==='string'&&/^[a-f0-9]{64}$/.test(result.sourceSignature))CONFIG.sourceSignature=result.sourceSignature;el.textContent=a.value;updateBox();}}
             else if(op==='renameTag'&&typeof a.value==='string'&&/^[a-z][a-z0-9-]{0,79}$/.test(a.value))await htmlAction(op,{value:a.value},true);
+            else if(op==='setInnerHtml'&&typeof a.value==='string'&&a.value.length<=16384&&!hasNonSourceDescendant(el)&&!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(el.tagName))await htmlAction(op,{value:a.value},true);
             else if(op==='duplicate')await htmlAction(op,{},true);
           }
           dmNativeDataKey='';dmHistoryItems=null;break;

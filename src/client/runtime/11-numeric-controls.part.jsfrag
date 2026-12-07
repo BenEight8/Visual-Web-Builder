@@ -243,6 +243,22 @@
     return Array.from(new Set(out));
   }
 
+  function renderNativeAdvancedFields(){
+    const state=nativeState,data=state?.advanced;
+    const valid=()=>state?.document===nativeState?.document&&state?.selection===nativeState?.selection;
+    if(!state?.selected||!state.count){
+      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionne un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
+    }
+    root.classList.toggle('__vwb_advanced_compact',true);
+    const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
+    const apply=raw.querySelector('button');apply.textContent=state.count>1?'Appliquer au groupe':'Appliquer';
+    raw.querySelectorAll('input,button').forEach(el=>el.disabled=!state.editable);
+    apply.onclick=()=>{const property=raw.querySelector('#__vwb_raw_prop').value.trim(),value=raw.querySelector('#__vwb_raw_value').value;if(!valid()||!nativeState?.editable)return;if(!/^[a-z][a-z0-9-]{0,80}$/.test(property)||!validateFieldValue(property,value)){notice.textContent='⚠ Propriété ou valeur CSS invalide.';return;}nativeSend('raw-css',{property,value});};
+    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionne une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
+    for(const [label,value] of [['Sélecteur ciblé',data?.selector||''],['Source automatique',data?.source||'Déterminée à la prochaine modification']]){const wrap=document.createElement('label');wrap.className='wide';wrap.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=value;wrap.appendChild(input);fields.appendChild(wrap);}
+    const html=htmlTextarea('HTML interne — édition code',data?.inner||'','inner','full'),ta=html.querySelector('textarea');ta.style.minHeight='150px';ta.style.fontFamily='ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';ta.readOnly=!data?.innerEditable;
+    const button=document.createElement('button');button.textContent='Appliquer le HTML interne';button.disabled=!data?.innerEditable;button.onclick=()=>{if(valid()&&nativeState?.advanced?.innerEditable&&ta.value.length<=16384)nativeSend('html',{operation:'setInnerHtml',value:ta.value});};html.appendChild(button);fields.appendChild(html);
+  }
   function renderAdvancedFields(){
     root.classList.toggle('__vwb_advanced_compact',!!STATE.selected);
     if(selectionTargets().length>1){renderMultiAdvancedFields();return;}
