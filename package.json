@@ -301,5 +301,9 @@
       ]
     }
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BenEight8/Visual-Web-Builder.git"
+  }
 }
