@@ -97,6 +97,7 @@ async function openPreviewForUri(uri,placement=null){
       if(session.disposed)throw new Error('Aperçu fermé pendant son ouverture.');
       const previewUrl=`http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
       createPreviewPanel(session,previewUrl,null,placement);
+      void persistOpenPreviewFiles();
       if(!placement)vscode.window.setStatusBarMessage(`Visual Web Builder · ${path.basename(entryPath)} · port ${session.serverPort}`,5000);
       return session;
     }catch(error){
@@ -1084,6 +1085,8 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
   session.disposed = true;
   stopPhpPreview(session);
   previewSessions.delete(session.id);
+  forgetFreshPreview(session.entryHtml);
+  void persistOpenPreviewFiles();
 
   if (!disposePanel && session.panel) {
     // Mise à jour de l'extension / rechargement de son hôte : prévenir le

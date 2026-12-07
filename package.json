@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.4-dev.41",
+  "version": "1.1.4-dev.42",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -30,7 +30,8 @@
     "onWebviewPanel:visualWebBuilderDev.detached",
     "onCommand:visualWebBuilderDev.checkUpdates",
     "onCommand:visualWebBuilderDev.resetUpdateToken",
-    "onCommand:visualWebBuilderDev.sourceSync"
+    "onCommand:visualWebBuilderDev.sourceSync",
+    "onStartupFinished"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -284,6 +285,11 @@
           "type": "boolean",
           "default": false,
           "description": "Restaure automatiquement les anciens onglets d’aperçu et DM au redémarrage de VS Code. Désactivé par défaut pour éviter les fenêtres fantômes. Les réglages VWB sont conservés."
+        },
+        "visualWebBuilderDev.restoreFreshPreviewsOnReload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Recrée des aperçus HTML/PHP neufs pour les fichiers ouverts dans la session précédente, sans restaurer le DM ni les anciennes Webviews. Nécessite un workspace approuvé. La restauration native expérimentale, si activée, prend priorité."
         }
       }
     },

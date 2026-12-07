@@ -2,6 +2,100 @@ let extensionShuttingDown=false;
 // VS Code can revive auxiliary windows independently of their extension host.
 // A clean session is the safer default; native restoration is opt-in.
 function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',false)===true;}
+
+ // Store file paths only, never native window ids, ports, request tokens,
+ // navigation history, or DM attachment. New sessions use normal openPreviewForUri.
+const FRESH_PREVIEW_KEY='visualWebBuilderDev.freshPreviewFiles.v1';
+let freshPreviewRestore=null;
+function freshPreviewEnabled(){return !restoreWebviewsOnReload()&&vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreFreshPreviewsOnReload',true)!==false;}
+function freshPreviewPaths(raw){
+  const out=[],seen=new Set();
+  for(const file of Array.isArray(raw)?raw:[]){
+    if(typeof file!=='string'||file.length>4096||!path.isAbsolute(file)||!/\.(?:html?|php)$/i.test(file))continue;
+    const key=previewFileKey(file);if(seen.has(key))continue;seen.add(key);out.push(file);if(out.length>=40)break;
+  }return out;
+}
+function persistOpenPreviewFiles(shutdown=false){
+  if(typeof extensionContext==='undefined'||!extensionContext?.workspaceState||!freshPreviewEnabled()||!vscode.workspace.isTrusted)return;
+  if(!shutdown&&(extensionShuttingDown||freshPreviewRestore))return;
+  const live=[...previewSessions.values()].filter(s=>!s.disposed&&s.panel&&s.serverPort).map(s=>s.entryHtml);
+  const pending=shutdown&&freshPreviewRestore?freshPreviewRestore.files.filter(f=>!freshPreviewRestore.cancelled.has(previewFileKey(f))):[];
+  try{return Promise.resolve(extensionContext.workspaceState.update(FRESH_PREVIEW_KEY,freshPreviewPaths([...live,...pending]))).catch(()=>{});}catch(_){}
+}
+function forgetFreshPreview(file){
+  if(!extensionShuttingDown&&freshPreviewRestore)freshPreviewRestore.cancelled.add(previewFileKey(file));
+}
+function freshVwbTab(tab){
+  return ['visualWebBuilderDev.preview','visualWebBuilderDev.detached'].includes(tab?.input?.viewType);
+}
+function freshPreviewGroup(groups,active){
+  // A group containing a real file editor is preferred. Never target a
+  // group containing an old VWB tab, including an auxiliary DM window.
+  const safe=groups.filter(g=>Number.isInteger(g.viewColumn)&&g.viewColumn>0&&!g.tabs?.some(freshVwbTab));
+  const sources=safe.filter(g=>g.tabs?.some(t=>t.input?.uri?.scheme==='file'));
+  return sources.find(g=>g===active)||sources[0]||(safe.length===1&&groups.length===1?safe[0]:null);
+}
+function beginFreshPreviewRestore(context){
+  if(!freshPreviewEnabled()||!vscode.workspace.isTrusted||!context?.workspaceState)return;
+  const files=freshPreviewPaths(context.workspaceState.get(FRESH_PREVIEW_KEY,[]));if(!files.length)return;
+  const state={files,cancelled:new Set(),initialTabs:new Set((vscode.window.tabGroups?.all||[]).flatMap(g=>(g.tabs||[]).filter(freshVwbTab)))};
+  freshPreviewRestore=state;
+  // Initial activation may be on a serializer rather than startupFinished.
+  // Yield first, then let VS Code close its old tabs before creating anything.
+  const timer=setTimeout(()=>{void restoreFreshPreviewFiles(state).catch(()=>{});},750);
+  context.subscriptions.push({dispose(){clearTimeout(timer);}});
+}
+async function restoreFreshPreviewFiles(state){
+  if(freshPreviewRestore!==state)return;
+  const alive=()=>freshPreviewRestore===state&&!extensionShuttingDown&&freshPreviewEnabled()&&vscode.workspace.isTrusted;
+  const api=vscode.window.tabGroups;
+  let restored=0,skipped=0;
+  try{
+    if(!alive()||!api)return;
+    const deadline=Date.now()+5000;
+    let stable=0;
+    while(alive()&&Date.now()<deadline){
+      const tabs=(api.all||[]).flatMap(g=>g.tabs||[]);
+      const stale=tabs.filter(t=>state.initialTabs.has(t)&&freshVwbTab(t));
+      if(stale.length&&typeof api.close==='function'){
+        // These are only tab objects captured BEFORE any new session opened.
+        try{await api.close(stale,true);}catch(_){}
+        stable=0;
+      }else if(!tabs.some(freshVwbTab)||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
+        if(++stable>=2)break;
+      }else stable=0;
+      await new Promise(resolve=>setTimeout(resolve,150));
+    }
+    if(!alive())return;
+    if(stable<2){skipped=state.files.length;return;}
+    // Fix the target once: newly created previews will not change the
+    // target group or steal focus from the source editor.
+    const group=freshPreviewGroup(api.all||[],api.activeTabGroup);
+    if(!group){skipped=state.files.length;return;}
+    const column=group.viewColumn;
+    for(const file of state.files){
+      if(!alive())break;
+      if(state.cancelled.has(previewFileKey(file)))continue;
+      try{
+        if(!fs.statSync(file).isFile()){skipped++;continue;}
+        // If a user closed/rearranged the source group, don't open into a
+        // possibly reused column. Existing sessions remain intact.
+        const target=(api.all||[]).find(g=>g===group);
+        if(!target||target.viewColumn!==column||target.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.detached')){skipped++;continue;}
+        const uri=vscode.Uri.file(file);
+        await openPreviewForUri(uri, {viewColumn:column,preserveFocus:true});
+        restored++;
+      }catch(_){skipped++;}
+    }
+  }finally{
+    if(freshPreviewRestore===state&&!extensionShuttingDown){
+      freshPreviewRestore=null;
+      await persistOpenPreviewFiles();
+      if(restored||skipped)vscode.window.setStatusBarMessage('VWB · '+restored+' aperçu(s) recréé(s)'+(skipped?' · '+skipped+' non restauré(s)':''),4000);
+    }
+  }
+}
+
 function activate(context) {
   extensionContext = context;
   decorationType = vscode.window.createTextEditorDecorationType({
@@ -66,6 +160,7 @@ function activate(context) {
   );
 
   context.subscriptions.push(...disposables);
+  beginFreshPreviewRestore(context);
 }
 
 async function reloadPreviewSafely(){
@@ -92,10 +187,11 @@ async function openNativeDevTools() {
 }
 
 function deactivate() {
-  // Ne jamais disposer les WebviewPanels lors du redémarrage de l'Extension Host.
-  // VS Code conserve l'onglet et le restitue via WebviewPanelSerializer.
-  // On ferme seulement les serveurs locaux, qui seront recréés à la restauration.
+  // Save the current inventory before disposing the panels. Closing a panel
+  // during shutdown must not be interpreted as a voluntary close.
   extensionShuttingDown=true;
-  return stopAllPreviews(!restoreWebviewsOnReload());
+  const saved=persistOpenPreviewFiles(true);
+  const stopped=stopAllPreviews(!restoreWebviewsOnReload());
+  return saved?Promise.all([saved,stopped]).then(()=>undefined):stopped;
 }
 
