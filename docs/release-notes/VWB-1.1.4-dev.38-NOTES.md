@@ -7,4 +7,4 @@
 - PHP local : résolution de secours d’un chemin CSS relatif cassé vers un sous-chemin unique de la racine web, seulement après un 404 de stylesheet ; aucun changement de fichier PHP, aucun contournement Apache/Docker, refus des ambiguïtés et chemins hors racine.
 - DM V3 : éviter de révéler de nouveau un aperçu déjà visible ; redonner le focus au contrôleur après un transfert explicite si nécessaire. Comportement des fenêtres natives à vérifier.
 - Suppression du raccourci Update Center dans la barre de titre de l’éditeur VS Code ; commande palette et bouton VWB conservés.
-- Navigation inverse Source → Aperçu : proposition à concevoir séparément, non implémentée dans ce build.
+- Source Sync (expérimental) : clic droit dans un fichier HTML/PHP enregistré → Localiser la sélection dans l’aperçu. Curseur, sélections partielles, multilignes et multicurseurs ; repérage des balises complètes, sélection multiple et défilement. PHP : inclusions littérales et occurrences rendues identifiables (boucles), correspondance structurelle prudente ; refus des ambiguïtés et des aperçus périmés. Maximum 120 éléments, aperçu ouvert en mode Édition/Inspecteur.

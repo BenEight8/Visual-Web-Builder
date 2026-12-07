@@ -329,7 +329,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(result.status>=400 && !result.body.toString('utf8').trim() && (isDocument || /\.php$/i.test(pathname)))return showError(result.status,result.status===404?'Fichier introuvable : '+pathname+' (racine web PHP : '+path.basename(session.phpDocumentRoot)+'). Vérifie le chemin du formulaire ou de la redirection.':'Le serveur PHP a refusé cette ressource.');
   if(/text\/html|application\/xhtml\+xml/i.test(contentType)){
     if(isDocument && result.status===200 && !result.body.toString('utf8').trim())return send(res,200,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+escapeHtml(path.posix.basename(pathname)||'PHP')+'</title></head><body><p>PHP a renvoyé une réponse vide. Vérifie le traitement et la redirection du formulaire.</p></body></html>',phpRuntimeConfig));
-    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(result.body,{...phpRuntimeConfig,phpHttpStatus:result.status}));
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(result.body,{...phpRuntimeConfig,phpHttpStatus:result.status,sourceSyncPagePath:result.status===200?pathname:null}));
   }
   if(result.status>=400 && (isDocument || (/\.php$/i.test(pathname)&& !/json/i.test(contentType)))){
     const message=escapeHtml(result.body.toString('utf8').slice(0,4000)||('HTTP '+result.status));

@@ -519,7 +519,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // the replacing document, until its own VWB controls are ready. No POST
   // interception, cookie changes, replay, or privileged HTML from the site.
   const navigationDocks=document.getElementById('vwb-navigation-docks');
-  let currentDockToken=null,currentDockOrigin=null,pendingDockToken=null,pendingDockOrigin=null;
+  let currentDockToken=null,currentDockOrigin=null,pendingDockToken=null,pendingDockOrigin=null,pendingSourceSyncToken=null,currentSourceSyncToken=null;
+  function syncSourceToken(token){const next=typeof token==='string'&&token.length===32?token:null;if(next===currentSourceSyncToken)return;currentSourceSyncToken=next;vscode.postMessage({command:'source-sync-ready',token:next});}
   function validDockToken(token){return typeof token==='string'&&/^[0-9a-f]{32}$/.test(token);}
   function clearNavigationDocks(){
     if(!navigationDocks)return;
@@ -579,7 +580,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null;}
     if(swapTimer){clearTimeout(swapTimer);swapTimer=null;}
     if(pendingFrame){pendingFrame.remove();pendingFrame=null;}
-    pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingTitle=null;pendingPageUrl=null;pendingAddressNavigation=false;pendingDockToken=null;pendingDockOrigin=null;
+    pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingTitle=null;pendingPageUrl=null;pendingAddressNavigation=false;pendingDockToken=null;pendingDockOrigin=null;pendingSourceSyncToken=null;
     pendingKeyboardFocus=false;keyboardReloadFromHost=false;
     queuedKeyboardReload=false;queuedKeyboardFocus=false;
     refreshTrack.classList.remove('active','ready');
@@ -639,7 +640,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       opacityHoverPoint=handoffOpacityPoint;
       if(handoffOpacityPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:handoffOpacityPoint},'*');}catch(_){}}
       if(handoffActionPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-action-hover',point:handoffActionPoint},'*');}catch(_){}}
-      currentDockToken=pendingDockToken;currentDockOrigin=pendingDockOrigin;pendingDockToken=null;pendingDockOrigin=null;clearNavigationDocks();
+      currentDockToken=pendingDockToken;currentDockOrigin=pendingDockOrigin;pendingDockToken=null;pendingDockOrigin=null;syncSourceToken(pendingSourceSyncToken);pendingSourceSyncToken=null;clearNavigationDocks();
       pendingKeyboardFocus=false;keyboardReloadFromHost=false;
       if(pendingPageUrl)currentPageUrl=pendingPageUrl;else currentPageUrl=validPageUrl(next.src)||currentPageUrl;
       pendingPageUrl=null;
@@ -725,6 +726,11 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
+    if(e.data?.command==='source-sync-select'){
+      if(!isTrustedHostMessage(e))return;const d=e.data;
+      if(pendingFrame||d.token!==currentSourceSyncToken){vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:0,reason:'Aperçu en cours de navigation ou de rechargement.'});return;}
+      try{f.contentWindow.postMessage({__vwbHostCommand:'source-sync-select',id:d.id,token:d.token,ids:d.ids,missing:d.missing},new URL(initialUrl).origin);}catch(_){}return;
+    }
     if(e.data?.command==='vwb-update-popup'){
       if(!isTrustedHostMessage(e))return;
       if(e.data.open===true&&!updatePopup)updatePopup=mountUpdatePopup((action,instance)=>vscode.postMessage({command:'vwb-update-popup-action',action,instance}));
@@ -789,9 +795,10 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if((d.__vwbHost==='dm-boot-request'||d.__vwbHost==='ready'&&d.dmBootPending===true)&&e.origin===new URL(initialUrl).origin&&validDockToken(d.dockToken)){syncPreviewDmBoot(fromPending?pendingFrame:f,d.dockToken);if(d.__vwbHost==='dm-boot-request')return;}
     if(fromPending){
       if(d.__vwbHost==='page-title'&&typeof d.title==='string'){if(pendingAddressNavigation&&Number(d.httpStatus)>=400){const status=Number(d.httpStatus);cancelSeamlessReload(false);try{f.contentWindow.postMessage({__vwbHostCommand:'address-http-error',status},'*');}catch(_){}return;}pendingTitle=d.title;pendingPageUrl=validPageUrl(d.url);return;}
-      if(d.__vwbHost==='ready'){pendingReady=true;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
+      if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
     if(d.__vwbHost==='dm-ui'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'dm-ui',channel:d.channel,ui:d.ui});return;}
     if(d.__vwbHost==='dm-state'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&(!pendingFrame||dmNativeMode))vscode.postMessage({command:'dm-state',channel:d.channel,snapshot:d.snapshot});return;}
     if(d.__vwbHost==='opacity-hover-point'){
@@ -861,6 +868,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       vscode.postMessage({command:'openNativeDevTools'});
     }
     if(d.__vwbHost==='ready'){
+      syncSourceToken(e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null);
       if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},e.origin);}catch(_){}}
       // Signal de bon fonctionnement, jamais un point de nettoyage console.
       if(validDockToken(d.dockToken)){const changed=currentDockToken!==d.dockToken;currentDockToken=d.dockToken;currentDockOrigin=e.origin;if(changed&&opacityHoverPoint){try{f.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:opacityHoverPoint},'*');}catch(_){}}}
@@ -927,6 +935,17 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='source-sync-ready'){if(session.panel===panel&&!session.disposed)session.sourceSyncActive=session.sourceSyncRenders?.has(message.token)?message.token:null;return;}
+    if(message.command==='source-sync-result'){
+      const request=session.sourceSyncRequest;
+      if(session.panel!==panel||!request||request.id!==message.id||request.token!==message.token||Date.now()-request.at>10000)return;
+      session.sourceSyncRequest=null;
+      const count=Number.isInteger(message.count)?Math.max(0,Math.min(120,message.count)):0;
+      const reason=typeof message.reason==='string'?message.reason.slice(0,200):'';
+      if(count)vscode.window.setStatusBarMessage('VWB Source Sync · '+count+' élément(s) localisé(s)'+(reason?' · '+reason:''),5000);
+      else vscode.window.showWarningMessage('VWB Source Sync · '+(reason||'Aucune occurrence visible.'));
+      return;
+    }
     if(message.command==='dm-ui'){if(session.panel===panel)acceptDetachedUi(session,message);return;}
     if(message.command==='dm-state'){if(session.panel===panel)acceptDetachedSnapshot(session,message);return;}
     if(message.command==='vwb-update-watch'){if(session.panel===panel&&!session.disposed)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'classic');}catch(_){}return;}

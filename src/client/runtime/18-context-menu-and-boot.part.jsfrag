@@ -517,7 +517,7 @@
       // y compris lorsqu'ils ont été volontairement réduits.
       if(root.isConnected&&vwbReadyForReveal&&!vwbUiHost.classList.contains('__vwb_booting')){
         if(!lastNavigationDocks)rememberNavigationDocks();
-        window.parent.postMessage({__vwbHost:'ready',dockToken:navigationDockToken,dmBootPending},'*');
+        window.parent.postMessage({__vwbHost:'ready',dockToken:navigationDockToken,dmBootPending,sourceSyncToken:CONFIG.sourceSyncToken||null},'*');
       }
     }catch(error){try{window.parent.postMessage({__vwbHost:'error',message:'Restauration de l’interface : '+String(error)},'*');}catch(_){}}
   }
@@ -553,6 +553,29 @@
   window.addEventListener('message',function(event){
     if(event.source!==window.parent||!event.data)return;
     const data=event.data;
+    if(data.__vwbHostCommand==='source-sync-select'){
+      if(NATIVE_DM||!CONFIG.sourceSyncToken||data.token!==CONFIG.sourceSyncToken||typeof data.id!=='string')return;
+      const reply=(count,reason='')=>window.parent.postMessage({__vwbHost:'source-sync-result',id:data.id,token:data.token,count,reason},'*');
+      if(!Array.isArray(data.ids)||!data.ids.length||data.ids.length>120||data.ids.some(id=>typeof id!=='string'||id.length>2048))return reply(0,'Sélection invalide.');
+      if(STATE.dragging||STATE.resizing||STATE.textEditing||STATE.menuResizing||backgroundRefreshInProgress)return reply(0,'Termine le geste ou le rechargement en cours.');
+      const elements=[];
+      for(const id of new Set(data.ids)){
+        const matches=document.querySelectorAll('[data-vwb-node="'+CSS.escape(id)+'"]');
+        if(matches.length!==1)continue;
+        const el=matches[0],style=getComputedStyle(el);
+        if(isBuilder(el)||!el.getClientRects().length||style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')continue;
+        const tag=id.split('/').pop().split(':')[0];if(el.tagName.toLowerCase()!==tag)continue;
+        elements.push(el);
+      }
+      if(!elements.length)return reply(0,'Aucune occurrence visible ou identifiable dans le DOM.');
+      if(!canInspect())return reply(0,'Active le mode Édition / Inspecteur de VWB.');
+      setSelectionElements(elements,{primary:elements[0]});
+      elements[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      requestAnimationFrame(()=>{updateBox();if(dmNative&&dmChannel)dmSnapshot();});
+      const missing=(Number(data.missing)||0)+data.ids.length-elements.length;
+      reply(elements.length,missing>0?'Certaines balises ne sont pas rendues ou restent ambiguës.':'');
+      return;
+    }
     if(data.__vwbHostCommand==='clear-page-hover'){clearTransientPageHover();return;}
     if(data.__vwbHostCommand==='open-console'){
       window.parent.postMessage({__vwbHost:'native-devtools'},'*');return;

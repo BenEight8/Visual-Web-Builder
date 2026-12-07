@@ -1,9 +1,10 @@
 function injectBuilder(input, runtimeConfig = {}, session = null) {
   const html = Buffer.isBuffer(input) ? input.toString('utf8') : input;
   const annotated = annotateHtml(html);
-  const { scriptNonce, ...publicRuntimeConfig } = runtimeConfig;
+  const { scriptNonce, sourceSyncPagePath, ...publicRuntimeConfig } = runtimeConfig;
+  const sourceSyncToken=runtimeConfig.externalReadOnly?null:sourceSyncCapture(session,html,sourceSyncPagePath||(!session?.phpMode?runtimeConfig.localPagePath:null));
   const clientConfig = { ...clientConfiguration(), sourceSignature: sourceStructureFingerprint(html), ...publicRuntimeConfig,
-    previewPreferences: session?.preferences || {},
+    sourceSyncToken, previewPreferences: session?.preferences || {},
     previewHostHandshake: !!session, detachedAtBoot: !!session?.detached,
     // Le jeton n'est jamais inclus dans les snapshots de sites externes.
     __vwbRequestToken: runtimeConfig.externalReadOnly ? '' : activePreviewRequestToken };

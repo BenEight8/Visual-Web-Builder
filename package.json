@@ -29,7 +29,8 @@
     "onCommand:visualWebBuilderDev.detachLegacy",
     "onWebviewPanel:visualWebBuilderDev.detached",
     "onCommand:visualWebBuilderDev.checkUpdates",
-    "onCommand:visualWebBuilderDev.resetUpdateToken"
+    "onCommand:visualWebBuilderDev.resetUpdateToken",
+    "onCommand:visualWebBuilderDev.sourceSync"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -98,6 +99,11 @@
       {
         "command": "visualWebBuilderDev.resetUpdateToken",
         "title": "Visual Web Builder : Supprimer le jeton de mise à jour"
+      },
+      {
+        "command": "visualWebBuilderDev.sourceSync",
+        "title": "Localiser la sélection dans l’aperçu",
+        "category": "Visual Web Builder"
       }
     ],
     "keybindings": [
@@ -292,6 +298,13 @@
           "command": "visualWebBuilderDev.openSettings",
           "when": "editorLangId == html || editorLangId == php",
           "group": "navigation@91"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "visualWebBuilderDev.sourceSync",
+          "when": "resourceScheme == file && (editorLangId == html || editorLangId == php)",
+          "group": "navigation@95"
         }
       ]
     }
