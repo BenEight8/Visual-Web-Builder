@@ -956,7 +956,7 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
       return;
     }
     if(d.type==='vwb-update-popup'){if(e.source!==window&&e.origin===window.origin){if(d.open===true&&!updatePopup&&mountUpdatePopup)updatePopup=mountUpdatePopup((action,instance)=>api.postMessage({type:'vwb-update-popup-action',action,instance}));updatePopup?.receive(d);updatePopupOpen=d.open===true;try{frame.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:updatePopupOpen},'*');}catch(_){}}return;}
-    if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available},'*');}catch(_){}return;}
+    if(d.type==='vwb-update-status'&&typeof d.available==='boolean'){if(e.source!==window&&e.origin===window.origin)try{frame.contentWindow.postMessage({__vwbUpdateStatus:true,available:d.available,stage:['none','download','install','reload'].includes(d.stage)?d.stage:d.available?'download':'none'},'*');}catch(_){}return;}
     if(d.type==='local-notice'){closeChooser();showNotice(d.message);return;}
     if(d.type==='preview-list'&&Array.isArray(d.rows)){renderRows(d.rows,!d.refresh);return;}
     if(d.type==='state'){latest=d.state;connected=true;caption();deliver();}

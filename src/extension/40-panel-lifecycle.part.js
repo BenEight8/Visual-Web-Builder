@@ -485,7 +485,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   };
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
-  let updateAvailable=null,updateStatusRequested=false;
+  let updateAvailable=null,updateStage='none',updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
   function reloadTarget(){return currentPageUrl||f.src;}
@@ -733,8 +733,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     }
     if(e.data?.command==='vwb-update-status'){
       if(!isTrustedHostMessage(e)||typeof e.data.available!=='boolean')return;
-      updateAvailable=e.data.available;
-      try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},new URL(initialUrl).origin);if(pendingFrame)pendingFrame.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},new URL(initialUrl).origin);}catch(_){}return;
+      updateAvailable=e.data.available;updateStage=['none','download','install','reload'].includes(e.data.stage)?e.data.stage:updateAvailable?'download':'none';
+      try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},new URL(initialUrl).origin);if(pendingFrame)pendingFrame.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},new URL(initialUrl).origin);}catch(_){}return;
     }
     if(e.data?.command==='dm-control'||e.data?.command==='dm-action'){
       if(!isTrustedHostMessage(e))return;const d=e.data;
@@ -861,7 +861,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       vscode.postMessage({command:'openNativeDevTools'});
     }
     if(d.__vwbHost==='ready'){
-      if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable},e.origin);}catch(_){}}
+      if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},e.origin);}catch(_){}}
       // Signal de bon fonctionnement, jamais un point de nettoyage console.
       if(validDockToken(d.dockToken)){const changed=currentDockToken!==d.dockToken;currentDockToken=d.dockToken;currentDockOrigin=e.origin;if(changed&&opacityHoverPoint){try{f.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:opacityHoverPoint},'*');}catch(_){}}}
       readyAt=Date.now();hideRecovery();clearNavigationDocks();

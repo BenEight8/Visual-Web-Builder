@@ -2189,12 +2189,13 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 
 /* DEV.31: non-layout-changing, shared Update availability indicator. */
 #__vwb_root #__vwb_brand button#__vwb_update{position:relative!important;overflow:visible!important;}
-#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available{border-color:#629be0!important;}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available{--vwb-update-dot:#69b8ff;--vwb-update-ring:#65b7ff99;--vwb-update-ring-clear:#65b7ff00;border-color:#629be0!important;}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available.vwb-update-ready{--vwb-update-dot:#67d6a0;--vwb-update-ring:#67d6a099;--vwb-update-ring-clear:#67d6a000;border-color:#67d6a0!important;}
 #__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available::after{
   content:'';position:absolute;top:-3px;right:-3px;width:7px;height:7px;box-sizing:border-box;
-  background:#69b8ff;border:1px solid #20242a;border-radius:50%;pointer-events:none;
+  background:var(--vwb-update-dot,#69b8ff);border:1px solid #20242a;border-radius:50%;pointer-events:none;transition:background .2s ease;
   animation:vwb-update-enter .24s ease both,vwb-update-pulse 2.2s .24s ease-out infinite;
 }
 @keyframes vwb-update-enter{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
-@keyframes vwb-update-pulse{0%{box-shadow:0 0 0 0 #65b7ff99}70%{box-shadow:0 0 0 5px #65b7ff00}100%{box-shadow:0 0 0 0 #65b7ff00}}
-@media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available::after{animation:none!important;}}
+@keyframes vwb-update-pulse{0%{box-shadow:0 0 0 0 var(--vwb-update-ring)}70%{box-shadow:0 0 0 5px var(--vwb-update-ring-clear)}100%{box-shadow:0 0 0 0 var(--vwb-update-ring-clear)}}
+@media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-available::after{animation:none!important;transition:none!important;}}
