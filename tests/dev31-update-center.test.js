@@ -27,13 +27,16 @@ test('shared indicator, isolated install and reload, no implicit install',async(
  const h=harness('github_pat_test'),classic=mockPanel(),dm=mockPanel();
  try{
   h.service.watch(classic,'classic');h.service.watch(dm,'dm');await h.service.check(false);
-  assert.deepEqual(classic.msgs.at(-1),{command:'vwb-update-status',available:true});assert.deepEqual(dm.msgs.at(-1),{type:'vwb-update-status',available:true});
+  assert.deepEqual(classic.msgs.at(-1),{command:'vwb-update-status',available:true,stage:'download'});assert.deepEqual(dm.msgs.at(-1),{type:'vwb-update-status',available:true,stage:'download'});
   assert.equal(h.installed,0);assert.equal(h.prompts,0);
   const p=classic;h.service.open(p,{left:10,right:30,top:200,bottom:220,panelTop:180,panelBottom:400});const opened=p.msgs.at(-1),id=opened.instance;
   assert.equal(opened.state.version,'1.1.4-dev.32');assert.ok(!JSON.stringify(p.msgs).includes('github_pat_test'));assert.equal(opened.command,'vwb-update-popup');assert.equal(opened.anchor.panelTop,180);
   await h.service.action(dm,id,'install');await h.service.action(p,'stale','install');assert.equal(h.installed,0);
   p.active=false;await h.service.action(p,id,'install');assert.equal(h.installed,0);
-  p.active=true;await h.service.action(p,id,'install');assert.equal(h.installed,1);
+  p.active=true;await h.service.action(p,id,'install');assert.equal(h.installed,0);
+  await h.service.action(p,id,'download');assert.equal(h.installed,0);assert.equal(h.service.getState().phase,'ready');
+  assert.equal(h.service.getState().indicator,'install');assert.equal(dm.msgs.at(-1).stage,'install');
+  await h.service.action(p,id,'install');assert.equal(h.installed,1);assert.equal(h.service.getState().indicator,'reload');assert.equal(dm.msgs.at(-1).stage,'reload');
   assert.equal(h.service.getState().phase,'done');assert.equal(h.service.getState().available,true);
   assert.ok(p.msgs.some(m=>m.state?.phase==='verify'));assert.ok(p.msgs.some(m=>m.state?.phase==='install'));
   await h.service.action(p,id,'reload');assert.ok(h.calls.includes('workbench.action.reloadWindow'));
@@ -86,4 +89,17 @@ test('only the trusted parent handles popup actions and child sends only open or
  assert.ok(child.includes("panelTop:p.top,panelBottom:p.bottom"));
  assert.ok(!child.includes('vwb-update-popup-action'));assert.ok(!manager.includes('createWebviewPanel'));
  assert.ok(manager.includes('target!==panel||!popupInstance||instance!==popupInstance'));
+});
+
+test('verified download survives closing the popup and refuses implicit install',async()=>{
+ const h=harness('github_pat_test'),p=mockPanel();try{h.service.watch(p,'classic');await h.service.check(false);h.service.open(p);
+ let id=p.msgs.at(-1).instance;await h.service.action(p,id,'download');assert.equal(h.installed,0);assert.equal(h.service.getState().indicator,'install');
+ await h.service.action(p,id,'close');await h.service.check(false);h.service.open();id=p.msgs.at(-1).instance;
+ assert.equal(h.service.getState().phase,'ready');await h.service.action(p,id,'install');assert.equal(h.installed,1);
+ }finally{h.service.dispose();}
+});
+test('failed checksum never turns the badge green or permits installation',async()=>{
+ const h=harness('github_pat_test',{download:async()=>Buffer.from('PK wrong vsix')}),p=mockPanel();try{h.service.watch(p,'classic');await h.service.check(false);h.service.open(p);
+ const id=p.msgs.at(-1).instance;await h.service.action(p,id,'download');assert.equal(h.service.getState().phase,'error');assert.equal(h.service.getState().indicator,'download');await h.service.action(p,id,'install');assert.equal(h.installed,0);
+ }finally{h.service.dispose();}
 });

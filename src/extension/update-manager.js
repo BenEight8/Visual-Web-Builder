@@ -69,21 +69,22 @@ const CHECK_INTERVAL=30*60*1000;
 function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
- let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null;
- let state={phase:'checking',current,channel:channelLabel,available:false,version:null,notes:'',progress:0,message:'Recherche des mises à jour…'};
+ let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null;
+ let state={phase:'checking',current,channel:channelLabel,available:false,indicator:'none',version:null,notes:'',progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
- function notify(){for(const [target,kind] of watchers)send(target,kind==='dm'?{type:'vwb-update-status',available:state.available}:{command:'vwb-update-status',available:state.available});}
+ function badgeMessage(kind){return {[kind==='dm'?'type':'command']:'vwb-update-status',available:state.available,stage:state.indicator};}
+ function notify(){for(const [target,kind] of watchers)send(target,badgeMessage(kind));}
  function sendPopup(target,open=true){if(!target||!watchers.has(target))return;const key=watchers.get(target)==='dm'?'type':'command';send(target,{[key]:'vwb-update-popup',open,instance:popupInstance,anchor:popupAnchor,...(open?{state}:{})});}
- function set(patch){if(disposed)return;const was=state.available;state={...state,...patch};if(panel)sendPopup(panel);if(was!==state.available)notify();}
+ function set(patch){if(disposed)return;const was=state.indicator;state={...state,...patch};state.indicator=pendingVersion?'reload':staged?'install':state.available?'download':'none';if(panel)sendPopup(panel);if(was!==state.indicator)notify();}
  function watch(target,kind){
   if(!target?.webview||typeof target.onDidDispose!=='function'||!['classic','dm'].includes(kind))return;
   if(!watchers.has(target)){watchers.set(target,kind);target.onDidDispose(()=>{if(panel===target)closePopup(false);watchers.delete(target);});}
-  send(target,kind==='dm'?{type:'vwb-update-status',available:state.available}:{command:'vwb-update-status',available:state.available});
+  send(target,badgeMessage(kind));
  }
  function safeError(e){return String(e?.message||e||'Erreur inconnue').replace(/github_pat_[A-Za-z0-9_]+/g,'[masqué]').slice(0,350);}
  async function check(interactive=false){
-  if(disposed||installing||pendingVersion||authBusy||resetPrevious||!channel||vscode.env.remoteName)return;
+  if(disposed||installing||staged||pendingVersion||authBusy||resetPrevious||!channel||vscode.env.remoteName)return;
   if(checkTask)return checkTask;
   if(interactive)set({phase:'checking',message:'Recherche des mises à jour…',progress:0});
   checkTask=(async()=>{
@@ -119,21 +120,37 @@ function register(vscode,context,options={}){
   }catch(e){set({phase:'auth',message:'Connexion impossible : '+safeError(e)});}
   finally{authBusy=false;}
  }
- async function install(){
-  if(disposed||installing||checkTask||pendingVersion||!selected||state.phase!=='available'||!panel?.active||!panel.visible)return;
-  const update=selected,token=authToken;installing=true;let dir;
+ function verifyBytes(data,asset){
+  if(!Buffer.isBuffer(data)||data.length!==asset.size||data[0]!==80||data[1]!==75)throw Error('Archive VSIX invalide');
+  if('sha256:'+crypto.createHash('sha256').update(data).digest('hex')!==asset.digest.toLowerCase())throw Error('Intégrité SHA-256 du VSIX incorrecte');
+ }
+ async function prepare(){
+  if(disposed||installing||checkTask||pendingVersion||staged||!selected||state.phase!=='available'||!panel?.active||!panel.visible)return;
+  const update=selected,token=authToken;installing=true;
   try{
-   set({phase:'download',progress:0,message:'Téléchargement du VSIX…'});
-   dir=await fs.mkdtemp(path.join(os.tmpdir(),'vwb-update-'));
-   const file=path.join(dir,update.asset.name);let last=-1;
-   const data=await fetchAsset(update.asset,token,loaded=>{const percent=Math.min(75,Math.floor(loaded/update.asset.size*75));if(percent>last){last=percent;set({phase:'download',progress:percent,message:'Téléchargement '+Math.floor(loaded/update.asset.size*100)+' %'});}},AbortSignal.timeout(120000));
-   set({phase:'verify',progress:80,message:'Intégrité SHA-256 vérifiée'});
-   await fs.writeFile(file,data,{mode:0o600,flag:'wx'});
-   set({phase:'install',progress:90,message:'Installation dans VS Code…'});
-   await vscode.commands.executeCommand('workbench.extensions.installExtension',vscode.Uri.file(file));
-   pendingVersion=update.version;
-   set({phase:'done',progress:100,message:'Installation réussie ! Recharge VS Code pour utiliser la nouvelle version.'});
+   set({phase:'download',progress:0,message:'Téléchargement du VSIX…'});let last=-1;
+   const data=await fetchAsset(update.asset,token,loaded=>{const percent=Math.min(95,Math.floor(loaded/update.asset.size*95));if(percent>last){last=percent;set({phase:'download',progress:percent,message:'Téléchargement '+Math.floor(loaded/update.asset.size*100)+' %'});}},AbortSignal.timeout(120000));
+   if(disposed)return;
+   set({phase:'verify',progress:98,message:'Vérification SHA-256 du VSIX…'});
+   verifyBytes(data,update.asset);
+   staged={update,data:Buffer.from(data)};
+   set({phase:'ready',progress:100,message:'Téléchargement terminé. Le VSIX a été vérifié et est prêt à être installé.'});
   }catch(e){set({phase:'error',message:safeError(e),progress:0});}
+  finally{installing=false;}
+ }
+ async function install(){
+  if(disposed||installing||checkTask||pendingVersion||!staged||state.phase!=='ready'||!panel?.active||!panel.visible)return;
+  const {update,data}=staged;installing=true;let dir;
+  try{
+   verifyBytes(data,update.asset);
+   set({phase:'install',progress:90,message:'Installation dans VS Code…'});
+   dir=await fs.mkdtemp(path.join(os.tmpdir(),'vwb-update-'));
+   const file=path.join(dir,update.asset.name);
+   await fs.writeFile(file,data,{mode:0o600,flag:'wx'});
+   await vscode.commands.executeCommand('workbench.extensions.installExtension',vscode.Uri.file(file));
+   pendingVersion=update.version;staged=null;
+   set({phase:'done',progress:100,message:'Installation réussie ! Recharge VS Code pour utiliser la nouvelle version.'});
+  }catch(e){set({phase:'ready',message:'Installation impossible : '+safeError(e)+' · Tu peux réessayer.',progress:100});}
   finally{if(dir)await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});installing=false;}
  }
  function closePopup(notifyHost=true){
@@ -166,16 +183,17 @@ function register(vscode,context,options={}){
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible)return;
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
-  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;authToken=null;lastSuccess=0;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
+  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;lastSuccess=0;set({phase:'auth',available:false,version:null,notes:'',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
   if(actionName==='connect'){await authenticate();return;}
+  if(actionName==='download'){await prepare();return;}
   if(actionName==='install'){await install();return;}
   if(actionName==='reload'&&pendingVersion&&!installing)await vscode.commands.executeCommand('workbench.action.reloadWindow');
  }
  const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious)return;open(undefined,undefined,false);if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
  const subscriptions=[vscode.commands.registerCommand('visualWebBuilderDev.checkUpdates',open),vscode.commands.registerCommand('visualWebBuilderDev.watchUpdateStatus',watch),vscode.commands.registerCommand('visualWebBuilderDev.updatePopupAction',action),vscode.commands.registerCommand('visualWebBuilderDev.resetUpdateToken',reset)];
  const timer=options.disableTimer?null:setInterval(()=>void check(false),CHECK_INTERVAL);timer?.unref?.();
- const service={check,watch,open,action,getState:()=>({...state}),dispose(){if(panel)closePopup();disposed=true;if(timer)clearInterval(timer);watchers.clear();}};
+ const service={check,watch,open,action,getState:()=>({...state}),dispose(){if(panel)closePopup();disposed=true;staged=null;if(timer)clearInterval(timer);watchers.clear();}};
  context.subscriptions.push(...subscriptions,service);
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
  return service;
