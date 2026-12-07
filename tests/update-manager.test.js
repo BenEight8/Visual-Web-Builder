@@ -24,13 +24,9 @@ test('anonymous public request omits Authorization',async()=>{
  await request('https://api.github.com/repos/BenEight8/Visual-Web-Builder/releases',null,'application/vnd.github+json',undefined,fake);
 });
 test('public version never prompts for or accesses a secret when repository is private',async()=>{
- let run,errors=[];const {register}=require('../src/extension/update-manager');
- const oldFetch=global.fetch;
- global.fetch=async()=>({ok:false,status:404,body:{cancel:async()=>{}}});
- try{
-  const vscode={env:{},commands:{registerCommand:(name,fn)=>{if(name.endsWith('checkUpdates'))run=fn;return {};}},
-   ProgressLocation:{Notification:1},window:{showInformationMessage:async()=> 'Vérifier',withProgress:async(o,fn)=>fn({}),showErrorMessage:async msg=>errors.push(msg),showInputBox:async()=>assert.fail('Public token prompt')}};
-  const context={extension:{packageJSON:{version:'1.1.4'}},subscriptions:[],secrets:{get:async()=>assert.fail('Public secret read'),store:async()=>assert.fail('Public secret write'),delete:async()=>assert.fail('Public secret delete')}};
-  register(vscode,context);await run();assert.equal(errors.length,1);assert.match(errors[0],/404/);
- }finally{global.fetch=oldFetch;}
+ const {register}=require('../src/extension/update-manager');
+ const vscode={env:{},commands:{registerCommand:()=>({})},window:{showInputBox:async()=>assert.fail('Public token prompt')}};
+ const context={extension:{packageJSON:{version:'1.1.4'}},subscriptions:[],secrets:{get:async()=>assert.fail('Public secret read'),store:async()=>assert.fail('Public secret write'),delete:async()=>assert.fail('Public secret delete')}};
+ const service=register(vscode,context,{disableTimer:true,listReleases:async token=>{assert.equal(token,null);throw Object.assign(Error('GitHub HTTP 404'),{status:404});}});
+ try{await service.check(false);assert.equal(service.getState().phase,'error');assert.match(service.getState().message,/404/);}finally{service.dispose();}
 });

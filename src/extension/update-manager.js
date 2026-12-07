@@ -50,8 +50,13 @@ async function listReleases(token){
  }
  throw Error('Trop de versions GitHub : vérification interrompue');
 }
+function publicAssetUrl(asset){
+ const m=/^visual-web-builder(-dev)?-(\d+\.\d+\.\d+(?:-dev\.\d+)?)\.vsix$/.exec(asset?.name||'');
+ if(!m||channelFor(m[2])!==(m[1]?'dev':'stable'))throw Error('Nom du VSIX public invalide');
+ return 'https://github.com/BenEight8/Visual-Web-Builder/releases/download/v'+m[2]+'/'+asset.name;
+}
 async function download(asset,token,progress,signal){
- const res=await request(API+'/releases/assets/'+asset.id,token,'application/octet-stream',signal);
+ const res=await request(token?API+'/releases/assets/'+asset.id:publicAssetUrl(asset),token,'application/octet-stream',signal);
  const data=await readBounded(res,asset.size,progress);
  if(data.length!==asset.size)throw Error('Taille du VSIX incorrecte');
  const digest='sha256:'+crypto.createHash('sha256').update(data).digest('hex');
@@ -138,8 +143,8 @@ function register(vscode,context,options={}){
   owned.webview.onDidReceiveMessage(async m=>{
    if(panel!==owned||!m||typeof m!=='object')return;
    if(m.action==='ready'){send(owned,{type:'state',state});return;}
-   if(!owned.active||!owned.visible)return;
    if(m.action==='close'){owned.dispose();return;}
+   if(!owned.active||!owned.visible)return;
    if(m.action==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
    if(m.action==='connect'){await authenticate();return;}
    if(m.action==='install'){await install();return;}
@@ -158,4 +163,4 @@ function register(vscode,context,options={}){
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
  return service;
 }
-module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,redirectAllowed,download,request,CHECK_INTERVAL};
+module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
