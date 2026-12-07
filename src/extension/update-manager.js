@@ -1,5 +1,5 @@
 'use strict';
-// Private DEV channel. No GitHub secret enters a webview, workspace or source file.
+// DEV and stable channels are isolated. No GitHub secret enters a webview, workspace or source file.
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
@@ -8,21 +8,23 @@ const API='https://api.github.com/repos/BenEight8/Visual-Web-Builder';
 const SECRET='vwb.devUpdates.githubReadToken';
 const LIMIT=80*1024*1024;
 function devVersion(v){const m=/^(\d+)\.(\d+)\.(\d+)-dev\.(\d+)$/.exec(v||'');if(!m)return null;const p=m.slice(1).map(Number);return p.every(Number.isSafeInteger)?p:null;}
-function compare(a,b){const x=devVersion(a),y=devVersion(b);if(!x||!y)throw Error('Version DEV invalide');for(let i=0;i<4;i++)if(x[i]!==y[i])return x[i]>y[i]?1:-1;return 0;}
+function stableVersion(v){const m=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');if(!m)return null;const p=m.slice(1).map(Number);return p.every(Number.isSafeInteger)?p:null;}
+function channelFor(v){return devVersion(v)?'dev':stableVersion(v)?'stable':null;}
+function compare(a,b){const channel=channelFor(a);if(!channel||channel!==channelFor(b))throw Error('Canaux de versions incompatibles');const parse=channel==='dev'?devVersion:stableVersion;const x=parse(a),y=parse(b);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]>y[i]?1:-1;return 0;}
 function selectRelease(releases,current){
- if(!devVersion(current)||!Array.isArray(releases))return null;
+ const channel=channelFor(current);if(!channel||!Array.isArray(releases))return null;
  const matches=[];
  for(const r of releases){
-  if(!r||r.draft!==false||r.prerelease!==true||typeof r.tag_name!=='string'||!r.tag_name.startsWith('v'))continue;
+  if(!r||r.draft!==false||r.prerelease!==(channel==='dev')||typeof r.tag_name!=='string'||!r.tag_name.startsWith('v'))continue;
   const version=r.tag_name.slice(1);
-  if(!devVersion(version)||compare(version,current)<=0)continue;
-  const assets=Array.isArray(r.assets)?r.assets.filter(a=>a&&a.name==='visual-web-builder-dev-'+version+'.vsix'&&a.state==='uploaded'&&Number.isSafeInteger(a.id)&&a.id>0&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=LIMIT&&/^sha256:[a-f0-9]{64}$/i.test(a.digest||'')):[];
+  if(channelFor(version)!==channel||compare(version,current)<=0)continue;
+  const assets=Array.isArray(r.assets)?r.assets.filter(a=>a&&a.name===(channel==='dev'?'visual-web-builder-dev-':'visual-web-builder-')+version+'.vsix'&&a.state==='uploaded'&&Number.isSafeInteger(a.id)&&a.id>0&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=LIMIT&&/^sha256:[a-f0-9]{64}$/i.test(a.digest||'')):[];
   if(assets.length===1)matches.push({version,asset:assets[0],notes:typeof r.body==='string'?r.body:''});
  }
  matches.sort((a,b)=>compare(b.version,a.version));return matches[0]||null;
 }
 function redirectAllowed(url){return url.protocol==='https:'&&!url.username&&!url.password&&(!url.port||url.port==='443')&&['release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'].includes(url.hostname);}
-function headers(token,accept){return {'Accept':accept,'Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'VWB-DEV-Update-Manager'};}
+function headers(token,accept){return {'Accept':accept,...(token?{'Authorization':'Bearer '+token}:{}),'X-GitHub-Api-Version':'2022-11-28','User-Agent':'VWB-Update-Manager'};}
 async function request(url,token,accept,signal,fetchImpl=fetch){
  let res=await fetchImpl(url,{headers:headers(token,accept),redirect:'manual',signal});
  if(accept==='application/octet-stream'&&[301,302,303,307,308].includes(res.status)){
@@ -67,20 +69,26 @@ function register(vscode,context){
   try{
    if(vscode.env.remoteName){await vscode.window.showWarningMessage('VWB Update : disponible uniquement dans VS Code local.');return;}
    if(pendingVersion){const reload=await vscode.window.showInformationMessage('VWB '+pendingVersion+' est installé. Recharger VS Code ?', {modal:true},'Reload VSC');if(reload==='Reload VSC')await vscode.commands.executeCommand('workbench.action.reloadWindow');return;}
-   if(!devVersion(current))return;
-   const check=await vscode.window.showInformationMessage('VWB '+current+' · Vérifier les mises à jour DEV ?', {modal:true,detail:'VWB recherche uniquement les versions DEV validées dans le dépôt GitHub officiel. Aucune installation automatique.'},'Vérifier');
+   const channel=channelFor(current);if(!channel)return;const channelLabel=channel==='dev'?'DEV':'Public';
+   const check=await vscode.window.showInformationMessage('VWB '+current+' · Vérifier les mises à jour '+channelLabel+' ?', {modal:true,detail:'VWB recherche uniquement les versions '+channelLabel+' validées dans le dépôt GitHub officiel. Aucune installation automatique.'},'Vérifier');
    if(check!=='Vérifier')return;
-   let token=await context.secrets.get(SECRET),fresh=false;
-   if(!token){
-    const value=await vscode.window.showInputBox({title:'VWB · Connexion GitHub privée',prompt:'Jeton fine-grained limité à Visual-Web-Builder, Contents: Read-only. Il sera enregistré dans le stockage sécurisé de VS Code.',password:true,ignoreFocusOut:true,validateInput:v=>v.trim().startsWith('github_pat_')?undefined:'Utilise un jeton fine-grained GitHub (github_pat_…).'});
-    if(!value)return;token=value.trim();fresh=true;
+   let token=null,releases;
+   const lookup=t=>vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'VWB · Recherche des mises à jour'},()=>listReleases(t));
+   // Anonymous first. Stable never requests, reads or transmits a token.
+   try{releases=await lookup(null);}
+   catch(publicError){
+    if(channel!=='dev'||publicError.status!==404)throw publicError;
+    token=await context.secrets.get(SECRET);let fresh=false;
+    if(!token){
+     const value=await vscode.window.showInputBox({title:'VWB · Connexion GitHub privée',prompt:'Jeton fine-grained limité à Visual-Web-Builder, Contents: Read-only. Il sera enregistré dans le stockage sécurisé de VS Code.',password:true,ignoreFocusOut:true,validateInput:v=>v.trim().startsWith('github_pat_')?undefined:'Utilise un jeton fine-grained GitHub (github_pat_…).'});
+     if(!value)return;token=value.trim();fresh=true;
+    }
+    try{releases=await lookup(token);}
+    catch(e){if([401,403,404].includes(e.status)){await context.secrets.delete(SECRET);throw Error('Accès GitHub refusé. Vérifie le jeton, son expiration et Contents: Read-only sur le dépôt VWB.');}throw e;}
+    if(fresh)await context.secrets.store(SECRET,token);
    }
-   let releases;
-   try{releases=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'VWB · Recherche des mises à jour'},()=>listReleases(token));}
-   catch(e){if([401,403,404].includes(e.status)){await context.secrets.delete(SECRET);throw Error('Accès GitHub refusé. Vérifie le jeton, son expiration et Contents: Read-only sur le dépôt VWB.');}throw e;}
-   if(fresh)await context.secrets.store(SECRET,token);
    const update=selectRelease(releases,current);
-   if(!update){await vscode.window.showInformationMessage('VWB '+current+' : aucune version DEV plus récente avec VSIX vérifiable.',{modal:true});return;}
+   if(!update){await vscode.window.showInformationMessage('VWB '+current+' : aucune version '+channelLabel+' plus récente avec VSIX vérifiable.',{modal:true});return;}
    const answer=await vscode.window.showInformationMessage('VWB · Nouvelle version '+update.version,{modal:true,detail:'Version actuelle : '+current+'\nNouvelle version : '+update.version+'\n\n'+(update.notes.slice(0,6000)||'Aucune note de version.')},'Mettre à jour');
    if(answer!=='Mettre à jour')return;
    dir=await fs.mkdtemp(path.join(os.tmpdir(),'vwb-update-'));
@@ -103,4 +111,4 @@ function register(vscode,context){
   if(busy)return;const answer=await vscode.window.showWarningMessage('Supprimer le jeton GitHub de VWB ?',{modal:true},'Supprimer');if(answer==='Supprimer'){await context.secrets.delete(SECRET);await vscode.window.showInformationMessage('VWB : jeton supprimé.');}
  }));
 }
-module.exports={register,devVersion,compare,selectRelease,redirectAllowed,download,request};
+module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,redirectAllowed,download,request};
