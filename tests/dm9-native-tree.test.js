@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),path=require('node:path');
 const sent=[],received=[];let listener;
 const panel={active:true,visible:true,webview:{postMessage:m=>{received.push(m);return Promise.resolve(true)},onDidReceiveMessage:f=>listener=f},onDidChangeViewState(){},onDidDispose(){},dispose(){},reveal(){}};
-const ctx={crypto,path,Date,Set,Promise,setInterval,clearInterval,overlayCss:()=>'',clientConfiguration:()=>({}),clientScript:()=>'',vscode:{workspace:{isTrusted:true},ViewColumn:{Beside:2},window:{createWebviewPanel:()=>panel}}};
+const ctx={require,__dirname:path.resolve(__dirname,'../dist'),crypto,path,Date,Set,Promise,setInterval,clearInterval,overlayCss:()=>'',clientConfiguration:()=>({}),clientScript:()=>'',vscode:{workspace:{isTrusted:true},ViewColumn:{Beside:2},window:{createWebviewPanel:()=>panel}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/extension/45-detached-mode.part.js'),'utf8')+';this.api={openDetachedController,acceptDetachedSnapshot,closeDetachedController,detachedAction};',ctx);
 (async()=>{const t=ctx.api,session={entryHtml:'/tmp/index.html',panel:{webview:{postMessage:m=>{sent.push(m);return Promise.resolve(true)}}}};await t.openDetachedController(session,true);const dm=session.detached;
 try{

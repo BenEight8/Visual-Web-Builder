@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate approved DEV version and regression tests
+      - name: Validate integrated popup and regression tests
         run: |
           test "$(node -p "require('./package.json').version")" = "1.1.4-dev.32"
           if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
