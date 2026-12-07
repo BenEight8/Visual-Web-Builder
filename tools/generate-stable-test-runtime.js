@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const parts=Array.from({length:19},(_,i)=>i).map(i=>path.join(root,'src/client/runtime',String(i).padStart(2,'0')+'-'));
+const runtimeFiles=fs.readdirSync(path.join(root,'src/client/runtime')).sort().filter(x=>/\.jsfrag$/.test(x));
+const src=runtimeFiles.map(x=>fs.readFileSync(path.join(root,'src/client/runtime',x),'utf8')).join('');
+const overlayCss=()=>fs.readFileSync(path.join(root,'src/client/overlay.css'),'utf8');
+const version=fs.readFileSync(path.join(root,'src/client/version-easter-egg.js'),'utf8');
+const detached=fs.readFileSync(path.join(root,'src/extension/45-detached-mode.part.js'),'utf8');
+const shared=detached.slice(detached.indexOf('function vwbBrandHoverPaint('),detached.indexOf('function detachedMirrorHtml('));
+const clientScript=Function('overlayCss','VERSION_EASTER_EGG_SOURCE',shared+'\n'+src+'\nreturn clientScript;')(overlayCss,version);
+const output=clientScript({panelWidth:1480,panelHeight:400});
+fs.writeFileSync(path.join(root,'tests/stable_runtime.generated.js'),output);
+console.log('Wrote stable runtime from original fragments, chars:',output.length);

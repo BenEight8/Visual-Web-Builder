@@ -1,0 +1,265 @@
+  const HTML_SCOPED_ATTRIBUTES={
+      href:'a,area,link,base',hreflang:'a,area,link',download:'a,area',target:'a,area,form,base',rel:'a,area,link,form',
+      media:'link,source,style',crossorigin:'img,video,audio,script,link',fetchpriority:'img,script,link',
+      sizes:'img,source,link',srcset:'img,source',width:'img,video,canvas,iframe,object,embed,input',height:'img,video,canvas,iframe,object,embed,input',
+      min:'input,meter,progress',max:'input,meter,progress',step:'input',minlength:'input,textarea',maxlength:'input,textarea',
+      pattern:'input',accept:'input',capture:'input',form:'button,fieldset,input,label,meter,object,output,progress,select,textarea',
+      for:'label,output',rows:'textarea',cols:'textarea',rowspan:'td,th',colspan:'td,th',scope:'th',
+      poster:'video',preload:'audio,video',datetime:'time,ins,del',cite:'blockquote,q,ins,del',start:'ol',
+      enctype:'form',method:'form',action:'form',wrap:'textarea',sandbox:'iframe',allow:'iframe',
+      popovertarget:'button,input',popovertargetaction:'button,input',inputmode:'input,textarea',enterkeyhint:'input,textarea',
+      autocomplete:'input,textarea,form,select',virtualkeyboardpolicy:'input,textarea',writingsuggestions:'input,textarea'
+    };
+
+  function renderNumberControl(lab,prop,spec){
+    const wrap=document.createElement('div');wrap.className='__vwb_control __vwb_numeric_control';
+    const number=document.createElement('input');number.type='text';number.dataset.prop=prop;number.dataset.role='number';number.inputMode='decimal';number.autocomplete='off';number.spellcheck=false;number.placeholder='0, auto, calc(…)';
+
+    const keywords=supportedValues(prop,[].concat(spec.keywords||[],GLOBAL_VALUES));
+    if(keywords.length){
+      number.title='Nombre libre ou valeur CSS spéciale · clique pour rechercher dans les propositions';
+      const openKeywordMenu=function(){if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===number)return;openSmartMenu(number,keywords,number.value,function(v){number.value=String(v);syncUnitAvailability();previewCss(prop,standardValue());commitStandard();},null,{focusSearch:false,query:'',placeholder:'Rechercher : normal, auto, inherit…'});};
+      number.addEventListener('focus',openKeywordMenu);
+      number.addEventListener('click',function(e){e.stopPropagation();openKeywordMenu();});
+    }
+
+    const units=document.createElement('select');units.dataset.role='unit';units.title='Unité (utilisée seulement pour une valeur numérique)';
+    appendOptions(units,supportedUnits(prop,spec.units||['']),true);if([].slice.call(units.options).some(function(o){return o.value===String(spec.unit||'');}))units.value=String(spec.unit||'');
+
+    const raw=document.createElement('input');raw.type='text';raw.dataset.role='raw';raw.dataset.prop=prop;raw.placeholder='Valeur CSS avancée : calc(), var(), clamp()…';raw.autocomplete='off';raw.spellcheck=false;raw.style.display='none';
+    const fx=document.createElement('button');fx.type='button';fx.className='__vwb_fx';fx.textContent='ƒx';fx.title='Mode CSS avancé : calc(), var(), clamp(), plusieurs valeurs…';
+
+    const step=document.createElement('div');step.className='__vwb_step';
+    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.title='Décrémenter';
+    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.title='Incrémenter';step.appendChild(minus);step.appendChild(plus);
+
+    function isSimpleNumber(v){return /^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(String(v||'').trim());}
+    function standardValue(){const typed=String(number.value||'').trim();if(!typed)return'';return isSimpleNumber(typed)?typed+(units.value||''):typed;}
+    function syncUnitAvailability(){const numeric=!number.value.trim()||isSimpleNumber(number.value);units.disabled=!numeric||lab.dataset.applicable==='0';step.classList.toggle('disabled',!numeric);minus.disabled=!numeric||lab.dataset.applicable==='0';plus.disabled=!numeric||lab.dataset.applicable==='0';}
+    function previewStandard(){syncUnitAvailability();previewCss(prop,standardValue());if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===number)filterActiveSmartMenu(number.value);}
+    function commitStandard(){const v=standardValue();if(v!=='')commitCss(prop,v);}
+
+    number.addEventListener('input',previewStandard);
+    number.addEventListener('change',function(){cancelScheduled(prop);commitStandard();});
+    number.addEventListener('keydown',function(e){
+      if((e.key==='ArrowUp'||e.key==='ArrowDown')&&isSimpleNumber(number.value)){e.preventDefault();adjustNumberControl(lab,prop,e.key==='ArrowUp'?1:-1,e);}
+      if(e.key==='Enter'){e.preventDefault();number.blur();}
+    });
+    number.addEventListener('wheel',function(e){if(CONFIG.enableWheelAdjust!==false&&document.activeElement===number&&isSimpleNumber(number.value)){e.preventDefault();adjustNumberControl(lab,prop,e.deltaY<0?1:-1,e);}}, {passive:false});
+    units.addEventListener('change',function(){if(number.value!==''&&isSimpleNumber(number.value)){previewStandard();commitStandard();}});
+    minus.onclick=function(e){adjustNumberControl(lab,prop,-1,e);};plus.onclick=function(e){adjustNumberControl(lab,prop,1,e);};
+    fx.onclick=function(){const rawMode=lab.dataset.rawMode!=='1';setNumericRawMode(lab,rawMode);if(rawMode){raw.value=currentFieldValue(lab);raw.focus();raw.select();}};
+    raw.addEventListener('input',function(){previewCss(prop,raw.value);});
+    raw.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,raw.value);});
+    raw.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();raw.blur();}});
+
+    wrap.appendChild(number);wrap.appendChild(units);wrap.appendChild(raw);wrap.appendChild(fx);wrap.appendChild(step);lab.appendChild(wrap);
+    syncUnitAvailability();
+    addHint(lab,'Valeur intelligente · nombre + unité ou auto/none/inherit… · ↑↓ / roulette / ± · ⇧ = ×10 · ⌥ = ÷10 · ƒx = CSS avancé');
+  }
+
+  function addHint(lab,text){const hint=document.createElement('span');hint.className='__vwb_hint';const p=lab.dataset.fieldProp;hint.textContent=(p&&FIELD_DESCRIPTIONS[p])||text;lab.appendChild(hint);}
+
+  function appendOptions(select,values,unitMode){
+    const seen=new Set();values.forEach(function(v){v=String(v);if(seen.has(v))return;seen.add(v);const o=document.createElement('option');o.value=v;o.textContent=unitMode&&v===''?'sans unité':v;select.appendChild(o);});
+  }
+
+  function setNumericRawMode(lab,on){
+    lab.dataset.rawMode=on?'1':'0';
+    const wrap=lab.querySelector('.__vwb_numeric_control');if(!wrap)return;
+    ['number','unit'].forEach(function(role){const el=wrap.querySelector('[data-role="'+role+'"]');if(el)el.style.display=on?'none':'';});
+    const step=wrap.querySelector('.__vwb_step');if(step)step.style.display=on?'none':'';
+    const raw=wrap.querySelector('[data-role="raw"]');if(raw)raw.style.display=on?'':'none';
+    const fx=wrap.querySelector('.__vwb_fx');if(fx)fx.classList.toggle('active',on);
+  }
+
+  function currentFieldValue(lab){
+    if(lab.dataset.rawMode==='1'){const raw=lab.querySelector('[data-role="raw"]');return raw?raw.value:'';}
+    const number=lab.querySelector('[data-role="number"]'),unit=lab.querySelector('[data-role="unit"]');
+    if(number&&number.value!==''){const typed=number.value.trim();return /^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(typed)?typed+(unit?unit.value:''):typed;}
+    const value=lab.querySelector('[data-role="value"]');return value?value.value:'';
+  }
+
+  function adjustNumberControl(lab,prop,direction,event){
+    const spec=NUMERIC[prop];if(!spec)return;
+    if(lab.dataset.rawMode==='1')setNumericRawMode(lab,false);
+    const input=lab.querySelector('[data-role="number"]');if(!input)return;
+    let num=parseFloat(input.value);if(!Number.isFinite(num))num=0;let mult=1;
+    if(event&&event.shiftKey)mult=10;if(event&&event.altKey)mult=.1;
+    num+=direction*(spec.step||1)*mult;if(Number.isFinite(spec.min))num=Math.max(spec.min,num);if(Number.isFinite(spec.max))num=Math.min(spec.max,num);
+    const precision=Number.isFinite(spec.precision)?spec.precision:2;const factor=Math.pow(10,precision);num=Math.round(num*factor)/factor;
+    input.value=String(num);const unit=lab.querySelector('[data-role="unit"]');const value=input.value+(unit?unit.value:'');previewCss(prop,value);scheduleCommit(prop,value);
+  }
+
+  function setFieldValue(lab,prop,value){
+    value=String(value==null?'':value).trim();const kind=lab.dataset.fieldKind;
+    if(kind==='enum'){
+      const select=lab.querySelector('[data-role="value"]');if(!select)return;
+      let opt=[].slice.call(select.options).find(function(o){return o.value===value;});
+      const old=select.querySelector('option[data-current="1"]');if(old&&old.value!==value)old.remove();
+      if(!opt&&value){opt=document.createElement('option');opt.value=value;opt.textContent=value;opt.dataset.current='1';select.appendChild(opt);}select.value=value;return;
+    }
+    if(kind==='choice'){
+      const select=lab.querySelector('[data-role="choice"]'),input=lab.querySelector('[data-role="value"]'),wrap=lab.querySelector('.__vwb_choice_control');if(!select)return;
+      const found=[].slice.call(select.options).some(function(o){return o.value===value&&o.value!=='__vwb_custom__';});
+      if(found){select.value=value;if(wrap)wrap.classList.remove('custom');if(input){input.value=value;input.style.display='none';}}
+      else{select.value='__vwb_custom__';if(wrap)wrap.classList.add('custom');if(input){input.value=value;input.style.display='block';}}
+      return;
+    }
+    if(kind==='color'){
+      const input=lab.querySelector('[data-role="value"]');if(input)input.value=value;const picker=lab.querySelector('[data-role="color-picker"]');if(picker)syncColorPicker(picker,value);return;
+    }
+    if(kind==='number'){
+      const number=lab.querySelector('[data-role="number"]'),unit=lab.querySelector('[data-role="unit"]'),raw=lab.querySelector('[data-role="raw"]');
+      const simple=value.match(/^(-?\\d*\\.?\\d+)([a-z%]*)$/i);
+      const sourceUnit=simple?(simple[2]||''):'';const unitAllowed=!unit||[].slice.call(unit.options).some(function(o){return o.value===sourceUnit;});
+      if(simple&&cssValueSupported(prop,value)&&unitAllowed){
+        setNumericRawMode(lab,false);number.value=simple[1];if(unit){unit.value=sourceUnit;unit.disabled=lab.dataset.applicable==='0';}lab.querySelectorAll('.__vwb_step button').forEach(function(b){b.disabled=lab.dataset.applicable==='0';});if(raw)raw.value=value;return;
+      }
+      if(value===''){setNumericRawMode(lab,false);number.value='';if(unit)unit.disabled=lab.dataset.applicable==='0';lab.querySelectorAll('.__vwb_step button').forEach(function(b){b.disabled=lab.dataset.applicable==='0';});if(raw)raw.value='';return;}
+      if(!/[(),\\s]/.test(value)&&cssValueSupported(prop,value)){
+        setNumericRawMode(lab,false);number.value=value;if(unit)unit.disabled=true;lab.querySelectorAll('.__vwb_step button').forEach(function(b){b.disabled=true;});if(raw)raw.value=value;return;
+      }
+      setNumericRawMode(lab,true);if(raw)raw.value=value;return;
+    }
+
+    const input=lab.querySelector('[data-role="value"]');if(input)input.value=value;
+  }
+
+  function syncColorPicker(picker,value){
+    const hex=colorToHex(value);if(hex)picker.value=hex;
+  }
+  function colorToHex(value){
+    if(!value)return null;const direct=String(value).trim();if(/^#[0-9a-f]{6}$/i.test(direct))return direct.toLowerCase();if(/^#[0-9a-f]{3}$/i.test(direct))return '#'+direct.slice(1).split('').map(function(c){return c+c;}).join('').toLowerCase();
+    const probe=document.createElement('span');probe.style.position='fixed';probe.style.left='-99999px';probe.style.color='';probe.style.color=direct;if(!probe.style.color)return null;document.documentElement.appendChild(probe);const rgb=getComputedStyle(probe).color;probe.remove();const m=rgb.match(/rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/i);if(!m)return null;return '#'+[1,2,3].map(function(i){return Math.max(0,Math.min(255,Math.round(parseFloat(m[i])))).toString(16).padStart(2,'0');}).join('');
+  }
+
+  function scheduleCommit(prop,value){cancelScheduled(prop);const t=setTimeout(function(){STATE.commitTimers.delete(prop);commitCss(prop,value);},220);STATE.commitTimers.set(prop,t);}
+  function cancelScheduled(prop){const t=STATE.commitTimers.get(prop);if(t){clearTimeout(t);STATE.commitTimers.delete(prop);}}
+
+  function renderMultiTargetHeader(kind){
+    const targets=selectionTargets();
+    const header=document.createElement('div');header.className='full __vwb_context_banner __vwb_multi_target_mode';
+    header.innerHTML='<div class="text"><b>Mode plusieurs cibles · '+targets.length+' éléments</b><div style="color:var(--vwb-muted);margin-top:3px">Les opérations structurelles HTML ne doivent pas affecter accidentellement tout le groupe. Choisis un élément précis, ou travaille sur les styles CSS du groupe.</div></div>';
+    fields.appendChild(header);
+    const group=document.createElement('div');group.className='full __vwb_target_picker';
+    const heading=document.createElement('div');heading.className='title';heading.textContent='Cibles sélectionnées · '+kind;group.appendChild(heading);
+    targets.slice(0,80).forEach(function(el,index){const btn=document.createElement('button');btn.type='button';btn.textContent=(index+1)+'. '+labelFor(el)+(el===STATE.selected?' · principale':'');btn.title='Passer au mode cible unique pour cet élément';btn.addEventListener('click',function(){select(el);setTab(kind);});group.appendChild(btn);});
+    fields.appendChild(group);
+  }
+  function renderMultiHtmlFields(){
+    renderMultiTargetHeader('HTML');
+    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Pour éditer le texte, dupliquer ou modifier les attributs, choisis une cible ci-dessus. Une suppression groupée exige une confirmation avant toute modification.';fields.appendChild(info);
+    const groupDelete=document.createElement('button');groupDelete.type='button';groupDelete.id='__vwb_multi_delete';groupDelete.className='__vwb_multi_delete_button';groupDelete.textContent='Supprimer les '+selectionTargets().length+' éléments sélectionnés…';groupDelete.title='Demander confirmation et supprimer le groupe en une seule opération annulable';
+    groupDelete.onclick=function(){requestDeleteSelected('multi-panel');};fields.appendChild(groupDelete);
+    const css=document.createElement('button');css.type='button';css.className='__vwb_multi_css_button';css.textContent='Modifier les propriétés CSS du groupe';css.onclick=function(){setTab('Essentiel');};fields.appendChild(css);
+  }
+  function renderMultiAdvancedFields(){
+    renderMultiTargetHeader('Avancé');
+    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Mode groupe : les propriétés CSS suivantes sont appliquées à toutes les cibles. Le HTML interne et les sélecteurs individuels restent accessibles en choisissant une cible au-dessus.';fields.appendChild(info);
+    const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. opacity"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. 0.8"></label><button id="__vwb_raw_apply">Appliquer au groupe</button></div>';fields.appendChild(raw);
+    raw.querySelector('#__vwb_raw_apply').onclick=function(){const prop=raw.querySelector('#__vwb_raw_prop').value.trim(),value=raw.querySelector('#__vwb_raw_value').value;if(prop)commitCss(prop,value);};
+  }
+  function renderHtmlFields(){
+    const binding=NATIVE_DM?{document:nativeState?.document,selection:nativeState?.selection}:null;
+    const data=NATIVE_DM?nativeState?.html:null;
+    const send=(operation,extra={})=>{if(!binding||binding.document!==nativeState?.document||binding.selection!==nativeState?.selection||!nativeState?.html?.editable)return false;return nativeSend('html',{operation,...extra});};
+    const attrValue=name=>NATIVE_DM?(data?.attrs?.find(a=>a.name===name)?.value||''):(STATE.selected.getAttribute(name)||'');
+    const attrPresent=name=>NATIVE_DM?!!data?.attrs?.some(a=>a.name===name):STATE.selected.hasAttribute(name);
+    const applyAttr=(name,value)=>NATIVE_DM?send(value===''?'removeAttribute':'setAttribute',{name,value}):setAttr(name,value);
+    const applyBool=(name,on)=>NATIVE_DM?send(on?'setAttribute':'removeAttribute',{name,value:name}):setBooleanAttr(name,on);
+    if(NATIVE_DM&&data?.targets?.length>1){
+      const group=document.createElement('div');group.className='full __vwb_target_picker';const heading=document.createElement('div');heading.className='title';heading.textContent='Cibles sélectionnées · HTML';group.appendChild(heading);
+      for(const row of data.targets){const b=document.createElement('button');b.type='button';b.textContent=row.label;b.onclick=()=>{if(binding.document===nativeState?.document&&binding.selection===nativeState?.selection)nativeSend('select-node',{target:row.id});};group.appendChild(b);}fields.appendChild(group);
+      const b=document.createElement('button');b.className='__vwb_multi_delete_button full';b.textContent='Supprimer les '+nativeState.count+' éléments sélectionnés…';b.disabled=!data.editable;b.onclick=()=>nativeHtmlDelete(binding);fields.appendChild(b);return;
+    }
+    if(selectionTargets().length>1){renderMultiHtmlFields();return;}
+    if(!STATE.selected){
+      fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">&lt;/&gt;</div><h3>Aucun élément HTML sélectionné</h3><p>Clique directement sur un contenu visible dans la page, ou utilise le fil d’Ariane pour choisir volontairement un conteneur parent. VWB n’impose aucune sélection quand tu travailles dans le canevas.</p><div class="features"><span class="feature">Balise</span><span class="feature">Texte</span><span class="feature">ID & classes</span><span class="feature">Attributs</span><span class="feature">Dupliquer</span><span class="feature">Supprimer</span></div><div class="actions"><button type="button" id="__vwb_html_pick_body">Sélectionner &lt;body&gt;</button><button type="button" id="__vwb_html_go_page">Retour au canevas</button></div></div></div>';
+      const pick=fields.querySelector('#__vwb_html_pick_body');if(pick)pick.onclick=function(){if(NATIVE_DM)nativeSend('html-body');else select(document.body);};const canvas=fields.querySelector('#__vwb_html_go_page');if(canvas)canvas.onclick=function(){clearSelection(NATIVE_DM?'escape':'canvas');notice.textContent='Canevas de page · aucune sélection. Clique sur un contenu visible pour commencer.';};return;
+    }
+    if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='full __vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Les onglets CSS agissent sur tout le groupe. Les actions HTML structurelles restent ciblées sur l’élément principal orange pour éviter les modifications ambiguës.</div></div>';fields.appendChild(multi);}
+    const selectedTag=NATIVE_DM?(data?.tag||'div'):STATE.selected.tagName.toLowerCase();
+    // DEV.6 : l’édition directe reste disponible via le double-clic et les menus existants.
+
+    const tag=htmlChoice('Balise',selectedTag,'tag',HTML_TAGS,'wide',true);tag.querySelector('[data-html=tag]').addEventListener('change',function(e){const value=e.target.value.trim().toLowerCase();if(value){if(NATIVE_DM)send('renameTag',{value});else htmlAction('renameTag',{value:value},true);}});fields.appendChild(tag);
+    const text=htmlTextarea('Texte simple',NATIVE_DM?(data?.text||''):directText(STATE.selected),'text','wide');text.querySelector('textarea').addEventListener('change',function(e){if(NATIVE_DM)send('setText',{value:e.target.value});else{STATE.selected.textContent=e.target.value;htmlAction('setText',{value:e.target.value},false);}});fields.appendChild(text);
+    const id=htmlInput('ID',NATIVE_DM?attrValue('id'):(STATE.selected.id||''),'id');id.querySelector('input').addEventListener('change',function(e){applyAttr('id',e.target.value);});fields.appendChild(id);
+    const cls=htmlInput('Classes',NATIVE_DM?attrValue('class'):[].slice.call(STATE.selected.classList).filter(function(c){return !c.startsWith('__vwb_');}).join(' '),'class');cls.querySelector('input').addEventListener('change',function(e){applyAttr('class',e.target.value);});fields.appendChild(cls);
+
+    const attrs=['title','href','src','alt','name','value','type','placeholder','target','rel','role','aria-label','tabindex','contenteditable','draggable','loading','decoding','dir','spellcheck','autocomplete','referrerpolicy','accesskey','autocapitalize','autocorrect','enterkeyhint','inputmode','lang','translate','itemprop','itemid','itemtype','itemref','popover','popovertarget','popovertargetaction','virtualkeyboardpolicy','writingsuggestions','aria-hidden','aria-expanded','aria-controls','aria-describedby','aria-labelledby','aria-live','aria-current','aria-selected','aria-checked','aria-required','aria-invalid','aria-pressed','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','download','hreflang','media','crossorigin','fetchpriority','sizes','srcset','width','height','min','max','step','minlength','maxlength','pattern','accept','capture','form','for','rows','cols','rowspan','colspan','scope','poster','preload','datetime','cite','start','wrap','enctype','method','action','sandbox','allow'];
+    // Les attributs restent tous disponibles via la recherche ou les champs génériques,
+    // mais ceux qui sont spécifiques à une balise ne surchargent pas les autres pages.
+    const relevantAttrs=attrs.filter(function(name){const tags=HTML_SCOPED_ATTRIBUTES[name];return !tags||tags.split(',').includes(selectedTag);});
+    relevantAttrs.forEach(function(name){
+      let f;const value=attrValue(name);
+      if(name==='type'&&selectedTag==='input')f=htmlSelect(name,value,name,[''].concat(HTML_INPUT_TYPES));
+      else if(name==='type'&&selectedTag==='button')f=htmlSelect(name,value,name,['','submit','reset','button']);
+      else if(name==='contenteditable')f=htmlSelect(name,value,name,['','true','false','plaintext-only']);
+      else if(name==='draggable'||name==='spellcheck')f=htmlSelect(name,value,name,['','true','false']);
+      else if(['autocapitalize','autocorrect','aria-hidden','aria-expanded','aria-current','aria-checked','aria-required','aria-invalid','aria-pressed','aria-haspopup','aria-selected','fetchpriority','inputmode','enterkeyhint','crossorigin','preload','method','enctype','scope','translate','popover','popovertargetaction'].includes(name))f=htmlChoice(name,value,name,({autocapitalize:['on','off','none','sentences','words','characters'],autocorrect:['on','off'],fetchpriority:['high','low','auto'],inputmode:['none','text','decimal','numeric','tel','search','email','url'],enterkeyhint:['enter','done','go','next','previous','search','send'],crossorigin:['anonymous','use-credentials'],preload:['none','metadata','auto'],method:['get','post','dialog'],enctype:['application/x-www-form-urlencoded','multipart/form-data','text/plain'],scope:['row','col','rowgroup','colgroup'],translate:['yes','no'],popover:['auto','manual','hint'],popovertargetaction:['toggle','show','hide']})[name]||['true','false'],null,true);
+      else if(name==='loading')f=htmlSelect(name,value,name,['','eager','lazy']);
+      else if(name==='decoding')f=htmlSelect(name,value,name,['','auto','sync','async']);
+      else if(name==='dir')f=htmlSelect(name,value,name,['','ltr','rtl','auto']);
+      else if(name==='tabindex')f=htmlNumber(name,value,name,1);
+      else if(name==='target')f=htmlChoice(name,value,name,['_self','_blank','_parent','_top'],null,true);
+      else if(name==='role')f=htmlSelect(name,value,name,[''].concat(HTML_ROLES));
+      else if(name==='rel')f=htmlChoice(name,value,name,['noopener','noreferrer','noopener noreferrer','nofollow','author','bookmark','external','help','license','next','prev','search','tag'],null,true);
+      else if(name==='autocomplete')f=htmlChoice(name,value,name,['on','off','name','honorific-prefix','given-name','additional-name','family-name','email','username','new-password','current-password','one-time-code','organization','street-address','postal-code','country','tel','url'],null,true);
+      else if(name==='referrerpolicy')f=htmlSelect(name,value,name,['','no-referrer','no-referrer-when-downgrade','origin','origin-when-cross-origin','same-origin','strict-origin','strict-origin-when-cross-origin','unsafe-url']);
+      else f=htmlInput(name,value,name);
+      const control=f.querySelector('[data-html="'+name+'"]')||f.querySelector('input,select');control.addEventListener('change',function(e){applyAttr(name,e.target.value);});fields.appendChild(f);
+    });
+
+    const bools=booleanAttrsForTag(selectedTag);if(bools.length){
+      const boolBox=document.createElement('div');boolBox.className='full __vwb_bool_group';const label=document.createElement('div');label.className='__vwb_section_label';label.textContent='Attributs booléens';boolBox.appendChild(label);
+      const row=document.createElement('div');row.className='__vwb_bool_row';bools.forEach(function(name){const item=htmlBoolean(name,attrPresent(name));item.querySelector('input').addEventListener('change',function(e){applyBool(name,e.target.checked);});row.appendChild(item);});boolBox.appendChild(row);fields.appendChild(boolBox);
+    }
+
+    const attr=document.createElement('div');attr.className='full';attr.innerHTML='<div style="display:grid;grid-template-columns:1fr 2fr auto auto;gap:6px"><input id="__vwb_attr_name" placeholder="Attribut : data-*, aria-*, etc."><input id="__vwb_attr_value" placeholder="Valeur"><button id="__vwb_attr_set">Appliquer</button><button id="__vwb_attr_del">Supprimer</button></div>';fields.appendChild(attr);
+    attr.querySelector('#__vwb_attr_set').onclick=function(){const n=attr.querySelector('#__vwb_attr_name').value.trim(),v=attr.querySelector('#__vwb_attr_value').value;if(n)applyAttr(n,v);};
+    attr.querySelector('#__vwb_attr_del').onclick=function(){const n=attr.querySelector('#__vwb_attr_name').value.trim();if(n){if(NATIVE_DM)send('removeAttribute',{name:n});else{STATE.selected.removeAttribute(n);htmlAction('removeAttribute',{name:n},false);}}};
+    const actions=document.createElement('div');actions.className='full';actions.innerHTML='<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="__vwb_dup">Dupliquer l’élément</button><button id="__vwb_del" class="danger">Supprimer l’élément</button></div>';fields.appendChild(actions);
+    actions.querySelector('#__vwb_dup').onclick=function(){if(NATIVE_DM)send('duplicate');else htmlAction('duplicate',{},true);};actions.querySelector('#__vwb_del').onclick=function(){if(NATIVE_DM)nativeHtmlDelete(binding);else requestDeleteSelected('panel');};
+    if(NATIVE_DM&&!data?.editable){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent=PHP_PREVIEW?'PHP · HTML généré protégé : attributs et texte consultables. Seules les modifications CSS vérifiées sont autorisées.':'HTML · édition indisponible pour cette sélection (source non vérifiée ou volume trop important).';fields.prepend(info);fields.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=true);}
+    if(NATIVE_DM&&data?.editable&&!data.textEditable)text.querySelector('textarea').disabled=true;
+  }
+
+  function booleanAttrsForTag(tag){
+    const out=['hidden','inert','itemscope'];
+    if(['input','select','textarea','button','fieldset','optgroup','option'].includes(tag))out.push('disabled');
+    if(['input','select','textarea'].includes(tag))out.push('required');
+    if(['input','textarea'].includes(tag))out.push('readonly');
+    if(['input','select','textarea','button'].includes(tag))out.push('autofocus');
+    if(['input','select'].includes(tag))out.push('multiple');
+    if(tag==='input')out.push('checked');if(tag==='option')out.push('selected');
+    if(['audio','video'].includes(tag))out.push('controls','loop','muted','autoplay');
+    if(tag==='video')out.push('playsinline');
+    if(tag==='ol')out.push('reversed');
+    if(tag==='form')out.push('novalidate');
+    if(tag==='iframe')out.push('allowfullscreen');
+    if(['details','dialog'].includes(tag))out.push('open');
+    if(tag==='script')out.push('async','defer','nomodule');
+    return Array.from(new Set(out));
+  }
+
+  function renderAdvancedFields(){
+    root.classList.toggle('__vwb_advanced_compact',!!STATE.selected);
+    if(selectionTargets().length>1){renderMultiAdvancedFields();return;}
+    if(!STATE.selected){fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Les outils avancés agissent directement sur l’élément actif. Sélectionne un élément de la page pour accéder au CSS libre, au sélecteur ciblé, à la source et à l’édition HTML interne.</p><div class="features"><span class="feature">CSS libre</span><span class="feature">Sélecteur</span><span class="feature">Source</span><span class="feature">HTML interne</span></div><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div></div>';const pick=fields.querySelector('#__vwb_advanced_pick_body');if(pick)pick.onclick=function(){select(document.body);};return;}
+    const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
+    raw.querySelector('#__vwb_raw_apply').onclick=function(){const p=raw.querySelector('#__vwb_raw_prop').value.trim(),v=raw.querySelector('#__vwb_raw_value').value;if(p)commitCss(p,v);};
+    const selector=document.createElement('label');selector.className='wide';selector.textContent='Sélecteur ciblé';const s=document.createElement('input');s.value=STATE.selector+STATE.pseudo;s.readOnly=true;selector.appendChild(s);fields.appendChild(selector);
+    const source=document.createElement('label');source.className='wide';source.textContent='Source automatique';const si=document.createElement('input');si.value=sourceLabel.textContent||'Déterminée à la prochaine modification';si.readOnly=true;source.appendChild(si);fields.appendChild(source);
+    const html=htmlTextarea('HTML interne — édition code',STATE.selected?cleanInnerHtml(STATE.selected):'','inner','full');const ta=html.querySelector('textarea');ta.style.minHeight='150px';ta.style.fontFamily='ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';
+    const btn=document.createElement('button');btn.textContent='Appliquer le HTML interne';btn.onclick=function(){htmlAction('setInnerHtml',{value:ta.value},true);};html.appendChild(btn);fields.appendChild(html);
+
+  }
+
+  function historyKind(item){
+    const text=((item&&item.label)||'')+' '+((item&&item.detail)||'');
+    if(/html|balise|attribut|dupli|supprim/i.test(text))return{key:'HTML',icon:'</>',className:'html'};
+    if(/texte|text/i.test(text))return{key:'Texte',icon:'T',className:'text'};
+    if(/position|left|right|top|bottom|width|height|déplac|resize|taille/i.test(text))return{key:'Structure',icon:'↔',className:'structure'};
+    return{key:'CSS',icon:'{}',className:'css'};
+  }

@@ -1,0 +1,33 @@
+name: VWB build and tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Ensure PHP CLI is available
+        run: |
+          if ! command -v php >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y php-cli
+          fi
+          php -v
+      - name: Build from source and verify committed bundle
+        run: |
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+      - name: Run Node regression tests
+        run: node --test tests/*.test.js

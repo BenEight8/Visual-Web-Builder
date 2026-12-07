@@ -1,0 +1,21 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),path=require('node:path');
+const sent=[],received=[];let listener;
+const panel={active:true,visible:true,webview:{postMessage:m=>{received.push(m);return Promise.resolve(true)},onDidReceiveMessage:f=>listener=f},onDidChangeViewState(){},onDidDispose(){},dispose(){},reveal(){}};
+const ctx={crypto,path,Date,Set,Promise,setInterval,clearInterval,overlayCss:()=>'',clientConfiguration:()=>({}),clientScript:()=>'',vscode:{workspace:{isTrusted:true},ViewColumn:{Beside:2},window:{createWebviewPanel:()=>panel}}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/extension/45-detached-mode.part.js'),'utf8')+';this.api={openDetachedController,acceptDetachedSnapshot,closeDetachedController,detachedAction};',ctx);
+(async()=>{const t=ctx.api,session={entryHtml:'/tmp/index.html',panel:{webview:{postMessage:m=>{sent.push(m);return Promise.resolve(true)}}}};await t.openDetachedController(session,true);const dm=session.detached;
+try{
+ const doc='a'.repeat(32),s={document:doc,selection:3,available:true,edit:true,editable:true,selected:'<h1>',family:[{id:1,crumb:'body'},{id:2,crumb:'h1',current:true,info:'x'.repeat(1000)}],childCount:0,tree:{version:1,rows:[{id:1,parent:0,tag:'body',label:'body'},{id:2,parent:1,tag:'h1',label:'h1',text:'t'.repeat(500),html:'<script>bad</script>'},{id:3,parent:1,tag:'p',label:'p'}]},values:{}};
+ const receive=(patch={})=>t.acceptDetachedSnapshot(session,{channel:dm.channel,snapshot:{...s,...patch}});
+ const action=(a,extra={})=>listener({type:'action',action:a,document:doc,selection:3,...extra});
+ await listener({type:'ready'});receive();assert.equal(dm.snapshot.family[1].info.length,900);assert.equal(dm.snapshot.tree.rows[1].text.length,400);assert.equal(dm.snapshot.tree.rows[1].html,undefined);
+ await action('tree');assert.equal(sent.at(-1).action.action,'tree');await action('preview-node',{target:3});assert.equal(sent.at(-1).action.target,3);await action('select-node',{target:1,additive:true});assert.equal(sent.at(-1).action.additive,true);
+ receive({edit:false,editable:false});let beforeOff=sent.length;await action('select-node',{target:3});assert.equal(sent.length,beforeOff);await action('preview-node',{target:3});assert.equal(sent.at(-1).action.action,'preview-node');receive();
+ let count=sent.length;await action('select-node',{target:999});await action('preview-node',{target:'1'});await action('select-node',{target:1,document:'b'.repeat(32)});assert.equal(sent.length,count);
+ assert.equal(t.detachedAction({document:doc,selection:3,action:'tree'},false),null);
+ receive({tree:undefined,busy:true});assert.equal(dm.snapshot.tree,undefined);await action('tree-close');assert.equal(sent.at(-1).action.action,'tree-close');await action('preview-clear');assert.equal(sent.at(-1).action.action,'preview-clear');
+ count=sent.length;await action('select-node',{target:3});assert.equal(sent.length,count);
+ receive({document:'b'.repeat(32),tree:{version:1,rows:[{id:10,parent:0,tag:'div',label:'div'}]}});assert.equal(dm.snapshot.tree.rows[0].id,10);
+ console.log('PASS DM V3 bounded tree data, family, authorized node IDs, document isolation and cleanup');
+}finally{t.closeDetachedController(session)}})().catch(e=>{console.error(e);process.exitCode=1});

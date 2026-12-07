@@ -1,0 +1,106 @@
+  // Easter egg du badge : 8 clics, nuances aléatoires contrastées et ordre renouvelé.
+  // Aucun des 8 fonds n'est répété dans la tentative, ni repris dans la suivante.
+  (function installVersionEasterEgg(){
+    const badge=root.querySelector('#__vwb_brand_version');
+    if(!badge)return;
+    const REQUIRED_CLICKS=8;
+    const CLICK_WINDOW_MS=3000;
+    let clicks=0,idleTimer=0,finishTimer=0,rainbowTimer=0,cooldownTimer=0,locked=false;
+    let activeRound=[],previousRound=[];
+    badge.tabIndex=0;
+    badge.setAttribute('role','button');
+    badge.setAttribute('aria-label','Version de Visual Web Builder');
+    // Le clin d’œil partage désormais EXACTEMENT la bulle animée des boutons
+    // de la barre VWB. Le minuteur de 8 secondes reste propre au badge.
+    badge.setAttribute('data-vwb-action-tip','👋😀');
+    badge.addEventListener('click',function(){if(actionTipTarget===badge)hideActionTooltip();});
+
+
+    // Le générateur du navigateur est préféré : les couleurs ne suivent plus de cycle fixe.
+    function randomInt(max){
+      if(typeof crypto!=='undefined'&&typeof crypto.getRandomValues==='function'){
+        const values=new Uint32Array(1);
+        crypto.getRandomValues(values);
+        return values[0]%max;
+      }
+      return Math.floor(Math.random()*max);
+    }
+    function hueDistance(a,b){const d=Math.abs(a-b);return Math.min(d,360-d);}
+    function newRound(){
+      // Un secteur de 45° par couleur, mélangé au hasard : 8 teintes bien distinctes.
+      // La variation de 0..10° laisse au moins 35° entre deux teintes voisines.
+      for(let trial=0;trial<200;trial++){
+        const offset=randomInt(45);
+        const candidate=Array.from({length:REQUIRED_CLICKS},function(_,index){
+          const hue=(offset+index*45+randomInt(11))%360;
+          return {hue:hue,saturation:46+randomInt(25),lightness:23+randomInt(8)};
+        });
+        for(let i=candidate.length-1;i>0;i--){
+          const j=randomInt(i+1);
+          const tmp=candidate[i];candidate[i]=candidate[j];candidate[j]=tmp;
+        }
+        if(previousRound.length && candidate.some(function(color,index){
+          return previousRound.some(function(prior){return hueDistance(prior.hue,color.hue)<8;}) ||
+            hueDistance(color.hue,previousRound[index].hue)<26;
+        }))continue;
+        previousRound=candidate.map(function(color){return {...color};});
+        return candidate;
+      }
+      // Repli extrêmement improbable : décalage déterministe, jamais même couleur
+      // ni même position que la tentative précédente si l'aléa est indisponible.
+      const fallback=Array.from({length:REQUIRED_CLICKS},function(_,index){
+        const old=previousRound[(index+5)%REQUIRED_CLICKS];
+        return {hue:old?(old.hue+19)%360:(index*45+19)%360,saturation:55,lightness:27};
+      });
+      previousRound=fallback.map(function(color){return {...color};});
+      return fallback;
+    }
+    function restore(){
+      badge.style.removeProperty('background');
+      badge.style.removeProperty('color');
+      badge.style.removeProperty('border-color');
+    }
+    function tint(bg,fg){
+      badge.style.setProperty('background',bg,'important');
+      badge.style.setProperty('color',fg,'important');
+      badge.style.setProperty('border-color',fg,'important');
+    }
+    function clearIdle(){if(idleTimer){clearTimeout(idleTimer);idleTimer=0;}}
+    function reset(){clearIdle();clicks=0;activeRound=[];restore();}
+    function confetti(){
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      const layer=document.createElement('div');layer.id='__vwb_confetti';layer.style.cssText='position:fixed;inset:0;z-index:2147483647;pointer-events:none;overflow:hidden;contain:layout style paint;';
+      vwbUiMount.appendChild(layer);
+      const colors=['#ffba58','#65b7ff','#e78cff','#50debb','#ff7999','#fff08a'];
+      for(let i=0;i<75;i++){
+        const particle=document.createElement('i');const x=(i*47.33)%100;const size=5+(i*7)%7;
+        particle.style.cssText='position:absolute;top:-12px;left:'+x+'%;height:'+size+'px;width:'+(size*.7)+'px;border-radius:2px;background:'+colors[i%colors.length]+';pointer-events:none;';
+        layer.appendChild(particle);
+        particle.animate([{transform:'translate3d(0,0,0) rotate(0deg)',opacity:0},{opacity:1,offset:.12},{transform:'translate3d('+(((i*37)%240)-120)+'px,110vh,0) rotate('+((i%2?1:-1)*(360+i*33))+'deg)',opacity:0}],{duration:1800+(i*67)%2000,delay:(i*47)%430,easing:'cubic-bezier(.15,.55,.5,1)',fill:'forwards'});
+      }
+      setTimeout(function(){layer.remove();},4000);
+    }
+    function celebrate(){
+      locked=true;clicks=0;activeRound=[];clearIdle();confetti();const start=performance.now();
+      rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)');},65);
+      finishTimer=setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;restore();cooldownTimer=setTimeout(function(){locked=false;cooldownTimer=0;},2000);},4000);
+    }
+    function tap(){
+      if(locked)return;
+      clearIdle();
+      if(clicks===0)activeRound=newRound();
+      const color=activeRound[clicks];
+      clicks++;
+      tint('hsl('+color.hue+' '+color.saturation+'% '+color.lightness+'%)',
+           'hsl('+color.hue+' 95% 94%)');
+      if(clicks>=REQUIRED_CLICKS){celebrate();return;}
+      idleTimer=setTimeout(reset,CLICK_WINDOW_MS);
+    }
+    badge.addEventListener('click',function(e){
+      if(e.button!==0)return;
+      e.preventDefault();e.stopPropagation();tap();
+    });
+    badge.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();tap();}
+    });
+  })();

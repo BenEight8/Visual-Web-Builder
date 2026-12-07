@@ -1,0 +1,16 @@
+# VWB 1.1.3-dev.8 — DM V3 : connexion initiale, navigation et séparation des surfaces
+
+## Corrections
+- Connexion initiale : enregistrer les récepteurs avant de charger la Webview ; attendre le message ready avant de transmettre les instantanés au DM V3. Forcer la première synchronisation après ready, même si les données sont identiques à un instantané antérieur. Réessayer si postMessage renvoie false ou échoue. Afficher « Connexion à l’aperçu… » pendant l’attente et désactiver les commandes distantes tant qu’aucun état n’est disponible.
+- Zoom et navigation : actions à l’échelle du document indépendant de la sélection ; contrôle maintenu sur l’identité du document, le canal, la fraîcheur des états, la confiance et le focus. Les opérations CSS restent conditionnées à la sélection exacte. URL fournie même sans sélection.
+- Précédent/Suivant : les boutons appartiennent à la barre URL et non plus au panneau principal. Lecture de leurs véritables états et infobulles, exécution de goNav sur le document source. Désactivation aux extrémités de l’historique et pendant le chargement.
+- Chargement : le badge de progression, dont la règle CSS de visibilité était plus spécifique que celle de masquage du DM, est explicitement supprimé du rendu du site. Le DM exécute localement le badge original et son infobulle en recevant uniquement les états sémantiques de chargement (actif, terminé, phase, libellé). L’annulation est routée vers le chargement de l’aperçu, même pendant un remplacement d’iframe. Pas de badge de chargement fictif lors de la création du document d’interface.
+- Fond du DM : aucun hit-test, sélection, lasso ni survol du document local fictif. Les cadres et autres surfaces de visualisation de la page sont neutralisés dans le document DM. Les tooltips des contrôles VWB et la sélection du vrai site sont conservés.
+
+## Validation
+- Nouveau test Node.js `tests/dm8-native-bridge.test.js` : état avant ready, état identique après ready, relance après échec d’envoi, zoom sans sélection, navigation indépendante de la sélection, annulation de chargement, protection des anciennes identités de document/sélection.
+- Suite Chromium `tests/dm7-browser-smoke.py` enrichie : en HTML et PHP, URL initiale, zoom 100 → 110 % sans sélection, fond DM non inspectable, conservation de la sélection après clic vide, badge au-dessus de la barre URL et invisible dans l’aperçu, infobulle du badge, navigation précédente/suivante, annulation et désactivation des boutons aux bornes ; anciens tests (tooltips, recherche, poignées, masque/FAB, CSS, édition ON/OFF) maintenus.
+- La navigation est testée jusqu’à l’émission effective des messages address-navigate avec la bonne URL. Les vrais remplacements de document sont simulés dans le banc de tests car Chromium interdit ici la navigation HTTP. Les échanges entre Webviews et le focus natif VS Code ne sont pas testés sur Windows/macOS.
+
+## Limites / repli
+Le DM V3 reste expérimental ; la saisie manuelle d’URL, HTML/Avancé/Modifs, l’explorateur DOM, les pseudo-états/breakpoints, l’historique détaillé et la prévisualisation CSS pendant la frappe restent à porter. Pas de mesure CPU/FPS native. Le DM V2 de secours et le mode classique sont conservés. Ne pas supprimer la DEV.7 avant validation réelle.

@@ -1,0 +1,1 @@
+const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),path=require('node:path');const ctx={crypto};vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'dm1-controller-legacy.fixture.js'),'utf8')+';this.html=detachedControllerHtml();',ctx);process.stdout.write(ctx.html);

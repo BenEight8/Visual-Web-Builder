@@ -1,0 +1,905 @@
+  function externalHost(url){try{return new URL(String(url||'')).host||'site externe';}catch(_){return 'site externe';}}
+  function setExternalFrameUrl(url,options){options=options||{};const frame=vwbGetById('__vwb_external_browser_frame');if(!frame)return;externalCurrentUrl=String(url||externalCurrentUrl||'');externalSafeFallback=!!options.safe;setVwbLoading(true,options.safe?'Compatibilité':'Chargement web');const src='/__vwb/external-browser-frame?url='+encodeURIComponent(externalCurrentUrl)+(options.safe?'&safe=1':'')+'&v='+Date.now();frame.src=src;sourceLabel.textContent='🌐 '+externalHost(externalCurrentUrl)+' · navigateur';sourceLabel.title=externalCurrentUrl;try{history.replaceState(null,'',localNavHref(externalModeUrl('browser',externalCurrentUrl)));}catch(_){} }
+  function pushExternalBrowserHistory(url){url=String(url||'');if(!url)return;const target=externalModeUrl('browser',url);NAV.items=NAV.items.slice(0,Math.max(0,NAV.index+1));NAV.items.push({url:target,label:'Navigateur · '+externalHost(url),at:Date.now(),kind:'external',mode:'browser',sourceUrl:url,sourceHost:externalHost(url)});if(NAV.items.length>80)NAV.items.shift();NAV.index=NAV.items.length-1;saveNav();updateNavUi();}
+  if(EXTERNAL_BROWSER){
+    const frame=vwbGetById('__vwb_external_browser_frame');if(frame){setVwbLoading(true,'Chargement web');frame.addEventListener('load',function(){setVwbLoading(true,'Document reçu',70);const started=Date.now();setTimeout(function(){if(Date.now()-lastExternalReadyAt>1300&&!externalSafeFallback){notice.textContent='⚠ Navigation directe incompatible dans le bac à sable · retour automatique en mode de compatibilité.';setExternalFrameUrl(externalCurrentUrl,{safe:true});}else if(Date.now()-lastExternalReadyAt<1800){setVwbLoading(false);}},950);});}
+    window.addEventListener('message',function(e){
+      const frame=vwbGetById('__vwb_external_browser_frame');if(!frame||e.source!==frame.contentWindow)return;
+      const data=e.data||{};if(!data.__vwbExternalBrowser)return;
+      if(data.type==='notice'){notice.textContent=String(data.message||'Action bloquée en lecture seule.');return;}
+      if(data.type==='ready'){lastExternalReadyAt=Date.now();const url=String(data.url||'');if(/^https?:/i.test(url)){externalCurrentUrl=url;sourceLabel.textContent='🌐 '+externalHost(url)+' · navigateur';sourceLabel.title=url;}setVwbLoading(false);return;}
+      if(data.type==='blank'&&!externalSafeFallback){notice.textContent='⚠ Page dynamique incompatible · VWB active automatiquement le mode de compatibilité.';setExternalFrameUrl(externalCurrentUrl||data.url,{safe:true});return;}
+      if(data.type==='navigate'){
+        const url=String(data.url||'');if(!(url.startsWith('http://')||url.startsWith('https://')))return;
+        try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}pushExternalBrowserHistory(url);setExternalFrameUrl(url,{safe:false});
+      }
+    });
+  }
+  // V1.1.0-dev.26 : sécurité et tracé réglables dans les paramètres VWB (400 + 400 ms par défaut).
+  // ni la logique de rendu des champs ou de sélection.
+  const CATEGORY_ORDER_KEY='__vwb_category_order_v1';
+  function normalizedCategoryOrder(order){
+    const valid=Object.keys(GROUPS),used=new Set(),out=[];
+    if(Array.isArray(order))order.forEach(function(name){
+      if(typeof name==='string'&&Object.prototype.hasOwnProperty.call(GROUPS,name)&&!used.has(name)){
+        used.add(name);out.push(name);
+      }
+    });
+    // Migration DEV.27 : mettre Favoris en tête, sans changer l'ordre sauvegardé des 15 autres catégories.
+    if(!used.has('Favoris')&&Object.prototype.hasOwnProperty.call(GROUPS,'Favoris')){out.unshift('Favoris');used.add('Favoris');}
+    // Les anciens onglets supprimés (Éléments / Ajouter HTML) sont ignorés
+    // lors de la restauration de l'ordre de catégories enregistré.
+    valid.forEach(function(name){if(!used.has(name))out.push(name);});
+    return out;
+  }
+  let locallySavedCategoryOrder=null;
+  try{locallySavedCategoryOrder=JSON.parse(localStorage.getItem(CATEGORY_ORDER_KEY)||'null');}catch(_){}
+  let CATEGORY_ORDER=normalizedCategoryOrder(
+    Array.isArray(GLOBAL_UI_STATE.categoryOrder)&&GLOBAL_UI_STATE.categoryOrder.length
+      ? GLOBAL_UI_STATE.categoryOrder : locallySavedCategoryOrder
+  );
+  let categoryOrderSave=Promise.resolve();
+  function saveCategoryOrder(){
+    const snapshot=CATEGORY_ORDER.slice();
+    try{localStorage.setItem(CATEGORY_ORDER_KEY,JSON.stringify(snapshot));}catch(_){}
+    // Sérialiser les sauvegardes pour éviter qu'un ancien ordre remplace un nouveau
+    // lors de plusieurs glissements effectués très rapidement.
+    categoryOrderSave=categoryOrderSave.then(function(){
+      if(NATIVE_DM){window.parent.postMessage({__vwbDmGlobalUi:true,patch:{categoryOrder:snapshot}},'*');return;}return postJson('/__vwb/ui-state',{categoryOrder:snapshot});
+    }).catch(function(){});
+  }
+  // DEV.28 — Favoris globaux : les identifiants CSS, jamais les valeurs ou les déclarations,
+  // sont mémorisés. Une propriété de Favoris est rendue avec cssField() comme l'original.
+  const CSS_FAVORITES_KEY='__vwb_css_favorites_v1';
+  const CSS_PROPERTY_CATALOG=new Map();
+  Object.keys(GROUPS).forEach(function(category){
+    if(category==='Favoris')return;
+    (GROUPS[category]||[]).forEach(function(def){
+      if(!CSS_PROPERTY_CATALOG.has(def[0]))CSS_PROPERTY_CATALOG.set(def[0],def[1]);
+    });
+  });
+  function normalizedCssFavorites(raw){
+    const out=[],seen=new Set();
+    if(Array.isArray(raw))raw.forEach(function(prop){
+      if(typeof prop==='string'&&CSS_PROPERTY_CATALOG.has(prop)&&!seen.has(prop)){
+        out.push(prop);seen.add(prop);
+      }
+    });
+    return out;
+  }
+  let localCssFavorites=null;
+  try{localCssFavorites=JSON.parse(localStorage.getItem(CSS_FAVORITES_KEY)||'null');}catch(_){}
+  let CSS_FAVORITES=normalizedCssFavorites(
+    Array.isArray(GLOBAL_UI_STATE.cssFavorites)?GLOBAL_UI_STATE.cssFavorites:localCssFavorites
+  );
+  let cssFavoritesSave=Promise.resolve();
+  function syncCssFavoritesGroup(){
+    GROUPS.Favoris=CSS_FAVORITES.map(function(prop){return[prop,CSS_PROPERTY_CATALOG.get(prop)||prop];});
+  }
+  function saveCssFavorites(){
+    const snapshot=CSS_FAVORITES.slice();
+    try{localStorage.setItem(CSS_FAVORITES_KEY,JSON.stringify(snapshot));}catch(_){}
+    // Les requêtes sont ordonnées pour éviter une écriture ancienne après un changement récent.
+    cssFavoritesSave=cssFavoritesSave.then(function(){
+      if(NATIVE_DM){window.parent.postMessage({__vwbDmGlobalUi:true,patch:{cssFavorites:snapshot}},'*');return;}return postJson('/__vwb/ui-state',{cssFavorites:snapshot});
+    }).catch(function(){});
+  }
+  function updateCssFavoriteButtons(){
+    fields.querySelectorAll('.__vwb_favorite_btn').forEach(function(button){
+      const prop=button.dataset.favoriteProp,active=CSS_FAVORITES.includes(prop);
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',active?'true':'false');
+      button.setAttribute('aria-label',(active?'Retirer ':'Ajouter ')+prop+(active?' des favoris':' aux favoris'));
+      button.title=(active?'Retirer':'Ajouter')+' '+prop+(active?' des favoris CSS':' aux favoris CSS');
+    });
+  }
+  // DEV.31 : accusé visuel lors d'un AJOUT, sur le SVG Favoris uniquement.
+  // Redémarre proprement si plusieurs propriétés sont ajoutées rapidement.
+  let cssFavoritePulseTimer=0;
+  function flashCssFavoriteTab(){
+    const button=tabs.querySelector('button[data-tab="Favoris"]');
+    if(!button)return;
+    button.classList.remove('__vwb_favorite_pulse');
+    void button.offsetWidth; // 400 ms d'entrée + 200 ms de maintien + 400 ms de sortie.
+    button.classList.add('__vwb_favorite_pulse');
+    if(cssFavoritePulseTimer)clearTimeout(cssFavoritePulseTimer);
+    cssFavoritePulseTimer=setTimeout(function(){
+      button.classList.remove('__vwb_favorite_pulse');cssFavoritePulseTimer=0;
+    },1020);
+  }
+  function toggleCssFavorite(prop){
+    if(!CSS_PROPERTY_CATALOG.has(prop))return;
+    const index=CSS_FAVORITES.indexOf(prop);
+    if(index<0){CSS_FAVORITES.push(prop);flashCssFavoriteTab();}
+    else CSS_FAVORITES.splice(index,1);
+    syncCssFavoritesGroup();saveCssFavorites();
+    if(STATE.tab==='Favoris'){
+      const scroll=drawer.scrollTop;
+      renderFields();drawer.scrollTop=scroll;
+    }else updateCssFavoriteButtons();
+  }
+  function moveCssFavorite(prop,to){
+    const index=CSS_FAVORITES.indexOf(prop);
+    if(index<0||!Number.isInteger(to))return;
+    to=Math.max(0,Math.min(CSS_FAVORITES.length-1,to));
+    if(index===to)return;
+    CSS_FAVORITES.splice(index,1);CSS_FAVORITES.splice(to,0,prop);
+    syncCssFavoritesGroup();saveCssFavorites();
+    const scroll=drawer.scrollTop;
+    renderFields();drawer.scrollTop=scroll;
+  }
+  syncCssFavoritesGroup();
+
+  // DEV.27 — 15 pictogrammes SVG monochromes, dédiés aux catégories déjà existantes.
+  // SVG non interactifs : la cible des clics et du glisser-déposer reste le bouton.
+  const CATEGORY_ICON_PATHS={
+    'Favoris':'M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.36L12 16.47l-5.70 3 1.09-6.36-4.62-4.5 6.38-.93z',
+    'Essentiel':'M4 7h16M4 12h16M4 17h16M8 5v4M16 10v4M10 15v4',
+    'Position':'M12 2v20M2 12h20M8 8h8v8H8z',
+    'Espacement':'M4 4v16M20 4v16M7 12h10m-3-3 3 3-3 3m-4-6-3 3 3 3',
+    'Flex':'M3 5h5v14H3zM10 5h5v14h-5zM17 5h4v14h-4z',
+    'Grid':'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    'Texte':'M4 6h16M12 6v13M7 19h10',
+    'Fond':'M3 4h18v16H3zM3 16l5-5 4 4 4-5 5 6M7 8h.01',
+    'Bordure':'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z',
+    'Effets':'M12 2l2.3 6.7L21 11l-6.7 2.3L12 20l-2.3-6.7L3 11l6.7-2.3zM19 18v4M17 20h4',
+    'Transform':'M4 11a8 8 0 1 1 2.4 6M4 5v6h6M12 8v4l3 2',
+    'Listes/Table':'M3 5h3v3H3zM9 6.5h12M3 11h3v3H3zM9 12.5h12M3 17h3v3H3zM9 18.5h12',
+    'Interaction':'M5 3l1 17 4-5 3 6 3-2-3-6 6-1z',
+    'HTML':'M8 5L2 12l6 7M16 5l6 7-6 7M14 3l-4 18',
+    'Avancé':'M14 6a5 5 0 0 0-6 6l-5 5a2.5 2.5 0 0 0 4 4l5-5a5 5 0 0 0 6-6l-3 2-3-3z',
+    'Modifs':'M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6M12 7v5l3 2'
+  };
+  function categoryIcon(name){
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('class','__vwb_tab_icon');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('fill','none');
+    svg.setAttribute('stroke','currentColor');
+    svg.setAttribute('stroke-width','1.7');
+    svg.setAttribute('stroke-linecap','round');
+    svg.setAttribute('stroke-linejoin','round');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d',CATEGORY_ICON_PATHS[name]||CATEGORY_ICON_PATHS.Essentiel);
+    svg.appendChild(path);
+    if(name==='Favoris'){
+      // Tracé superposé : préserve le SVG et sa teinte normale (hover / actif).
+      const highlight=document.createElementNS(ns,'path');
+      highlight.setAttribute('class','__vwb_favorite_flash_path');
+      highlight.setAttribute('d',CATEGORY_ICON_PATHS.Favoris);
+      svg.appendChild(highlight);
+    }
+    return svg;
+  }
+  CATEGORY_ORDER.forEach(function(name){
+    const b=document.createElement('button');
+    b.type='button';b.dataset.tab=name;
+    b.appendChild(categoryIcon(name));
+    const label=document.createElement('span');
+    label.className='__vwb_tab_label';label.textContent=name;
+    b.appendChild(label);
+    b.setAttribute('aria-label','Catégorie '+name+' · glisser pour réorganiser');
+    b.onclick=function(){setTab(name);};
+    tabs.appendChild(b);
+  });
+
+  // DEV.40: onglet privé, jamais inclus dans l'ordre personnalisable ni dans la recherche CSS.
+  const DEVELOPER_TAB='Développeur';
+  let developerEnabled=false,developerTabExit=0;
+  try{developerEnabled=sessionStorage.getItem('__vwb_developer_enabled_pin_v2')==='1';}catch(_){}
+  const developerTab=document.createElement('button');developerTab.type='button';developerTab.dataset.tab=DEVELOPER_TAB;
+  developerTab.appendChild(categoryIcon('Avancé'));
+  const developerTabLabel=document.createElement('span');developerTabLabel.className='__vwb_tab_label';developerTabLabel.textContent=DEVELOPER_TAB;developerTab.appendChild(developerTabLabel);
+  developerTab.setAttribute('aria-label','Catégorie Développeur · fixe');developerTab.onclick=()=>{if(developerEnabled)setTab(DEVELOPER_TAB);};
+  if(developerEnabled)tabs.appendChild(developerTab);
+  function setDeveloperEnabled(value){
+    developerEnabled=!!value;try{sessionStorage.setItem('__vwb_developer_enabled_pin_v2',developerEnabled?'1':'0');}catch(_){}
+    clearTimeout(developerTabExit);developerTab.classList.remove('__vwb_developer_leaving');
+    if(developerEnabled){developerTab.disabled=true;if(!developerTab.isConnected)tabs.appendChild(developerTab);developerTab.classList.add('__vwb_developer_entering');setTimeout(()=>{if(developerEnabled){developerTab.classList.remove('__vwb_developer_entering');developerTab.disabled=false;if(!root.classList.contains('collapsed'))tabs.scrollLeft=tabs.scrollWidth;}},matchMedia('(prefers-reduced-motion: reduce)').matches?0:850);}
+    else{if(STATE.tab===DEVELOPER_TAB)setTab('Essentiel');if(categoryTipButton===developerTab)closeCategoryTip();developerTab.disabled=true;developerTab.classList.add('__vwb_developer_leaving');developerTabExit=setTimeout(()=>{if(!developerEnabled){developerTab.remove();requestCategoryCenter();}},220);}
+    requestCategoryCenter();
+  }
+
+  // DEV.7 (retouche) — Le cadre actif se déplace ENTRE les boutons de catégories,
+  // pas dans le panneau des propriétés. Élément décoratif hors du flux flex :
+  // ni hit-test, ni clic, ni glisser-déposer, ni modification de l'ordre.
+  const categorySelectionIndicator=document.createElement('span');
+  categorySelectionIndicator.id='__vwb_tab_selection_indicator';
+  categorySelectionIndicator.setAttribute('aria-hidden','true');
+  tabs.appendChild(categorySelectionIndicator);
+  let categoryIndicatorPlaced=false,categoryIndicatorTarget=null;
+  function positionCategorySelectionIndicator(animate){
+    const selected=tabs.querySelector('button[data-tab].active');
+    if(!selected||!tabs.clientWidth||STATE.hidden||getComputedStyle(root).display==='none'){
+      categorySelectionIndicator.classList.remove('__vwb_indicator_ready');
+      categoryIndicatorPlaced=false;
+      return;
+    }
+    // getBoundingClientRect() est affecté par le scale(.055) de l'animation
+    // d'ouverture de VWB : il produisait une minuscule bordure en haut à gauche.
+    // offsetWidth/Height donnent les dimensions de layout non transformées.
+    const width=selected.offsetWidth,height=selected.offsetHeight;
+    // offsetLeft/Top suivent la position de mise en page, non la translation
+    // FLIP temporaire des onglets lors de leur réorganisation. L’indicateur
+    // ne doit pas rester à l’ancienne position après la fin du glisser.
+    const x=selected.offsetLeft;
+    const y=selected.offsetTop;
+    if(!Number.isFinite(x)||!Number.isFinite(y)||width<=0||height<=0){
+      categorySelectionIndicator.classList.remove('__vwb_indicator_ready');
+      categoryIndicatorPlaced=false;
+      return;
+    }
+    const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const allowed=!!animate&&categoryIndicatorPlaced&&!reduced&&
+      !tabs.classList.contains('__vwb_tabs_reordering');
+    const nextTransform='translate3d('+x+'px,'+y+'px,0)';
+    // ResizeObserver must not interrupt a transition to the same target.
+    const targetKey=[x,y,width,height].join(',');
+    if(categoryIndicatorPlaced&&categoryIndicatorTarget===targetKey)return;
+    categoryIndicatorTarget=targetKey;
+    categorySelectionIndicator.classList.toggle('__vwb_indicator_animated',allowed);
+    categorySelectionIndicator.style.transform='translate3d('+x+'px,'+y+'px,0)';
+    categorySelectionIndicator.style.width=width+'px';
+    categorySelectionIndicator.style.height=height+'px';
+    categorySelectionIndicator.classList.add('__vwb_indicator_ready');
+    categoryIndicatorPlaced=true;
+  }
+
+  // DEV.5 — Aide discrète au survol, gestion accessible au clic droit.
+  // Ces deux surfaces sont dans le Shadow DOM de VWB, jamais dans le site inspecté.
+  const CATEGORY_DESCRIPTIONS={
+    'Favoris':'Tes propriétés CSS préférées, classées comme tu le souhaites.',
+    'Essentiel':'Display, dimensions et propriétés de base d’un élément.',
+    'Position':'Positionnement, décalages, z-index et comportement dans la page.',
+    'Espacement':'Marges, padding et espace entre les éléments.',
+    'Flex':'Direction, alignement et répartition des éléments en Flexbox.',
+    'Grid':'Colonnes, lignes, zones et alignement d’une grille CSS.',
+    'Texte':'Police, taille, couleur, interlignage et alignement du texte.',
+    'Fond':'Couleurs, images et paramètres d’arrière-plan.',
+    'Bordure':'Contours, arrondis et propriétés des bordures.',
+    'Effets':'Ombres, opacité, filtres et effets visuels.',
+    'Transform':'Translation, rotation, échelle et transformations CSS.',
+    'Listes/Table':'Styles des listes, puces et tableaux.',
+    'Interaction':'Curseur, sélection, événements et interaction.',
+    'HTML':'Attributs et contenu de l’élément HTML sélectionné.',
+    'Avancé':'Propriétés CSS avancées et réglages moins courants.',
+    'Modifs':'Historique des modifications, annuler et rétablir.'
+  };
+  const categoryTip=document.createElement('aside');categoryTip.id='__vwb_category_tip';categoryTip.setAttribute('role','tooltip');vwbUiMount.appendChild(categoryTip);
+  const categoryMenu=document.createElement('section');categoryMenu.id='__vwb_category_menu';categoryMenu.setAttribute('role','menu');categoryMenu.setAttribute('aria-label','Organiser les catégories CSS');vwbUiMount.appendChild(categoryMenu);
+  let categoryTipTimer=0,categoryTipButton=null,categoryMenuButton=null,categoryMenuCloseTimer=0;
+  function closeCategoryTip(){if(categoryTipTimer){clearTimeout(categoryTipTimer);categoryTipTimer=0;}categoryTipButton=null;categoryTip.classList.remove('show');}
+  function positionCategorySurface(surface,anchor,x,y){
+    const br=anchor.getBoundingClientRect();
+    // Measure layout dimensions, not the animated scale/translate rectangle.
+    // Never reset the live coordinates to a dummy position during a click.
+    const width=surface.offsetWidth,height=surface.offsetHeight,pad=8;
+    const preferredX=Number.isFinite(x)?x:br.left+(br.width-width)/2;
+    const preferredY=Number.isFinite(y)?y:br.top-height-9;
+    const left=Math.round(Math.max(pad,Math.min(innerWidth-width-pad,preferredX)))+'px';
+    const top=Math.round(Math.max(pad,Math.min(innerHeight-height-pad,preferredY<pad?br.bottom+8:preferredY)))+'px';
+    if(surface.style.left!==left)surface.style.left=left;
+    if(surface.style.top!==top)surface.style.top=top;
+  }
+  function showCategoryTip(button){
+    if(!button?.isConnected||categoryDrag||categoryMenu.classList.contains('open')||root.classList.contains('__vwb_narrow')||root.classList.contains('collapsed'))return;
+    const name=button.dataset.tab;
+    categoryTip.replaceChildren();
+    // Le nombre est celui des propriétés réellement proposées par le catalogue.
+    // Les favoris sont dynamiques ; les attributs HTML dépendent de la balise.
+    const count=(name==='HTML')?SEARCH_HTML_ITEMS.length:
+      (name==='Avancé'?4:(name==='Modifs'?1:(GROUPS[name]||[]).length));
+    const title=document.createElement('strong');
+    title.textContent=name===DEVELOPER_TAB?'Développeur · diagnostic privé':name+' · '+count+' option'+(count>1?'s':'');
+    const detail=document.createElement('div');detail.textContent=name===DEVELOPER_TAB?'Tests et diagnostics de VWB. Catégorie fixe.':CATEGORY_DESCRIPTIONS[name]||'Réglages de cette catégorie.';
+    categoryTip.append(title,detail);
+    // Mesurer la bulle masquée, puis déclencher le même fade/translate que les actions VWB.
+    positionCategorySurface(categoryTip,button);categoryTip.classList.add('show');
+  }
+  tabs.addEventListener('pointerover',function(e){
+    const button=e.target.closest?.('button[data-tab]');
+    if(!button||!tabs.contains(button)||button===categoryTipButton)return;
+    closeCategoryTip();categoryTipButton=button;
+    categoryTipTimer=setTimeout(function(){categoryTipTimer=0;if(categoryTipButton===button)showCategoryTip(button);},500);
+  });
+  function categoryAtPointer(x,y){const hit=vwbUiHitAt(x,y);const button=hit?.closest('button[data-tab]');return button&&tabs.contains(button)?button:null;}
+  function reconcileCategoryTip(x,y,immediate){
+    if(categoryDrag?.active||categoryMenu.classList.contains('open'))return;
+    const button=categoryAtPointer(x,y);
+    if(!button){closeCategoryTip();return;}
+    if(button!==categoryTipButton){closeCategoryTip();categoryTipButton=button;}
+    if(immediate){clearTimeout(categoryTipTimer);categoryTipTimer=0;if(!categoryTip.classList.contains('show'))showCategoryTip(button);else positionCategorySurface(categoryTip,button);}
+    else if(!categoryTipTimer&&!categoryTip.classList.contains('show'))categoryTipTimer=setTimeout(()=>{categoryTipTimer=0;if(categoryTipButton===button)showCategoryTip(button);},500);
+  }
+  let categoryPointer=null,categoryPointerFrame=0;
+  tabs.addEventListener('pointermove',e=>{categoryPointer=[e.clientX,e.clientY];});
+  tabs.addEventListener('pointerout',function(e){categoryPointer=[e.clientX,e.clientY];cancelAnimationFrame(categoryPointerFrame);categoryPointerFrame=requestAnimationFrame(()=>{if(categoryPointer)reconcileCategoryTip(...categoryPointer,false);});});
+  tabs.addEventListener('click',function(e){if(e.button!==0||!e.detail||categorySuppressClick)return;const x=e.clientX,y=e.clientY;requestAnimationFrame(()=>reconcileCategoryTip(x,y,true));});
+  tabs.addEventListener('pointerleave',()=>{categoryPointer=null;cancelAnimationFrame(categoryPointerFrame);closeCategoryTip();});
+
+  tabs.addEventListener('scroll',()=>{if(vwbUiHovered(categoryTipButton)){if(categoryTip.classList.contains('show'))positionCategorySurface(categoryTip,categoryTipButton);}else closeCategoryTip();},{passive:true});
+  function closeCategoryMenu(restoreFocus,immediate){
+    const button=categoryMenuButton;
+    if(categoryMenuCloseTimer){clearTimeout(categoryMenuCloseTimer);categoryMenuCloseTimer=0;}
+    const wasOpen=categoryMenu.classList.contains('open');
+    categoryMenu.classList.remove('open');categoryMenuButton=null;
+    // Conserver le contenu durant la sortie pour éviter un menu vide qui disparaît.
+    // Une réouverture rapide annule le fondu précédent sans laisser de timer actif.
+    if(wasOpen&&!immediate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      categoryMenu.classList.add('closing');
+      categoryMenuCloseTimer=setTimeout(function(){categoryMenuCloseTimer=0;categoryMenu.classList.remove('closing');categoryMenu.replaceChildren();},180);
+    }else{categoryMenu.classList.remove('closing');categoryMenu.replaceChildren();}
+    if(restoreFocus&&button?.isConnected)button.focus({preventScroll:true});
+  }
+  function applyCategoryOrder(order){
+    if(categoryDrag)return;
+    const normalized=normalizedCategoryOrder(order),previous=CATEGORY_ORDER.join('\u0000');
+    const oldRects=new Map(Array.from(tabs.querySelectorAll('button[data-tab]')).map(function(b){return [b,b.getBoundingClientRect().left];}));
+    const keepScroll=tabs.scrollLeft;
+    normalized.forEach(function(name){const b=Array.from(tabs.querySelectorAll('button[data-tab]')).find(function(x){return x.dataset.tab===name;});if(b)tabs.insertBefore(b,developerTab.isConnected?developerTab:null);});
+    tabs.scrollLeft=keepScroll;
+    Array.from(tabs.querySelectorAll('button[data-tab]')).forEach(function(b){
+      const before=oldRects.get(b),after=b.getBoundingClientRect().left;
+      if(Number.isFinite(before)&&Math.abs(before-after)>.5&&typeof b.animate==='function')
+        b.animate([{transform:'translateX('+(before-after)+'px)'},{transform:'translateX(0)'}],{duration:190,easing:'cubic-bezier(.18,.85,.3,1)'});
+    });
+    CATEGORY_ORDER=normalized;
+    requestCategoryCenter();
+    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+  }
+  function openCategoryMenu(button,x,y){
+    closeCategoryTip();if(categoryDrag)finishCategoryDrag({pointerId:categoryDrag.pointerId},true);
+    closeCategoryMenu(false,true);categoryMenuButton=button;
+    const name=button.dataset.tab,i=CATEGORY_ORDER.indexOf(name);
+    // Même langage visuel que le menu contextuel de la page : titre clair,
+    // identifiant de la catégorie, séparation et regroupement des actions.
+    const header=document.createElement('div');header.className='__vwb_category_menu_header';
+    const categoryMark=document.createElement('span');categoryMark.className='__vwb_category_menu_mark';
+    const sourceIcon=button.querySelector('svg');
+    if(sourceIcon)categoryMark.appendChild(sourceIcon.cloneNode(true));
+    else categoryMark.textContent='≡';
+    const headerText=document.createElement('div');headerText.className='__vwb_category_menu_header_text';
+    const title=document.createElement('div');title.className='__vwb_category_menu_title';title.textContent='Organiser la catégorie';
+    const subtitle=document.createElement('strong');subtitle.className='__vwb_category_menu_name';subtitle.textContent=name;
+    headerText.append(title,subtitle);
+    const position=document.createElement('span');position.className='__vwb_category_menu_position';position.textContent=(i+1)+' / '+CATEGORY_ORDER.length;
+    header.append(categoryMark,headerText,position);categoryMenu.append(header);
+    const moveLabel=document.createElement('div');moveLabel.className='__vwb_category_menu_group';moveLabel.textContent='DÉPLACEMENT';categoryMenu.appendChild(moveLabel);
+    const actions=[
+      ['←','Déplacer à gauche',i>0,function(){const order=CATEGORY_ORDER.slice(),j=order.indexOf(name);[order[j-1],order[j]]=[order[j],order[j-1]];applyCategoryOrder(order);}],
+      ['→','Déplacer à droite',i<CATEGORY_ORDER.length-1,function(){const order=CATEGORY_ORDER.slice(),j=order.indexOf(name);[order[j],order[j+1]]=[order[j+1],order[j]];applyCategoryOrder(order);}],
+      ['⇤','Placer en première position',i>0,function(){applyCategoryOrder([name].concat(CATEGORY_ORDER.filter(function(n){return n!==name;})));}],
+      ['⇥','Placer en dernière position',i<CATEGORY_ORDER.length-1,function(){applyCategoryOrder(CATEGORY_ORDER.filter(function(n){return n!==name;}).concat(name));}],
+      ['↺','Rétablir l’ordre d’origine',CATEGORY_ORDER.join('\u0000')!==normalizedCategoryOrder(Object.keys(GROUPS)).join('\u0000'),function(){applyCategoryOrder(Object.keys(GROUPS));}]
+    ];
+    actions.forEach(function(item,idx){
+      if(idx===4){const hr=document.createElement('div');hr.className='__vwb_category_menu_separator';categoryMenu.appendChild(hr);const label=document.createElement('div');label.className='__vwb_category_menu_group';label.textContent='ORDRE PAR DÉFAUT';categoryMenu.appendChild(label);}
+      const entry=document.createElement('button');entry.type='button';entry.setAttribute('role','menuitem');entry.disabled=!item[2];
+      const sym=document.createElement('span');sym.className='__vwb_category_menu_icon';sym.textContent=item[0];
+      const label=document.createElement('span');label.className='__vwb_category_menu_action';label.textContent=item[1];entry.append(sym,label);
+      entry.onclick=function(){item[3]();closeCategoryMenu(true);};categoryMenu.appendChild(entry);
+    });
+    categoryMenu.classList.add('open');positionCategorySurface(categoryMenu,button,x,y);
+    const first=categoryMenu.querySelector('button:not(:disabled)');if(first)first.focus({preventScroll:true});
+  }
+  tabs.addEventListener('contextmenu',function(e){
+    const button=e.target.closest?.('button[data-tab]');if(!button||!tabs.contains(button))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(button===developerTab)return;
+    if(root.classList.contains('__vwb_narrow')||root.classList.contains('__vwb_transitioning'))return;
+    const point=e.clientX===0&&e.clientY===0?null:e;
+    openCategoryMenu(button,point?.clientX,point?.clientY);
+  });
+  categoryMenu.addEventListener('keydown',function(e){
+    const buttons=Array.from(categoryMenu.querySelectorAll('button:not(:disabled)'));
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeCategoryMenu(true);return;}
+    if((e.key==='ArrowDown'||e.key==='ArrowUp')&&buttons.length){e.preventDefault();const i=buttons.indexOf(vwbEventTarget(e));buttons[(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();}
+  });
+  document.addEventListener('pointerdown',function(e){if(categoryMenu.classList.contains('open')&&!vwbEventInside(e,categoryMenu))closeCategoryMenu(false);},true);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&categoryMenu.classList.contains('open')){e.preventDefault();e.stopImmediatePropagation();closeCategoryMenu(true);}},true);
+  window.addEventListener('resize',function(){closeCategoryMenu(false);closeCategoryTip();},{passive:true});
+
+  // DEV.52 : centrage seulement lorsque TOUT le contenu tient réellement.
+  // On mesure les boutons (pas scrollWidth, qui peut être influencé par le
+  // centrage lui-même), puis on laisse flex-start et le scroll en dépassement.
+  let categoryCenterFrame=0;
+  function updateCategoryCenter(){
+    categoryCenterFrame=0;
+    const buttons=Array.from(tabs.querySelectorAll('button[data-tab]'));
+    if(!buttons.length||!tabs.clientWidth)return;
+    const cs=getComputedStyle(tabs);
+    const gap=parseFloat(cs.columnGap)||parseFloat(cs.gap)||0;
+    const padding=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0);
+    const used=buttons.reduce(function(sum,b){return sum+b.getBoundingClientRect().width;},0)
+      +Math.max(0,buttons.length-1)*gap+padding;
+    const shouldCenter=used<=tabs.clientWidth-2;
+    const isCentered=tabs.classList.contains('__vwb_tabs_centered');
+    if(shouldCenter!==isCentered){
+      tabs.classList.toggle('__vwb_tabs_centered',shouldCenter);
+      if(!shouldCenter)tabs.scrollLeft=0;
+    }
+    positionCategorySelectionIndicator(false);
+  }
+  function requestCategoryCenter(){
+    if(categoryCenterFrame)return;
+    categoryCenterFrame=requestAnimationFrame(updateCategoryCenter);
+  }
+  if(typeof ResizeObserver==='function'){
+    const categoryResizeObserver=new ResizeObserver(requestCategoryCenter);
+    categoryResizeObserver.observe(tabs);
+    // Les libellés et SVG peuvent changer de largeur sans changement du parent.
+    tabs.querySelectorAll('button[data-tab]').forEach(function(b){categoryResizeObserver.observe(b);});
+  }
+  addEventListener('resize',requestCategoryCenter,{passive:true});
+  requestCategoryCenter();
+
+  // Séparer le clic (sélection de la catégorie) du glissement : sécurité de
+  // Deux délais indépendants (50 à 1000 ms par pas de 50), puis mouvement d’au moins 7 px.
+  let categoryDrag=null,categoryDragFrame=0,categorySuppressClick=false;
+  function categoryTiming(value){
+    const ms=Number(value);
+    return Number.isInteger(ms)&&ms>=50&&ms<=1000&&ms%50===0?ms:400;
+  }
+  const CATEGORY_HOLD_MS=categoryTiming(CONFIG.cssCategoryHoldDelay);
+  const CATEGORY_ARM_MS=categoryTiming(CONFIG.cssCategoryArmDuration);
+  tabs.style.setProperty('--vwb-category-arm-duration',CATEGORY_ARM_MS+'ms');
+  function clearCategoryArm(drag){
+    if(drag.holdTimer){clearTimeout(drag.holdTimer);drag.holdTimer=0;}
+    if(drag.armTimer){clearTimeout(drag.armTimer);drag.armTimer=0;}
+    drag.button.classList.remove('__vwb_tab_arming','__vwb_tab_armed','__vwb_tab_ready_to_drag');
+    const ring=drag.button.querySelector('svg.__vwb_tab_arm_outline');
+    if(ring)ring.remove();
+  }
+  function drawCategoryArm(button){
+    // Le tracé du rect SVG commence au coin supérieur gauche et suit
+    // haut -> droite -> bas -> gauche, dans le sens horaire.
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('class','__vwb_tab_arm_outline');
+    svg.setAttribute('viewBox','0 0 100 32');
+    svg.setAttribute('preserveAspectRatio','none');
+    svg.setAttribute('aria-hidden','true');
+    const rect=document.createElementNS(ns,'rect');
+    rect.setAttribute('x','1.5');rect.setAttribute('y','1.5');
+    rect.setAttribute('width','97');rect.setAttribute('height','29');
+    rect.setAttribute('rx','7');rect.setAttribute('ry','7');
+    rect.setAttribute('pathLength','100');
+    svg.appendChild(rect);button.appendChild(svg);
+    button.classList.add('__vwb_tab_arming');
+  }
+  function startCategoryDrag(drag){
+    if(categoryDrag!==drag||drag.active||!drag.ready||!drag.moved)return;
+    drag.active=true;
+    drag.button.classList.remove('__vwb_tab_ready_to_drag');
+    tabs.classList.add('__vwb_tabs_reordering');
+    document.documentElement.classList.remove('__vwb_category_pressing');
+    document.documentElement.classList.add('__vwb_category_grabbing');
+    drag.button.classList.add('__vwb_tab_dragging');
+    categoryDragFrame=requestAnimationFrame(categoryDragTick);
+    updateCategoryDragMarker();
+  }
+  function suppressCategoryClick(){
+    categorySuppressClick=true;
+    // En absence de click synthétique (p.ex. pointercancel), ne pas bloquer
+    // le prochain clic normal de l'utilisateur.
+    setTimeout(function(){categorySuppressClick=false;},90);
+  }
+  function tabButtonsWithoutDragged(){
+    return Array.from(tabs.querySelectorAll('button[data-tab]')).filter(function(b){
+      return b!==developerTab&&(!categoryDrag||b!==categoryDrag.button);
+    });
+  }
+  function clearCategoryDropMarkers(){
+    tabs.querySelectorAll('.__vwb_tab_drop_before,.__vwb_tab_drop_after').forEach(function(b){
+      b.classList.remove('__vwb_tab_drop_before','__vwb_tab_drop_after');
+    });
+  }
+  function categoryDropIndex(x){
+    const others=tabButtonsWithoutDragged();
+    for(let i=0;i<others.length;i++){
+      const r=others[i].getBoundingClientRect();
+      if(x<r.left+r.width/2)return i;
+    }
+    return others.length;
+  }
+  function updateCategoryDragMarker(){
+    if(!categoryDrag||!categoryDrag.active)return;
+    clearCategoryDropMarkers();
+    const container=tabs.getBoundingClientRect();
+    // Glisser hors de la barre annule le déplacement au relâchement.
+    categoryDrag.inside=categoryDrag.y>=container.top-16&&categoryDrag.y<=container.bottom+16;
+    if(!categoryDrag.inside)return;
+    const other=tabButtonsWithoutDragged();
+    categoryDrag.index=categoryDropIndex(categoryDrag.x);
+    const after=other[categoryDrag.index];
+    if(after)after.classList.add('__vwb_tab_drop_before');
+    else if(other.length)other[other.length-1].classList.add('__vwb_tab_drop_after');
+  }
+  function categoryDragTick(){
+    categoryDragFrame=0;
+    if(!categoryDrag||!categoryDrag.active)return;
+    const rect=tabs.getBoundingClientRect();
+    // Auto-scroll lorsque l'onglet cible est hors champ dans la barre horizontale.
+    if(categoryDrag.inside&&tabs.scrollWidth>tabs.clientWidth+1){
+      const edge=42,relativeX=categoryDrag.x;
+      let amount=0;
+      if(relativeX<rect.left+edge)amount=-Math.max(2,(rect.left+edge-relativeX)*.24);
+      else if(relativeX>rect.right-edge)amount=Math.max(2,(relativeX-(rect.right-edge))*.24);
+      if(amount)tabs.scrollLeft+=amount;
+    }
+    updateCategoryDragMarker();
+    categoryDragFrame=requestAnimationFrame(categoryDragTick);
+  }
+  function finishCategoryDrag(e,cancel){
+    if(!categoryDrag||e.pointerId!==categoryDrag.pointerId)return;
+    const drag=categoryDrag;
+    categoryDrag=null;
+    if(categoryDragFrame){cancelAnimationFrame(categoryDragFrame);categoryDragFrame=0;}
+    tabs.classList.remove('__vwb_tabs_reordering');
+    document.documentElement.classList.remove('__vwb_category_pressing','__vwb_category_grabbing');
+    drag.button.classList.remove('__vwb_tab_dragging');
+    clearCategoryArm(drag);
+    clearCategoryDropMarkers();
+    // Si Échap annule le geste, jamais de click qui sélectionnerait l'onglet.
+    // Le maintien écourté ou un mouvement avant la fin du tracé ne déplace rien.
+    if(cancel||drag.active||drag.moved||drag.ready){suppressCategoryClick();}
+    if(cancel||!drag.active||!drag.inside)return;
+    const others=Array.from(tabs.querySelectorAll('button[data-tab]')).filter(function(b){return b!==drag.button&&b!==developerTab;});
+    const before=others[Math.max(0,Math.min(others.length,drag.index))]||(developerTab.isConnected?developerTab:null);
+    const previous=CATEGORY_ORDER.join('\u0000');
+    const keepScroll=tabs.scrollLeft;
+    // FLIP : les autres onglets rejoignent doucement leur nouvel emplacement.
+    const oldRects=new Map(Array.from(tabs.querySelectorAll('button[data-tab]')).map(function(b){return[b,b.getBoundingClientRect().left];}));
+    tabs.insertBefore(drag.button,before);
+    tabs.scrollLeft=keepScroll;
+    Array.from(tabs.querySelectorAll('button[data-tab]')).forEach(function(b){
+      const oldX=oldRects.get(b),newX=b.getBoundingClientRect().left;
+      if(!Number.isFinite(oldX)||Math.abs(oldX-newX)<.5||typeof b.animate!=='function')return;
+      b.animate([{transform:'translateX('+(oldX-newX)+'px)'},{transform:'translateX(0)'}],
+        {duration:190,easing:'cubic-bezier(.18,.85,.3,1)'});
+    });
+    drag.button.classList.add('__vwb_tab_drop_done');
+    setTimeout(function(){drag.button.classList.remove('__vwb_tab_drop_done');},260);
+    CATEGORY_ORDER=Array.from(tabs.querySelectorAll('button[data-tab]')).filter(b=>b!==developerTab).map(function(b){return b.dataset.tab;});
+    positionCategorySelectionIndicator(false);
+    requestCategoryCenter();
+    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+  }
+  tabs.addEventListener('pointerdown',function(e){
+    closeCategoryMenu(false);
+    if(categoryDrag||e.button!==0||root.classList.contains('__vwb_narrow')||root.classList.contains('__vwb_transitioning'))return;
+    const button=e.target.closest&&e.target.closest('button[data-tab]');
+    if(!button||!tabs.contains(button)||button===developerTab)return;
+    const drag={pointerId:e.pointerId,button:button,startX:e.clientX,startY:e.clientY,
+      x:e.clientX,y:e.clientY,active:false,inside:true,index:0,ready:false,moved:false,holdTimer:0,armTimer:0};
+    categoryDrag=drag;
+    // Phase 1 : curseur "lien" ; pas d’animation avant le délai choisi.
+    // Le clic rapide conserve son comportement normal de sélection d'onglet.
+    drag.holdTimer=setTimeout(function(){
+      drag.holdTimer=0;
+      if(categoryDrag!==drag)return;
+      // Phase 2 : main ouverte pendant le tracé et le halo (durée choisie).
+      closeCategoryTip();document.documentElement.classList.add('__vwb_category_pressing');
+      drawCategoryArm(button);
+      drag.armTimer=setTimeout(function(){
+        drag.armTimer=0;
+        if(categoryDrag!==drag)return;
+        drag.ready=true;
+        button.classList.remove('__vwb_tab_arming');
+        button.classList.add('__vwb_tab_armed','__vwb_tab_ready_to_drag');
+        document.documentElement.classList.remove('__vwb_category_pressing');
+        document.documentElement.classList.add('__vwb_category_grabbing');
+        startCategoryDrag(drag);
+      },CATEGORY_ARM_MS);
+    },CATEGORY_HOLD_MS);
+  });
+  document.addEventListener('pointermove',function(e){
+    if(!categoryDrag||e.pointerId!==categoryDrag.pointerId)return;
+    const drag=categoryDrag;
+    drag.x=e.clientX;drag.y=e.clientY;
+    // Avant le glisser actif, quitter l'onglet initial annule tout le maintien.
+    if(!drag.active){const r=drag.button.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){finishCategoryDrag({pointerId:e.pointerId},true);return;}
+    }
+    if(!drag.moved&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>=7)drag.moved=true;
+    if(drag.moved&&drag.ready)startCategoryDrag(drag);
+    if(!drag.active)return;
+    e.preventDefault();
+    updateCategoryDragMarker();
+  },true);
+  document.addEventListener('pointerup',function(e){finishCategoryDrag(e,false);},true);
+  document.addEventListener('pointercancel',function(e){finishCategoryDrag(e,true);},true);
+  window.addEventListener('blur',function(){if(categoryDrag)finishCategoryDrag({pointerId:categoryDrag.pointerId},true);});
+  // Placé avant le gestionnaire clavier global VWB : l'Échap de la saisie d'un
+  // onglet est prioritaire sur l'Échap qui désélectionne l'élément HTML.
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape'||!categoryDrag)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    finishCategoryDrag({pointerId:categoryDrag.pointerId},true);
+  },true);
+  tabs.addEventListener('click',function(e){
+    if(!categorySuppressClick)return;
+    if(e.target.closest&&e.target.closest('button[data-tab]')){
+      e.preventDefault();e.stopImmediatePropagation();categorySuppressClick=false;
+    }
+  },true);
+  // Le navigateur peut générer un dragstart natif sur le texte sélectionné.
+  tabs.addEventListener('dragstart',function(e){e.preventDefault();});
+
+  const editToggle=root.querySelector('#__vwb_toggle');
+  function canInspect(){return !root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
+  function canPhpCss(){if(NATIVE_DM)return PHP_PREVIEW&&!!nativeState?.editable&&!!STATE.selected;return PHP_PREVIEW&&INSPECT_ONLY&&!root.classList.contains('__vwb_narrow')&&STATE.selected&&selectionTargets().length===1&&STATE.phpSource?.target===STATE.selected&&!STATE.phpCssBusy;}
+  function canCssMutate(){if(NATIVE_DM)return !!nativeState?.editable&&!!STATE.selected&&!root.classList.contains('__vwb_narrow');return canMutate()||canPhpCss();}
+  function canPhpGesture(){return canPhpCss()&&STATE.phpSource.count===1&&!STATE.phpSource.rule.ancestors.length;}
+  function canVisualGesture(){return !NATIVE_DM&&(canMutate()||canPhpGesture());}
+  function phpGestureBlockReason(){
+    if(!PHP_PREVIEW||!INSPECT_ONLY||!STATE.selected)return '';
+    if(selectionTargets().length!==1)return 'Sélection multiple : un seul élément PHP peut être déplacé à la fois.';
+    if(STATE.phpCssBusy)return 'Modification CSS en cours : réessaie après l’enregistrement.';
+    const source=STATE.phpSource;
+    if(!source||source.target!==STATE.selected)return (STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.')+' Utilise une règle CSS dédiée.';
+    if(source.rule.ancestors.length)return 'Règle CSS conditionnelle : le déplacement nécessite une règle non conditionnelle.';
+    if(source.count!==1)return 'Règle CSS partagée ('+source.rule.selector+' · '+source.count+' éléments). Utilise une règle CSS dédiée pour déplacer uniquement cet élément.';
+    return '';
+  }
+
+  function canMutate(){return !root.classList.contains('__vwb_narrow')&&STATE.edit&&!EXTERNAL_READONLY;}
+  // Les réglages État / Breakpoint restent contextuels. !important est
+  // maintenant une priorité propre à CHAQUE déclaration CSS, jamais globale.
+  function syncCssContextControls(){
+    const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY);
+    const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : active l’édition pour utiliser ces réglages.':'Sélectionne un élément pour utiliser les réglages CSS.';
+    for(const id of ['__vwb_pseudo','__vwb_media']){
+      const control=root.querySelector('#'+id);
+      if(!control)continue;
+      control.disabled=!enabled;
+      control.title=enabled?'':reason;
+      const label=control.closest('label');
+      if(label)label.classList.toggle('__vwb_context_disabled',!enabled);
+    }
+  }
+  function updateEditUi(){
+    const env=root.querySelector('#__vwb_environment');
+    if(env){
+      env.textContent=PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
+      const server=CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
+      const tip=PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
+      env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
+    }
+    root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
+    root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
+    if(PHP_PREVIEW){
+      document.documentElement.classList.toggle('__vwb_edit_on',INSPECT_ONLY);
+      editToggle.disabled=false;editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
+      editToggle.classList.toggle('active',INSPECT_ONLY);editToggle.setAttribute('aria-pressed',String(INSPECT_ONLY));
+      editToggle.title=INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
+      root.classList.add('__vwb_external_readonly');root.classList.toggle('__vwb_edit_off',!INSPECT_ONLY);
+      syncSharedDrawerHeight();searchToggle.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
+      syncSourceButton();
+      syncCssContextControls();sourceLabel.textContent='';if(INSPECT_ONLY)refreshHistoryAvailability();return;
+    }
+    if(EXTERNAL_BROWSER){
+      editToggle.textContent='🌐 Navigateur';
+      editToggle.classList.remove('active');
+      editToggle.disabled=false;
+      editToggle.setAttribute('aria-pressed','false');
+      editToggle.title='Mode navigateur externe en lecture seule · clique pour passer à l’inspecteur.';
+      root.classList.add('__vwb_external_readonly','__vwb_external_browser');restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();
+      root.classList.remove('__vwb_edit_off');
+      searchToggle.disabled=true;
+      undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();
+      const pseudo=root.querySelector('#__vwb_pseudo'),media=root.querySelector('#__vwb_media');
+      if(pseudo)pseudo.disabled=true;if(media)media.disabled=true;
+      sourceLabel.textContent='🌐 '+(CONFIG.externalSourceHost||'Site externe')+' · navigateur';
+      sourceLabel.title=(typeof externalCurrentUrl!=='undefined'&&externalCurrentUrl)||CONFIG.externalSourceUrl||'';
+      return;
+    }
+    if(INSPECT_ONLY){
+      editToggle.textContent=PHP_PREVIEW?'PHP · Inspection':'🔎 Inspecteur';
+      editToggle.classList.add('active');
+      editToggle.disabled=false;
+      editToggle.setAttribute('aria-pressed','true');
+      editToggle.title=PHP_PREVIEW?'PHP : inspection du HTML généré, fichiers protégés.':'Mode inspecteur externe en lecture seule · clique pour passer au navigateur.';
+      if(PHP_PREVIEW)editToggle.disabled=true;
+      root.classList.add('__vwb_external_readonly');
+      root.classList.remove('__vwb_external_browser','__vwb_edit_off');
+      searchToggle.disabled=false;
+      undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();
+      const pseudo=root.querySelector('#__vwb_pseudo'),media=root.querySelector('#__vwb_media');
+      if(pseudo)pseudo.disabled=true;if(media)media.disabled=true;
+      sourceLabel.textContent=PHP_PREVIEW?'PHP · lecture seule':'🌐 '+(CONFIG.externalSourceHost||'Site externe')+' · inspecteur';
+      sourceLabel.title=(typeof externalCurrentUrl!=='undefined'&&externalCurrentUrl)||CONFIG.externalSourceUrl||'';
+      return;
+    }
+    editToggle.disabled=false;
+    editToggle.textContent=STATE.edit?'Édition ON':'Édition OFF';
+    editToggle.classList.toggle('active',STATE.edit);
+    editToggle.setAttribute('aria-pressed',STATE.edit?'true':'false');
+    editToggle.title=STATE.edit?'Mode édition strict : VWB intercepte la page pour sélectionner et modifier.':'Mode lecture : VWB n’intercepte plus la page et aucune modification n’est autorisée.';
+    if(!root.classList.contains('__vwb_edit_off'))measureHiddenChrome();
+    root.classList.toggle('__vwb_edit_off',!STATE.edit);
+    syncSharedDrawerHeight();
+    document.documentElement.classList.toggle('__vwb_edit_on',STATE.edit&&!EXTERNAL_READONLY);
+    // La recherche reste consultable en lecture; aucune navigation vers un contrôle modifiable.
+    searchToggle.disabled=false;
+    undoBtn.disabled=!STATE.edit||!vwbHistoryAvailability.canUndo;
+    redoBtn.disabled=!STATE.edit||!vwbHistoryAvailability.canRedo;syncSourceButton();
+    const pseudo=root.querySelector('#__vwb_pseudo'),media=root.querySelector('#__vwb_media');
+    syncCssContextControls();
+  }
+  function setEditMode(enabled,options){
+    if(NATIVE_DM){if(nativeState&&enabled!==nativeState.edit)nativeSend('toggle');return;}
+    if(PHP_PREVIEW){INSPECT_ONLY=!!enabled;STATE.edit=false;try{sessionStorage.setItem('__vwb_php_inspect',INSPECT_ONLY?'1':'0');}catch(_){}clearSelection('mode-off');closeSearch(false);updateEditUi();renderFields();hideActionTooltip();return;}
+    if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passe en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
+    options=options||{};const next=!!enabled;
+    if(STATE.edit===next&&!options.force){updateEditUi();return;}
+    STATE.edit=next;
+    try{sessionStorage.setItem('__vwb_edit_mode',STATE.edit?'1':'0');}catch(_){}
+    STATE.altHeld=false;STATE.shiftHeld=false;STATE.hoveredSelected=false;STATE.suppressNextClick=false;
+    clearGestureClasses();hideGestureHint();clearHover();clearCrumbPreview();hideCrumbMenu();
+    if(!STATE.edit){
+      if(STATE.textEditing)cancelTextEdit();
+      if(STATE.dragging||STATE.resizing){STATE.dragging=false;STATE.resizing=false;STATE.resizeCorner='';STATE.preview={};renderPreviewRule();hideBeforeGhost();}
+      clearSelection('mode-off');
+      closeSearch(false);
+      hideNotice(true); // Le panneau lecture affiche déjà cette information sans toast envahissant.
+    }else{
+      STATE.emptyReason='';
+      const active=document.activeElement;if(active&&!isBuilder(active)&&active!==document.body&&active!==document.documentElement){try{active.blur();}catch(_){}}
+      renderBreadcrumbs();renderFields();
+      notice.textContent='Mode édition strict activé · clique un élément pour le sélectionner. Les actions natives de la page sont bloquées pendant l’édition.';
+    }
+    updateEditUi();hideActionTooltip();
+    if(STATE.edit)refreshHistoryAvailability();
+    else ++vwbHistoryRequestToken;
+  }
+  editToggle.onclick = function(){ if(PHP_PREVIEW){setEditMode(!INSPECT_ONLY);return;}if(EXTERNAL_BROWSER){replaceExternalMode('inspect');return;}if(INSPECT_ONLY){if(!PHP_PREVIEW)replaceExternalMode('browser');return;}setEditMode(!STATE.edit); };
+  const vwbShell=root.querySelector('#__vwb_shell');
+  const collapseBtn=root.querySelector('#__vwb_collapse');
+  const collapseHandle=root.querySelector('#__vwb_resize_handle');
+  const collapseTop=root.querySelector('#__vwb_top');
+  STATE.collapsedTarget=root.classList.contains('collapsed');
+  let collapsePartsAnimations=[];
+  const topGeometryProps=['height','minHeight','maxHeight','flexBasis','marginTop','paddingTop','paddingBottom'];
+  function syncCollapseUi(next){
+    next=!!next;
+    collapseBtn.textContent=next?'Déployer':'Réduire';
+    collapseBtn.setAttribute('aria-expanded',next?'false':'true');
+    collapseBtn.title=next?'Déployer le panneau VWB':'Réduire le panneau VWB';
+  }
+  syncCollapseUi(STATE.collapsedTarget);
+  function readTopGeometry(){
+    const cs=getComputedStyle(collapseTop);
+    const px=function(v){return parseFloat(v)||0;};
+    const h=collapseTop.getBoundingClientRect().height;
+    return {height:h,minHeight:h,maxHeight:h,flexBasis:h,
+      marginTop:px(cs.marginTop),paddingTop:px(cs.paddingTop),paddingBottom:px(cs.paddingBottom)};
+  }
+  function setInlineTopGeometry(geo){
+    topGeometryProps.forEach(function(prop){collapseTop.style[prop]=geo[prop]+'px';});
+  }
+  function clearInlineTopGeometry(){
+    topGeometryProps.forEach(function(prop){collapseTop.style[prop]='';});
+  }
+  function cancelCollapseAnimation(){
+    collapsePartsAnimations.forEach(function(a){try{a.cancel();}catch(_){}});
+    collapsePartsAnimations=[];
+    const active=STATE.collapseAnimation;
+    STATE.collapseAnimation=null;
+    if(active){try{active.cancel();}catch(_){}}
+    // Finished fill:forwards animations still own their styles until cancelled.
+    if(typeof vwbShell.getAnimations==='function'){
+      try{vwbShell.getAnimations().forEach(function(anim){try{anim.cancel();}catch(_){}});}catch(_){}
+    }
+  }
+  function measureCollapseTarget(next){
+    const was=root.classList.contains('collapsed');
+    const oldHeight=vwbShell.style.height,oldOverflow=vwbShell.style.overflow;
+    const oldGrip=collapseHandle.style.height;
+    const savedTop={};topGeometryProps.forEach(function(prop){savedTop[prop]=collapseTop.style[prop];});
+    vwbShell.style.height='';vwbShell.style.overflow='';
+    collapseHandle.style.height='';clearInlineTopGeometry();
+    root.classList.toggle('collapsed',!!next);
+    const result={shell:vwbShell.getBoundingClientRect().height,top:readTopGeometry(),handle:collapseHandle.getBoundingClientRect().height};
+    root.classList.toggle('collapsed',was);
+    vwbShell.style.height=oldHeight;vwbShell.style.overflow=oldOverflow;
+    collapseHandle.style.height=oldGrip;
+    topGeometryProps.forEach(function(prop){collapseTop.style[prop]=savedTop[prop];});
+    return result;
+  }
+  function cleanupCollapseTransition(){
+    root.classList.remove('__vwb_transitioning','__vwb_collapsing');
+    vwbShell.style.height='';vwbShell.style.overflow='';
+    collapseHandle.style.height='';clearInlineTopGeometry();
+  }
+  function persistCollapsed(next){
+    try{sessionStorage.setItem('__vwb_collapsed',next?'1':'0');if(NATIVE_DM)localStorage.setItem('__vwb_collapsed',next?'1':'0');}catch(_){}
+  }
+  function setCollapsed(next,animate,fromResizeGesture){
+    if(IDLE_DM)return;
+    next=!!next;
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))animate=false; // DM animates in its own viewport.
+    const currentTarget=STATE.collapseAnimation?!!STATE.collapsedTarget:root.classList.contains('collapsed');
+    STATE.collapsedTarget=next;
+    syncCollapseUi(next);
+    // Take the exact painted geometry *before* cancelling any running animation.
+    // This includes the top row, not just the shell; otherwise it snaps 46->60px
+    // during the last frame or on a rapid reversal.
+    const visibleShell=vwbShell.getBoundingClientRect().height;
+    const visibleTop=readTopGeometry();
+    const visibleGrip=collapseHandle.getBoundingClientRect().height;
+    const alreadyAnimating=!!STATE.collapseAnimation;
+    cancelCollapseAnimation();
+    // The elastic gesture changes the painted shell height. Its reset must
+    // happen AFTER sampling that painted frame, but BEFORE measuring the
+    // target. Otherwise we animate 235px after the user saw 219px (or 62px
+    // after 78px when opening), producing a one-frame reversal.
+    if(fromResizeGesture)resetPanelElastic(false);
+    cleanupCollapseTransition();
+    if(!alreadyAnimating&&root.classList.contains('collapsed')===next&&currentTarget===next){
+      persistCollapsed(next);return;
+    }
+    // Temporarily restore the current frame as inline geometry before switching
+    // from the collapsed CSS rules to the common animation layout.
+    root.classList.remove('collapsed');
+    setInlineTopGeometry(visibleTop);
+    collapseHandle.style.height=visibleGrip+'px';
+    vwbShell.style.height=visibleShell+'px';
+    vwbShell.style.overflow='hidden';
+    const target=measureCollapseTarget(next);
+    const start=visibleShell,end=target.shell;
+    if(!animate||typeof vwbShell.animate!=='function'||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||Math.abs(start-end)<2){
+      root.classList.toggle('collapsed',next);
+      cleanupCollapseTransition();syncCollapseUi(next);persistCollapsed(next);return;
+    }
+    root.classList.add('__vwb_transitioning');
+    root.classList.toggle('__vwb_collapsing',next);
+    void vwbShell.offsetHeight;
+    const duration=320;
+    const easing='cubic-bezier(.25,.15,.25,1)';
+    const parts=['__vwb_tabs','__vwb_drawer','__vwb_footer'];
+    collapsePartsAnimations=parts.map(function(id){
+      const el=root.querySelector('#'+id);if(!el)return null;
+      return el.animate(
+        next?[{opacity:1,transform:'translateY(0px)'},{opacity:0,transform:'translateY(4px)'}]:
+             [{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0px)'}],
+        {duration:next?215:205,delay:next?45:0,easing:'ease-in-out',fill:'forwards'}
+      );
+    }).filter(Boolean);
+    // Synchronize ALL layout-affecting toolbar properties on the same timeline.
+    // Both states use an absolutely positioned grip, with the toolbar's margin
+    // reserving its space when expanded, so no 'display' switch can shift it.
+    collapsePartsAnimations.push(collapseTop.animate(
+      [visibleTop,target.top].map(function(geo){
+        const values={};topGeometryProps.forEach(function(prop){values[prop]=geo[prop]+'px';});
+        return values;
+      }),{duration,easing,fill:'forwards'}
+    ));
+    collapsePartsAnimations.push(collapseHandle.animate(
+      [{height:visibleGrip+'px'},{height:target.handle+'px'}],
+      {duration,easing,fill:'forwards'}
+    ));
+    const anim=vwbShell.animate(
+      [{height:start+'px'},{height:end+'px'}],{duration,easing,fill:'forwards'}
+    );
+    STATE.collapseAnimation=anim;
+    let done=false;
+    function finish(){
+      if(done||STATE.collapseAnimation!==anim)return;
+      done=true;
+      root.classList.toggle('collapsed',next);
+      STATE.collapseAnimation=null;
+      cancelCollapseAnimation();cleanupCollapseTransition();
+      syncCollapseUi(next);persistCollapsed(next);
+    }
+    anim.onfinish=finish;
+    anim.oncancel=function(){};
+    setTimeout(finish,420);
+  }
+  collapseBtn.onclick=function(){
+    const basis=STATE.collapseAnimation?!!STATE.collapsedTarget:root.classList.contains('collapsed');
+    setCollapsed(!basis,true);
+  };

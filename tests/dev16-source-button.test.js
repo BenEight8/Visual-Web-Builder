@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const read=name=>fs.readFileSync(path.join(__dirname,'../src/client/runtime',name),'utf8');
+const click=read('04-floating-panel.part.jsfrag').split("  root.querySelector('#__vwb_reveal').onclick=")[1].split('\n\n  textbar.addEventListener')[0];
+const sync=read('09-inspector-tabs.part.jsfrag').split('  function syncSourceButton(){')[1].split('  // PHP: resolve')[0];
+(async()=>{
+ const calls=[],button={disabled:false,setAttribute(){}},notice={textContent:''},target={classList:['notice','__vwb_selected'],localName:'p',parentElement:{localName:'section'},childElementCount:0,textContent:'Merci',getAttribute:n=>n==='class'?'notice __vwb_selected':null};
+ const state={selected:target,phpSource:{target,rule:{selector:'.notice'},digest:'valid'},nodeId:'html:1/body:1/p:1'};
+ const sandbox={root:{querySelector:()=>button},STATE:state,NATIVE_DM:false,PHP_PREVIEW:true,INSPECT_ONLY:true,EXTERNAL_READONLY:false,notice,location:{pathname:'/contact.php'},postJson:async(url,payload)=>{calls.push({url,payload});return sandbox.results.shift();},results:[]};
+ vm.createContext(sandbox);vm.runInContext('function syncSourceButton(){'+sync+'\nroot.querySelector(\'#__vwb_reveal\').onclick='+click,sandbox);
+ sandbox.syncSourceButton();assert(!button.disabled);assert.match(button.title,/Shift/);
+ sandbox.results=[{ok:true,file:'contact.php',line:28}];await button.onclick({altKey:false});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');assert.equal(calls.at(-1).payload.attrs.class,'notice');assert.equal(calls.at(-1).payload.parentTag,'section');assert.match(notice.textContent,/contact.php:28/);
+ sandbox.results=[{ok:true,file:'style.css',line:22}];await button.onclick({shiftKey:true});assert.equal(calls.at(-1).url,'/__vwb/php-css-reveal');
+ sandbox.results=[{ok:true,file:'contact.php',line:28}];await button.onclick({altKey:true});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');
+ sandbox.results=[{ok:false,code:'unresolved'}];const count=calls.length;await button.onclick({altKey:false});assert.equal(calls.length,count+1);assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');assert.match(notice.textContent,/non identifiable.*Shift/);
+ sandbox.results=[{ok:false,code:'stale',error:'Enregistre'}];await button.onclick({altKey:false});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');assert.match(notice.textContent,/Enregistre/);
+ state.phpSource=null;sandbox.syncSourceButton();assert(!button.disabled);sandbox.results=[{ok:true,file:'contact.php',line:33}];await button.onclick({altKey:false});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');
+ state.selected=null;sandbox.syncSourceButton();assert(button.disabled);state.selected=target;sandbox.PHP_PREVIEW=false;sandbox.syncSourceButton();sandbox.results=[{ok:true,file:'index.html',line:5}];await button.onclick({altKey:false});assert.equal(calls.at(-1).url,'/__vwb/reveal-source');
+ console.log('PASS Source button: markup first, Shift CSS, no automatic CSS fallback, stale guard, no CSS, no selection, HTML unchanged');
+})().catch(e=>{console.error(e);process.exitCode=1;});

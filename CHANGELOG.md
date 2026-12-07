@@ -1,0 +1,181 @@
+# Historique — Visual Web Builder
+
+## 1.1.4-dev.27 — privée
+
+- Persistance automatique des préférences autorisées par projet/fichier d’entrée, avec disposition DM indépendante et préférences CSS globales.
+- Restauration des aperçus et DM que VS Code restaure, sans réouverture forcée des onglets fermés ; nouveaux ports et jetons.
+- Pas de restauration des sélections, changements temporaires ou de l’historique Annuler/Rétablir. Validation native VS Code encore nécessaire.
+
+## 1.1.4-dev.26 — privée
+
+- Stabilisation de la hauteur de la ligne familiale courte, même sans sélection.
+- Correction des glyphes du titre RGB glitch, séquencement des glyphes Matrix et Binary et nettoyage renforcé des décorations.
+
+## 1.1.4-dev.25 — privée
+
+- Déplacement des barres : glissement neutre hors cible, avertissement rouge limité à une cible interdite réellement visée (coin inférieur opposé, même vide, ou permutation impossible) ; guide bleu et tooltip pour les emplacements libres, disparition du guide au seuil de dépôt.
+
+## 1.1.4-dev.24 — privée
+
+- Explorateur HTML : repositionnement pendant les animations de branches, mesure de la taille hors transformation, maintien dans la fenêtre et défilement interne.
+
+## 1.1.4-dev.23 — privée
+
+- PHP/Docker : priorité au WEB_DOCUMENT_ROOT du conteneur, guillemets pris en charge ; secours Apache Debian/Alpine et conservation du dossier public local si la détection échoue.
+
+## 1.1.4-dev.22 — privée
+
+- Explorateur HTML : en Édition OFF, survol temporaire conservé, clic et Entrée sans validation ni fermeture de la liste ; contrôle côté relais DM et aperçu.
+- Aucun changement des chemins PHP/Docker.
+
+## 1.1.4-dev.21 — privée
+
+- DM V3 : catégorie HTML raccordée au moteur de mutation HTML statique (attributs, texte, balise, duplication, suppression avec confirmation). En PHP, affichage des champs HTML en lecture seule ; protection du code généré conservée.
+- Panneau : réserve verticale supplémentaire de 12 px sous le bandeau DM, stable en mode épinglé et automatique.
+
+## 1.1.4-dev.20 — privée
+
+- En-tête : mesure réelle du fil familial et de la loupe, suppression de la réserve fixe de 220 px pour les sélections courtes.
+
+## 1.1.4-dev.19 — privée
+
+- DMMP : ouverture normale même sans fichier web ni aperçu ; état vide intégré, actualisation conservée, aucune notification pour une liste vide.
+
+- Indication rouge de placement impossible : même géométrie, guide animé et tooltip pour les coins occupés interdits, retour à la position précédente au relâchement.
+- Indication sans guide hors des emplacements disponibles ; aucune modification des règles de placement.
+
+## 1.1.4-dev.18 — privée
+
+- DM sans aperçu : aucun moteur d’interface ni panneau VWB, seul Fichiers web reste disponible sous le statut ; restauration de la disposition au rattachement.
+- Menu contextuel natif supprimé sur le bandeau et les commandes Fichiers web, saisie de recherche conservée.
+
+## 1.1.4-dev.17 — privée
+
+- Regroupement des nouveaux aperçus dans un groupe existant, y compris depuis un DM sans cible ; respect du focus demandé.
+- Trois icônes SVG animées dans le bandeau DM (rattacher, aperçu, fichiers web).
+
+## 1.1.4-dev.16 — privée
+
+- DM V3 : contrôleur persistant après fermeture de son aperçu, état compact sans cible, réassociation par Fichiers web.
+- DMMP : croix de fermeture par aperçu ouvert, infobulle animée et isolation du clic.
+- Hauteur du panneau stable lors de l’ouverture/fermeture du bandeau automatique.
+
+## 1.1.4-dev.15 — privée
+
+- Guide de permutation adaptatif : segment vertical/diagonal ou courbe progressive, selon la géométrie des deux barres ; seuils, animation directionnelle et ancrages conservés.
+
+## 1.1.4-dev.14 — privée
+
+- Détection commune libre/occupé à partir des rectangles visibles, guide Bézier centré et validation identique au relâchement.
+
+## 1.1.4-dev.13 — privée
+
+- Permutation : approche élargie, calcul sur les rectangles réels, guide directionnel ancré aux barres et tooltip au-dessus du dock déplacé si possible.
+
+## 1.1.4-dev.12 — privée
+
+- Permutation : zone de dépôt basée aussi sur la barre occupée réelle, indication progressive et guide directionnel en tirets animés ; validation géométrique et slide conservés.
+
+## 1.1.4-dev.11 — privée
+
+- Permutation : zone de dépôt précise et validation des deux rectangles cibles avant affichage du tooltip ; allocation de largeur commune, respect de la zone DM et conservation des préférences.
+
+## 1.1.4-dev.10 — privée
+
+- Permutation : indication indépendante, suppression du cadre de focus souris et slide coordonné des deux barres avec interpolation des largeurs.
+
+## 1.1.4-dev.9 — privée
+
+- Barre URL : ancrage physique au point saisi pendant le déplacement, même quand sa largeur varie.
+- Échange des deux coins supérieurs lorsque les deux barres sont déjà en haut, avec cible dédiée et animation. Les largeurs préférées restent intactes.
+- Annulation du déplacement et comportement clavier conservés. Le bandeau DM est inchangé.
+
+## 1.1.4-dev.8 — privée
+
+- DM : double chevron SVG vers le bas, bouton d’épinglage au survol et zone logique anti-clignotement.
+
+## 1.1.4-dev.7 — privée
+
+- DM : punaise discrète au survol, déclencheur compact, slide du bandeau et transition de largeur URL identique au double-clic.
+
+## 1.1.4-dev.6 — privée
+
+- DM : état PHP publié après vérification, bandeau épinglable superposé et budgets de géométrie des barres.
+
+## 1.1.4-dev.5 — 5 décembre 2026 (privée)
+
+- DMMP : inventaire des onglets locaux HTML/HTM/PHP ouverts, dédoublonnage, recherche et filtres, regroupement par état.
+- Création à la demande d’un aperçu manquant dans le DM courant ; contrôle de la cible et protections existantes conservés. Liste actualisée pendant son ouverture.
+
+## 1.1.4-dev.4 — 5 décembre 2026 (privée)
+
+- Cartes DMMP cliquables, fade up/down et cascade de 22 ms (délai plafonné).
+- Titre dynamique de la page dans l’onglet DM et le message de sélection ; lien vers l’aperçu.
+
+## 1.1.4-dev.3 — 5 décembre 2026 (privée)
+
+- Notification locale dans le DM à l’origine de la demande d’aperçus.
+- Demande de détachement en attente du focus, limitée à 1,5 s et à l’aperçu visible ; doublons ignorés.
+- Liste d’aperçus intégrée au DM, cible courante en premier ; transfert de contrôleur et regroupement explicite des DM existants, sans fermer les sites.
+
+## 1.1.4-dev.2 — 5 décembre 2026 (privée)
+
+- Retrait des Options DM et de leurs commandes, du diagnostic, des deux raccourcis DM et de la restauration expérimentale automatique.
+- Changer d’aperçu directement dans le bandeau : inclut les aperçus déjà détachés, révèle leur DM existant sans fermer les sessions ; transfert conservé pour un aperçu libre.
+- Mémorisation automatique de la disposition et heartbeat conservés. Édition CSS temporaire, URL locale et Modifs inchangés.
+
+## 1.1.4-dev.1 — 5 décembre 2026 (privée)
+
+- Laboratoire DM : options repliables, état de connexion et page cible, profils persistants, plein espace, animations réduites, diagnostic FPS/RTT, reconnexion, transfert explicite d’aperçu et verrouillage, raccourcis et restauration opt-in.
+- Aperçu CSS temporaire, navigation locale saisie manuellement et onglet Modifs raccordé à l’historique distant.
+- Tests ciblés HTML/PHP et anti-flash ; parité avancée et validation native encore incomplètes.
+
+## 1.1.3 — 4 décembre 2026
+
+### Detached Mode V3 (expérimental)
+- Interface originale de VWB exécutée dans une Webview indépendante ; aperçu du site associé dans une autre fenêtre ou un autre groupe de VS Code.
+- Bouton SVG DM ON/OFF entre Source et Édition : ouverture directe sans confirmation, rattachement, infobulles courtes « Détacher VWB de [nom de la page] » / « Rattacher VWB à [nom de la page] », et raccourci pour retrouver l’aperçu.
+- Interactions visuelles locales : poignées, animations, survols et infobulles, opacité, réduction/déploiement et bouton flottant.
+- Sélection distante, recherche HTML, fil d’Ariane familial et explorateur des enfants ; modification CSS, zoom continu et navigation avec historiques reliés au site.
+- Réduction des traitements redondants et des échanges pour le zoom et la sélection.
+- Correctif de démarrage (5 décembre 2026) : lors des rechargements de l’aperçu en DM, l’interface source reste invisible et non interactive jusqu’à la confirmation du mode par la Webview parente.
+- DM V2 conservé comme repli ; certaines opérations avancées restent disponibles uniquement en mode classique ou DM V2. Pas de parité exhaustive certifiée.
+
+### Ergonomie commune
+- Finition du bandeau responsive (5 décembre 2026) : largeur minimale de 560 px, commandes sur une rangée, recherche HTML et ligne familiale intercalées entre le type de fichier et les commandes dès que la place le permet. En DM V3, le libellé de sélection indique le nom du fichier de l’aperçu.
+- Barres URL et Zoom déplaçables dans chacun des deux coins supérieurs libres, ou à leur position normale ; exclusion des emplacements occupés.
+- Fondu des poignées à la sortie du survol et au dépôt validé, sans disparition anticipée pendant le glissement.
+- Animations fade up / fade down des fenêtres Précédent, Suivant, Annuler et Rétablir.
+- Correctifs de géométrie, de focus, du bouton d’opacité aux zooms élevés et de l’indicateur de chargement.
+
+### Compatibilité et distribution
+- Base : 1.1.3-dev.15 ; identifiant et réglages existants conservés, PHP toujours en bêta.
+- Distribution directe par VSIX. Le DM V3 reste expérimental : voir README et SECURITE-ET-LIMITES.
+
+## 1.1.2 — 4 décembre 2026
+
+### PHP (bêta)
+- Aperçu PHP local, détection de racines web `public`, serveur local existant et Docker Compose selon configuration.
+- Inspection du HTML généré, édition CSS locale vérifiée, gestes de déplacement et redimensionnement, accès Source PHP/HTML et règle CSS, historique des écritures CSS.
+- Prise en charge améliorée des formulaires, sessions, cookies, redirections locales et dialogues JavaScript ; protections conservées avec limites documentées.
+
+### Interface et navigation
+- Barre URL éditable, suggestions, historique, copie, rechargement et continuité visuelle lors des navigations.
+- Barre Zoom améliorée : paliers, curseur, animations numériques et réinitialisation.
+- Panneau redimensionnable en largeur et hauteur, poignée gauche à attraction visuelle progressive et disposition adaptative de l’en-tête.
+- Barres détachables haut/bas, positions indépendantes mémorisées, poignées inversées et zones de dépôt animées. Largeur indépendante de l’URL haute et interpolation à l’approche d’une destination.
+- Option « 100 % au survol » ; maintien pendant les gestes, rechargements et menus associés.
+- Recherche CSS et DOM enrichies, explorateurs d’enfants, fil d’Ariane, restauration du défilement, favoris et organisation des catégories.
+
+### Édition, historique et notifications
+- Améliorations de la sélection, de l’édition HTML/CSS, de l’annulation/rétablissement et du suivi des sources.
+- Tooltip Source multiligne, halo à la modification et stabilisation des tooltips de catégories.
+- Notifications dédupliquées, empilées, promotion des cartes, compteur unique, mode agrandi et gestes plus sensibles. Explications contextualisées.
+
+### Développement, animations et maintenance
+- Laboratoire Développeur caché : 169 diagnostics, expériences interactives, audits et accès à code fixe. Les diagnostics et prototypes restent expérimentaux.
+- Animations, easter eggs et crédits conservés. DevTools Chromium natifs conservés ; ancienne console JavaScript maison supprimée.
+- Renforcement du récupérateur externe (validation DNS et redirections, limites de durée et taille), filtrage de certains fichiers locaux sensibles, nettoyage ciblé du code et de la documentation. Voir les limites de sécurité.
+
+## 1.1.1
+Version publique stable précédente. L’historique détaillé des développements intermédiaires est conservé dans les sources complètes.

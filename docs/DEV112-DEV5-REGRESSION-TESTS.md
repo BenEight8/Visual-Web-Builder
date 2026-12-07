@@ -1,0 +1,9 @@
+# Visual Web Builder — DEV.5
+
+## 1.1.2-dev.5 — Survol persistant, arborescence animée, informations multilignes
+
+- Retrait de l’expiration automatique de survol (4,5 s ou 1,5 s sans focus). Les pointillés restent présents lorsque le pointeur est immobile. Sorties de document/iframe, messages de l’hôte, changement de visibilité, perte de focus et invalidation géométrique continuent à nettoyer le survol sans désélectionner la cible. Ajout de signaux souris/pointeur complémentaires côté Webview.
+- Explorateur HTML : développement et réduction animés en hauteur et opacité sur 220 ms ; les lignes sortantes sont inertes et exclues de la navigation clavier. État de branches et recherche de DEV.4 conservés ; respect de prefers-reduced-motion.
+- Retour à la ligne des noms et détails de l’explorateur, des lignes enfants, du titre de leur panneau et du fil d’Ariane ; hauteur variable, défilement vertical si nécessaire. Suppression des limites de longueur des extraits de texte dans ces menus. Les infobulles restent limitées à la hauteur de la fenêtre.
+- Tests : 11 suites Node.js, compilation et syntaxe ; test DEV.4 arbre/Échap réussi HTML/PHP aux deux tailles ; nouveau test Chromium avec iframe réelle à 720/1350 px dans les deux modes : immobilité >5 s, sortie réelle sans clic, retour, message hôte simulé, perte de focus, animation et retours à la ligne. Les tests de notification historiques sont adaptés à la nouvelle règle de survol (suite complète non réexécutée). Le petit ajustement CSS final du chevron a été recompilé mais non retesté en navigateur.
+- Limite : validation native dans VS Code/macOS/Windows et Docker Desktop à faire. Si Electron ne transmet absolument aucun événement de sortie ou de perte de focus, le code ne peut pas savoir où se trouve le curseur hors Webview ; aucun délai arbitraire n’est réintroduit. Aucun changement de logique d’écriture CSS/PHP ni du titre animé ; STABLE 1.1.1 intacte.

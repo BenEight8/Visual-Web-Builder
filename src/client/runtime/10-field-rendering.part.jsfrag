@@ -1,0 +1,228 @@
+  function escapeUi(value){return String(value==null?'':value).replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];});}
+  function safeComputed(el,prop){if(NATIVE_DM&&el===STATE.selected)return nativeState?.values?.[prop]?.value||'';try{return getComputedStyle(el).getPropertyValue(prop).trim();}catch(e){return'';}}
+  function isFlexDisplay(v){return v==='flex'||v==='inline-flex';}
+  function isGridDisplay(v){return v==='grid'||v==='inline-grid';}
+  function parentLayout(el){const p=el&&el.parentElement;if(!p)return{display:'',flex:false,grid:false};const d=safeComputed(p,'display');return{display:d,flex:isFlexDisplay(d),grid:isGridDisplay(d)};}
+  function isReplacedElement(el){if(!el)return false;const tag=el.tagName.toLowerCase();if(REPLACED_TAGS.has(tag))return true;return tag==='input'&&String(el.type||'').toLowerCase()==='image';}
+  function propertyApplicability(prop,context){
+    if(NATIVE_DM&&STATE.selected){const v=nativeState?.values?.[prop];return {active:!!v?.active,reason:v?'Propriété non modifiable dans la sélection actuelle.':'Propriété non encore transmise par le DM V3.'};}
+    if(!STATE.selected)return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(prop==='display'||prop==='visibility'||prop==='opacity')return{active:true};
+    // Les propositions expérimentales non reconnues par le navigateur sont affichées
+    // mais explicitement désactivées, sans proposer une écriture CSS invalide.
+    try{if(window.CSS&&CSS.supports&&!CSS.supports(prop,'initial'))return{active:false,reason:'Propriété CSS non prise en charge par ce moteur Chromium.'};}catch(_){}
+    const el=STATE.selected,tag=el.tagName.toLowerCase(),display=context?context.display:safeComputed(el,'display'),parent=context?context.parent:parentLayout(el);
+    const flex=isFlexDisplay(display),grid=isGridDisplay(display);
+    if(FLEX_CONTAINER_ONLY.has(prop)&&!flex)return{active:false,reason:'Actif seulement sur un conteneur Flex (display: flex / inline-flex).'};
+    if(GRID_CONTAINER_ONLY.has(prop)&&!grid)return{active:false,reason:'Actif seulement sur un conteneur Grid (display: grid / inline-grid).'};
+    if(FLEX_OR_GRID_CONTAINER.has(prop)&&!(flex||grid))return{active:false,reason:'Cette propriété agit sur un conteneur Flex ou Grid.'};
+    if(FLEX_ITEM_ONLY.has(prop)&&!parent.flex)return{active:false,reason:'Cet élément doit être un enfant direct d’un conteneur Flex.'};
+    if(GRID_ITEM_ONLY.has(prop)&&!parent.grid)return{active:false,reason:'Cet élément doit être un enfant direct d’un conteneur Grid.'};
+    if(FLEX_OR_GRID_ITEM.has(prop)&&!(parent.flex||parent.grid))return{active:false,reason:'Cet élément doit être un item Flex ou Grid (son parent doit être Flex/Grid).'};
+    if(REPLACED_ELEMENT_PROPS.has(prop)&&!isReplacedElement(el))return{active:false,reason:'Cette propriété vise surtout les éléments remplacés comme <img>, <video>, <iframe> ou <object>.'};
+    if(LIST_PROPS.has(prop)&&!(LIST_TAGS.has(tag)||display==='list-item'))return{active:false,reason:'Cette propriété concerne les listes et éléments list-item.'};
+    if(TABLE_PROPS.has(prop)&&!TABLE_TAGS.has(tag))return{active:false,reason:'Cette propriété est spécifique aux éléments de tableau.'};
+    if(POSITION_OFFSET_PROPS.has(prop)&&(context?context.position:safeComputed(el,'position'))==='static')return{active:false,reason:'Top/right/bottom/left/inset n’ont d’effet qu’avec une position non statique.'};
+    if(prop==='z-index'&&(context?context.position:safeComputed(el,'position'))==='static'&&!(parent.flex||parent.grid))return{active:false,reason:'z-index nécessite un élément positionné, ou un item Flex/Grid.'};
+    if(prop==='vertical-align'&&!(/^(inline|inline-block|inline-flex|inline-grid|table-cell)$/.test(display)||tag==='td'||tag==='th'))return{active:false,reason:'vertical-align agit surtout sur les boîtes inline et les cellules de tableau.'};
+    if(prop==='float'&&(parent.flex||parent.grid))return{active:false,reason:'float est ignoré sur un item Flex ou Grid.'};
+    if(prop==='resize'){const ov=context?context.overflow:safeComputed(el,'overflow');if(ov==='visible'||ov==='clip')return{active:false,reason:'resize nécessite généralement un overflow différent de visible/clip.'};}
+    if(prop==='scroll-snap-align'){const p=el.parentElement,st=p?safeComputed(p,'scroll-snap-type'):'';if(!st||st==='none')return{active:false,reason:'Le parent doit définir scroll-snap-type pour que cet alignement ait un effet.'};}
+    return{active:true};
+  }
+  function applyApplicability(lab,prop){
+    const a=propertyApplicability(prop);lab.classList.toggle('__vwb_field_inactive',!a.active);lab.dataset.applicable=a.active?'1':'0';
+    lab.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.classList.contains('__vwb_favorite_btn')||el.closest('.__vwb_favorite_sort'))return;el.disabled=!a.active||(PHP_PREVIEW&&!canPhpCss());});
+    let note=lab.querySelector('.__vwb_applicability');
+    if(!a.active){if(!note){note=document.createElement('span');note.className='__vwb_applicability';note.innerHTML='<span class="dot"></span><span class="why"></span>';lab.appendChild(note);}note.querySelector('.why').textContent=a.reason||'Sans effet dans le contexte actuel.';note.title=a.reason||'';lab.title=a.reason||'';}
+    else{if(note)note.remove();lab.removeAttribute('title');}
+  }
+  function refreshApplicability(){fields.querySelectorAll('label[data-field-prop]').forEach(function(lab){applyApplicability(lab,lab.dataset.fieldProp);refreshPropertyPriorityButton(lab,lab.dataset.fieldProp);});}
+  function refreshPropertyPriorityButton(lab,prop,authored){
+    const button=lab.querySelector('.__vwb_priority_btn');if(!button)return;
+    const info=authored===undefined?authoredStyleInfo(prop):authored;
+    const active=!!(info&&info.priority==='important');
+    const enabled=lab.dataset.applicable!=='0'&&canCssMutate()&&!!STATE.selected;
+    button.disabled=!enabled;
+    button.setAttribute('aria-pressed',active?'true':'false');
+    button.setAttribute('aria-label',(active?'Désactiver':'Activer')+' !important pour '+prop);
+    button.title=enabled
+      ?(active?'Retirer !important de '+prop+' (enregistrer dans le CSS)':'Ajouter !important à '+prop+' (enregistrer dans le CSS)')
+      :'Sélectionne un élément et une propriété CSS applicable.';
+  }
+
+
+  function stripImportant(value){return String(value==null?'':value).replace(/\\s*!important\\s*$/i,'').trim();}
+  function cssValueSupported(prop,value){
+    const v=stripImportant(value);
+    if(v==='')return true;
+    if(String(prop||'').startsWith('--'))return true;
+    try{return !!(window.CSS&&CSS.supports&&CSS.supports(prop,v));}catch(e){return true;}
+  }
+  function supportedValues(prop,values){
+    const out=[];const seen=new Set();
+    (values||[]).forEach(function(v){v=String(v);if(seen.has(v))return;if(cssValueSupported(prop,v)){seen.add(v);out.push(v);}});
+    return out;
+  }
+  function supportedUnits(prop,units){
+    const out=[];const seen=new Set();
+    (units||['']).forEach(function(unit){unit=String(unit);if(seen.has(unit))return;const probe=unit?('1'+unit):'1';if(cssValueSupported(prop,probe)){seen.add(unit);out.push(unit);}});
+    return out.length?out:(units||['']);
+  }
+  function fieldLabelForProp(prop){return fields.querySelector('label[data-field-prop="'+String(prop)+'"]');}
+  function setFieldValidation(prop,valid,message){
+    const lab=fieldLabelForProp(prop);if(!lab)return;lab.classList.toggle('__vwb_field_invalid',!valid);
+    let note=lab.querySelector('.__vwb_invalid_note');
+    if(!valid){if(!note){note=document.createElement('span');note.className='__vwb_invalid_note';lab.appendChild(note);}note.textContent=message||'Valeur CSS invalide pour cette propriété.';note.title=note.textContent;}
+    else if(note)note.remove();
+  }
+  function validateFieldValue(prop,value){
+    const valid=cssValueSupported(prop,value);
+    if(valid){STATE.invalidValues.delete(prop);setFieldValidation(prop,true,'');return true;}
+    STATE.invalidValues.set(prop,String(value));setFieldValidation(prop,false,'« '+String(value)+' » n’est pas une valeur valide pour '+prop+'.');return false;
+  }
+  function elementScopeKey(){return [STATE.nodeId||('css:'+STATE.selector),STATE.pseudo||'',STATE.media||''].join('||');}
+  function authoredCacheKey(prop){return elementScopeKey()+'||'+prop;}
+  function rememberAuthoredValue(prop,value,source){
+    const key=authoredCacheKey(prop);if(!key)return;
+    const clean=stripImportant(value);
+    if(clean===''){STATE.authoredCache.delete(key);return;}
+    STATE.authoredCache.set(key,{value:clean,priority:/!important\\s*$/i.test(String(value))?'important':'',source:source||null});
+    if(source&&source.kind&&source.kind!=='inline'&&source.kind!=='html-style'&&(!source.sourceSelector||!selectorTouchesVwbUi(source.sourceSelector)))STATE.ruleSourceCache.set(elementScopeKey(),Object.assign({},source,{existing:true}));
+  }
+  function cachedAuthoredValue(prop){return STATE.authoredCache.get(authoredCacheKey(prop))||null;}
+  function cachedRuleSource(){const source=STATE.ruleSourceCache.get(elementScopeKey())||null;if(source&&source.sourceSelector&&selectorTouchesVwbUi(source.sourceSelector))return null;return source;}
+
+
+  let SMART_SELECT_ACTIVE=null;
+  function smartUiRoots(){return [root,smartTooltip,actionTooltip,loadingTooltip,historyPopup,hoverInfo,vwbFab,searchPanel,crumbMenu,childExplorer,confirmDialog,externalNavDialog,textbar,linkShield,linkPanel,smartMenu,noticeBar].filter(Boolean);}
+  function isVwbEditableTextTarget(target){return !!(target&&target.closest&&target.closest('input,textarea,[contenteditable="true"]'));}
+  document.addEventListener('selectstart',function(e){if(isBuilder(e.target)&&!isVwbEditableTextTarget(vwbEventTarget(e))){e.preventDefault();e.stopPropagation();}},true);
+  document.addEventListener('dragstart',function(e){if(isBuilder(e.target)){e.preventDefault();e.stopPropagation();}},true);
+  window.addEventListener('resize',function(){if(childExplorer.classList.contains('open')){const anchor=root.querySelector('#__vwb_child_toggle');if(anchor)requestAnimationFrame(function(){placeChildExplorer(anchor);});else hideChildExplorer();}});
+  function closeSmartMenu(refocus){
+    if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.wrap)SMART_SELECT_ACTIVE.wrap.classList.remove('open');
+    const btn=SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button;SMART_SELECT_ACTIVE=null;smartMenu.classList.remove('open');smartMenu.innerHTML='';smartMenu.style.left='';smartMenu.style.top='';smartMenu.style.bottom='';smartMenu.style.width='';smartMenu.style.maxHeight='';smartMenu.style.height='';
+    if(refocus&&btn)try{btn.focus({preventScroll:true});}catch(_){try{btn.focus();}catch(__){}}
+  }
+  function positionSmartMenu(anchorEl){
+    if(!anchorEl||!smartMenu.classList.contains('open'))return;
+    const r=anchorEl.getBoundingClientRect(),pad=8,gap=6,active=SMART_SELECT_ACTIVE;
+    const width=Math.max(190,Math.min(460,Math.max(r.width,smartMenu.scrollWidth||0)));
+    const left=Math.max(pad,Math.min(innerWidth-width-pad,r.left));
+    const below=Math.max(0,innerHeight-r.bottom-gap-pad),above=Math.max(0,r.top-gap-pad);
+    const preferBelow=below>=170||below>=above;
+    const available=Math.max(92,preferBelow?below:above),maxH=Math.min(360,available);
+    const rows=active&&active.visible?active.visible.length:0;const searchH=active&&active.hideSearch?10:43;const desired=Math.min(maxH,Math.max(active&&active.hideSearch?46:82,searchH+Math.max(1,rows)*35+8));
+    smartMenu.style.width=width+'px';smartMenu.style.left=left+'px';smartMenu.style.height=desired+'px';smartMenu.style.maxHeight=desired+'px';
+    if(preferBelow){smartMenu.style.bottom='';smartMenu.style.top=Math.max(pad,Math.min(innerHeight-desired-pad,r.bottom+gap))+'px';}
+    else{smartMenu.style.top='';smartMenu.style.bottom=Math.max(pad,Math.min(innerHeight-desired-pad,innerHeight-r.top+gap))+'px';}
+  }
+  function smartSearchText(value){return String(value==null?'':value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
+  function renderSmartMenuOptions(query){
+    const active=SMART_SELECT_ACTIVE;if(!active||!active.listHost)return;
+    const q=smartSearchText(query);active.query=String(query||'');active.listHost.innerHTML='';
+    const filtered=active.items.filter(function(item){if(!q)return true;return smartSearchText(item.label).includes(q)||smartSearchText(item.value).includes(q);});
+    if(!filtered.length){const empty=document.createElement('div');empty.className='__vwb_smart_empty';empty.textContent=active.emptyText||'Aucune option correspondante.';active.listHost.appendChild(empty);active.visible=[];active.activeIndex=-1;return;}
+    active.visible=filtered;active.activeIndex=-1;
+    filtered.forEach(function(item,index){const b=document.createElement('button');b.type='button';b.className='__vwb_smart_option'+(String(item.value)===String(active.current)?' selected':'');b.setAttribute('role','option');b.dataset.smartIndex=String(index);b.innerHTML='<span>'+escapeUi(item.label===''?'—':item.label)+'</span><span class="check">'+(String(item.value)===String(active.current)?'✓':'')+'</span>';b.addEventListener('pointerdown',function(e){e.preventDefault();e.stopPropagation();});b.onclick=function(e){e.preventDefault();e.stopPropagation();active.onChoose(item.value);closeSmartMenu(true);};active.listHost.appendChild(b);});
+  }
+  function setSmartMenuActiveIndex(next){const active=SMART_SELECT_ACTIVE;if(!active||!active.visible||!active.visible.length)return;const max=active.visible.length-1;active.activeIndex=Math.max(0,Math.min(max,next));active.listHost.querySelectorAll('.__vwb_smart_option').forEach(function(b,i){b.classList.toggle('active',i===active.activeIndex);});const hit=active.listHost.querySelector('.__vwb_smart_option.active');if(hit)hit.scrollIntoView({block:'nearest'});}
+  function filterActiveSmartMenu(query){const active=SMART_SELECT_ACTIVE;if(!active)return;if(active.searchInput&&document.activeElement!==active.searchInput)active.searchInput.value=String(query||'');renderSmartMenuOptions(query);requestAnimationFrame(function(){positionSmartMenu(active.button);});}
+  function openSmartMenu(anchorEl,items,current,onChoose,owner,options){
+    if(!anchorEl||anchorEl.disabled)return;options=options||{};closeSmartMenu(false);smartMenu.innerHTML='';
+    const list=(items||[]).map(function(item){return typeof item==='object'?{value:String(item.value),label:String(item.label==null?item.value:item.label)}:{value:String(item),label:String(item)};});
+    let search=null;if(!options.hideSearch){const searchWrap=document.createElement('div');searchWrap.className='__vwb_smart_search';search=document.createElement('input');search.type='text';search.autocomplete='off';search.spellcheck=false;search.placeholder=options.placeholder||'Rechercher une valeur…';search.setAttribute('aria-label','Rechercher dans les valeurs');searchWrap.appendChild(search);smartMenu.appendChild(searchWrap);}
+    const listHost=document.createElement('div');listHost.className='__vwb_smart_list';listHost.setAttribute('role','listbox');smartMenu.appendChild(listHost);
+    SMART_SELECT_ACTIVE={anchor:anchorEl,button:anchorEl,wrap:owner||null,items:list,current:String(current==null?'':current),onChoose:onChoose,listHost:listHost,searchInput:search,visible:[],activeIndex:-1,hideSearch:!!options.hideSearch,emptyText:options.emptyText||'Aucune valeur reconnue. Tu peux fermer la liste et saisir une valeur CSS personnalisée si la propriété l’accepte.'};
+    if(owner)owner.classList.add('open');smartMenu.classList.add('open');
+    const initialQuery=options.query==null?'':String(options.query);if(search)search.value=initialQuery;renderSmartMenuOptions(initialQuery);
+    if(search){search.addEventListener('input',function(){renderSmartMenuOptions(search.value);requestAnimationFrame(function(){positionSmartMenu(anchorEl);});});
+    search.addEventListener('keydown',function(e){const active=SMART_SELECT_ACTIVE;if(!active)return;if(e.key==='ArrowDown'){e.preventDefault();setSmartMenuActiveIndex(active.activeIndex<0?0:active.activeIndex+1);}else if(e.key==='ArrowUp'){e.preventDefault();setSmartMenuActiveIndex(active.activeIndex<0?Math.max(0,active.visible.length-1):active.activeIndex-1);}else if(e.key==='Enter'){if(active.activeIndex>=0&&active.visible[active.activeIndex]){e.preventDefault();active.onChoose(active.visible[active.activeIndex].value);closeSmartMenu(true);}}else if(e.key==='Escape'){e.preventDefault();closeSmartMenu(true);}});}
+    requestAnimationFrame(function(){positionSmartMenu(anchorEl);if(search&&options.focusSearch!==false){try{search.focus({preventScroll:true});search.select();}catch(_){search.focus();}}});
+  }
+  function selectItems(select){return [].slice.call(select.options).filter(function(o){return !o.disabled;}).map(function(o){return{value:o.value,label:o.textContent||o.value};});}
+  function syncSmartSelect(select){
+    if(!select||!select.__vwbSmartButton)return;const btn=select.__vwbSmartButton,opt=select.options[select.selectedIndex];const val=btn.querySelector('.value');if(val)val.textContent=opt?(opt.textContent||opt.value):'—';btn.disabled=!!select.disabled;btn.title=select.title||'';
+  }
+  function upgradeSmartSelect(select){
+    if(!select||select.dataset.vwbSmart==='1'||select.closest('#__vwb_smart_menu'))return;select.dataset.vwbSmart='1';
+    const wrap=document.createElement('span');wrap.className='__vwb_smart_select'+(select.dataset.role==='unit'?' unit':'');
+    const parent=select.parentNode;if(!parent)return;parent.insertBefore(wrap,select);wrap.appendChild(select);select.classList.add('__vwb_native_select_hidden');
+    const btn=document.createElement('button');btn.type='button';btn.className='__vwb_smart_select_btn';btn.innerHTML='<span class="value"></span><span class="chev">▾</span>';wrap.appendChild(btn);select.__vwbSmartButton=btn;select.__vwbSmartWrap=wrap;
+    btn.onclick=function(e){e.preventDefault();e.stopPropagation();if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===btn){closeSmartMenu(true);return;}openSmartMenu(btn,selectItems(select),select.value,function(v){select.value=String(v);syncSmartSelect(select);select.dispatchEvent(new Event('change',{bubbles:true}));},wrap);};
+    select.addEventListener('change',function(){syncSmartSelect(select);});syncSmartSelect(select);
+  }
+  function upgradeAllSmartSelects(){root.querySelectorAll('select').forEach(upgradeSmartSelect);[linkPanel,childExplorer,confirmDialog,externalNavDialog].forEach(function(host){if(host)host.querySelectorAll('select').forEach(upgradeSmartSelect);});}
+  function navHistoryItems(direction){const items=[];if(direction<0){for(let i=NAV.index-1;i>=0;i--){const entry=normalizedNavEntry(NAV.items[i]);if(!entry)continue;items.push({value:String(i),label:(entry.kind==='external'?(entry.mode==='browser'?'🌐 ':'🔎 '):'⌂ ')+(entry.label||entry.sourceHost||entry.url||'Page')});}}else{for(let i=NAV.index+1;i<NAV.items.length;i++){const entry=normalizedNavEntry(NAV.items[i]);if(!entry)continue;items.push({value:String(i),label:(entry.kind==='external'?(entry.mode==='browser'?'🌐 ':'🔎 '):'⌂ ')+(entry.label||entry.sourceHost||entry.url||'Page')});}}return items;}
+  function syncAllSmartSelects(){root.querySelectorAll('select[data-vwb-smart="1"]').forEach(syncSmartSelect);}
+  const smartSelectObserver=new MutationObserver(function(mutations){let needsUpgrade=false;mutations.forEach(function(m){if(m.type==='childList')needsUpgrade=true;else if(m.type==='attributes'&&m.target&&m.target.tagName==='SELECT')syncSmartSelect(m.target);});if(needsUpgrade)requestAnimationFrame(upgradeAllSmartSelects);});
+  smartSelectObserver.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']});
+  upgradeAllSmartSelects();
+  window.addEventListener('resize',function(){if(SMART_SELECT_ACTIVE)positionSmartMenu(SMART_SELECT_ACTIVE.button);});
+  window.addEventListener('scroll',function(e){if(SMART_SELECT_ACTIVE&&!(e.target&&smartMenu.contains(e.target)))positionSmartMenu(SMART_SELECT_ACTIVE.button);},true);
+  document.addEventListener('pointerdown',function(e){if(SMART_SELECT_ACTIVE&&!vwbEventInside(e,smartMenu)&&!(SMART_SELECT_ACTIVE.button&&vwbEventInside(e,SMART_SELECT_ACTIVE.button)))closeSmartMenu(false);},true);
+
+  function selectorTouchesVwbUi(selector){
+    let raw=String(selector||'').trim();if(!raw)return false;
+    const roots=smartUiRoots();
+    return raw.split(',').some(function(part){
+      let probe=part.trim().replace(/::(before|after)\b/g,'').replace(/:(hover|focus|focus-visible|active|disabled)\b/g,'');if(!probe)return false;
+      try{if(roots.some(function(host){return !!host&&(host.matches&&host.matches(probe)||host.querySelector&&host.querySelector(probe));}))return true;}catch(_){}
+      // Les sélecteurs purement structurels/génériques (p, div span, *, [type=text]...)
+      // peuvent toucher VWB aujourd'hui ou après l'ouverture d'un panneau. On ne les
+      // modifie donc jamais directement : VWB écrit une règle canonique ciblée sur la page.
+      if(/(^|[\\s>+~])body(?=$|[\\s>+~.#[:])/i.test(probe))return false;
+      if(/#[\w-]+|\.[\w-]+/.test(probe))return false;
+      return true;
+    });
+  }
+
+  function renderEnumControl(lab,prop,spec){
+    const select=document.createElement('select');select.dataset.prop=prop;select.dataset.role='value';
+    appendOptions(select,supportedValues(prop,spec.options.concat(GLOBAL_VALUES)),false);
+    select.addEventListener('change',function(){previewCss(prop,select.value);commitCss(prop,select.value);});
+    lab.appendChild(select);
+    addHint(lab,'Choix CSS · liste fermée');
+  }
+
+  function renderChoiceControl(lab,prop,spec){
+    const wrap=document.createElement('div');wrap.className='__vwb_control __vwb_choice_control';
+    const select=document.createElement('select');select.dataset.prop=prop;select.dataset.role='choice';
+    appendOptions(select,supportedValues(prop,[].concat(spec.options||[],GLOBAL_VALUES)),false);
+    const customOpt=document.createElement('option');customOpt.value='__vwb_custom__';customOpt.textContent='Personnalisé…';select.appendChild(customOpt);
+    const input=document.createElement('input');input.type='text';input.dataset.prop=prop;input.dataset.role='value';input.placeholder='Valeur CSS personnalisée';input.autocomplete='off';input.spellcheck=false;
+    function setCustom(on){wrap.classList.toggle('custom',on);if(on)input.style.display='block';else input.style.display='none';}
+    select.addEventListener('change',function(){if(select.value==='__vwb_custom__'){setCustom(true);input.focus();input.select();return;}setCustom(false);previewCss(prop,select.value);commitCss(prop,select.value);});
+    input.addEventListener('input',function(){previewCss(prop,input.value);});
+    input.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,input.value);});
+    input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();input.blur();}});
+    wrap.appendChild(select);wrap.appendChild(input);lab.appendChild(wrap);
+    addHint(lab,'Choix guidés + mode Personnalisé pour conserver toute la syntaxe CSS.');
+  }
+
+  function renderTextControl(lab,prop,spec){
+    const wrap=document.createElement('div');wrap.className='__vwb_control';
+    const input=document.createElement('input');input.type='text';input.dataset.prop=prop;input.dataset.role='value';input.placeholder=prop;input.autocomplete='off';input.spellcheck=false;
+    const suggestions=spec.kind==='suggest'&&spec.options&&spec.options.length?supportedValues(prop,spec.options.concat(GLOBAL_VALUES)):[];
+    function openSuggestions(){if(!suggestions.length)return;if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===input)return;openSmartMenu(input,suggestions,input.value,function(v){input.value=String(v);previewCss(prop,input.value);commitCss(prop,input.value);},null,{focusSearch:false,query:'',placeholder:'Rechercher une valeur CSS…'});}
+    if(suggestions.length){input.title='Saisie libre ou valeur proposée · clique pour parcourir/rechercher';input.addEventListener('focus',openSuggestions);input.addEventListener('click',function(e){e.stopPropagation();openSuggestions();});}
+    input.addEventListener('input',function(){previewCss(prop,input.value);if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===input)filterActiveSmartMenu(input.value);});
+    input.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,input.value);});
+    input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();input.blur();}});
+    wrap.appendChild(input);lab.appendChild(wrap);
+    addHint(lab,spec.kind==='suggest'?'Suggestions VWB recherchables + saisie CSS libre validée':'Valeur CSS libre · calc(), var(), fonctions et valeurs multiples acceptées');
+  }
+
+  function renderColorControl(lab,prop){
+    const wrap=document.createElement('div');wrap.className='__vwb_control __vwb_color_control';
+    const text=document.createElement('input');text.type='text';text.dataset.prop=prop;text.dataset.role='value';text.placeholder='Couleur CSS';text.autocomplete='off';text.spellcheck=false;
+    const picker=document.createElement('input');picker.type='color';picker.dataset.role='color-picker';picker.title='Sélecteur de couleur';
+    text.addEventListener('input',function(){previewCss(prop,text.value);syncColorPicker(picker,text.value);});
+    text.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
+    picker.addEventListener('input',function(){text.value=picker.value;previewCss(prop,text.value);scheduleCommit(prop,text.value);});
+    picker.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
+    wrap.appendChild(text);wrap.appendChild(picker);lab.appendChild(wrap);
+    addHint(lab,'HEX, RGB, HSL, HWB, LAB, LCH, OKLAB, OKLCH, var()…');
+  }
+

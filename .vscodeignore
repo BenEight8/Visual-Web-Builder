@@ -1,0 +1,22 @@
+# Match the installed extension's runtime-only layout.
+.git/**
+.github/**
+.gitignore
+.gitattributes
+.vscode/**
+.vscodeignore
+AGENTS.md
+CONTRIBUTING.md
+SECURITY.md
+README.en.md
+HISTORY-DEV.md
+docs/**
+examples/**
+tests/**
+tools/**
+node_modules/**
+src/**/*.part.js
+src/**/*.jsfrag
+*.vsix
+*.zip
+*.log

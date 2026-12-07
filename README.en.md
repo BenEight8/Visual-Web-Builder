@@ -1,0 +1,17 @@
+# Visual Web Builder
+
+Visual HTML/CSS inspector and editor for Visual Studio Code, with local live previews, experimental PHP support and Detached Mode V3. Current private development snapshot: **1.1.4-dev.27**. Public release preparation is in progress.
+
+- Inspect, select, move and resize elements; edit CSS and supported static HTML source.
+- Browse the DOM, family path, CSS categories and favorites; undo/redo within the live session.
+- Customize panel dimensions, opacity and URL/zoom docks; detach the UI into a separate VS Code window and switch between local previews.
+- Restore authorized UI preferences per project and preview after VS Code restores its tabs. Explicitly closed previews are not reopened automatically.
+- PHP preview is beta; CSS edits require validated local source mapping and generated HTML is read-only.
+
+Use only trusted local workspaces. PHP executes project code, and the injected runtime shares the page context. Read [security and limitations](SECURITE-ET-LIMITES.md).
+
+Build and test: [development guide](docs/DEVELOPMENT.md). Full French documentation: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Credits:** Ben’ — founder and maintainer; ChatGPT (OpenAI) — AI-assisted development, architecture, debugging and testing.
+
+**License:** no general open-source license has been selected yet. Public visibility or access does not grant redistribution rights. Vendored third-party code retains its own license; see [Acorn license](vendor/ACORN-LICENSE.txt).

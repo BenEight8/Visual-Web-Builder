@@ -1,0 +1,336 @@
+// PHP dev.1: private PHP HTTP process, accessed only through the VWB gateway.
+// No PHP source is ever passed to the static HTML annotator.
+const phpChildProcess = require('node:child_process');
+const phpNet = require('node:net');
+const phpOs = require('node:os');
+const PHP_ENTRY_RE = /\.php$/i;
+const PHP_SOURCE_RE = /\.(?:php[0-9]*|phtml|phar|phps|inc)(?:\.|$)/i;
+const PHP_ROUTER = String.raw`<?php
+$secret = getenv('VWB_PHP_GATEWAY_TOKEN');
+if (!$secret || !hash_equals($secret, $_SERVER['HTTP_X_VWB_PHP_GATEWAY'] ?? '')) { http_response_code(403); exit; }
+$uri = rawurldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?? '/');
+if ($uri === '/__vwb_php_health') { header('Content-Type: text/plain'); echo $secret; exit; }
+$root = realpath($_SERVER['DOCUMENT_ROOT']);
+if (!$root || str_contains($uri, "\0") || str_contains($uri, "\\") || preg_match('~(?:^|/)\.[^/]*(?:/|$)~', $uri)) { http_response_code(403); exit; }
+$file = realpath($root . DIRECTORY_SEPARATOR . ltrim($uri, '/'));
+if (!$file || ($file !== $root && !str_starts_with($file, $root . DIRECTORY_SEPARATOR))) { http_response_code(404); exit; }
+if (is_dir($file)) {
+  $file = realpath($file . DIRECTORY_SEPARATOR . 'index.php');
+  if (!$file || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)) { http_response_code(404); exit; }
+}
+if (!is_file($file)) { http_response_code(404); exit; }
+if (preg_match('~(?:^|/)\.[^/]*(?:/|$)~', str_replace(DIRECTORY_SEPARATOR, '/', substr($file, strlen($root)+1)))) { http_response_code(403); exit; }
+if (pathinfo($file, PATHINFO_EXTENSION) === 'php') {
+  // Execute explicitly, including directory index.php; do not serve PHP as bytes.
+  $_SERVER['SCRIPT_FILENAME'] = $file;
+  $_SERVER['SCRIPT_NAME'] = '/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($file, strlen($root)+1));
+  $_SERVER['PHP_SELF'] = $_SERVER['SCRIPT_NAME'];
+  chdir(dirname($file));
+  unset($secret, $uri, $root, $file);
+  require $_SERVER['SCRIPT_FILENAME'];
+  exit;
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') { http_response_code(405); exit; }
+if (preg_match('~\.(?:php[0-9]*|phtml|phar|phps|inc)(?:\.|$)~i', $file) || !preg_match('~\.(?:html?|css|js|mjs|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mp3|wav|pdf)$~i', $file)) { http_response_code(403); exit; }
+return false;
+`;
+// Keep the workspace for watches/history; only expose the actual web root.
+function phpDocumentRoot(entry, workspaceRoot) {
+  const workspace=fs.realpathSync(workspaceRoot), file=fs.realpathSync(entry);
+  if(!isInside(workspace,file))throw new Error('PHP : fichier hors du workspace.');
+  const configured=String(vscode.workspace.getConfiguration('visualWebBuilderDev',vscode.Uri.file(entry)).get('phpDocumentRoot','')||'').trim();
+  if(configured){
+    const candidate=fs.realpathSync(path.resolve(workspace,configured));
+    if(!isInside(workspace,candidate)||!isInside(candidate,file)||!fs.statSync(candidate).isDirectory())throw new Error('PHP : racine web configurée invalide ou fichier hors de cette racine.');
+    return candidate;
+  }
+  for(let dir=path.dirname(file);isInside(workspace,dir);dir=path.dirname(dir)){
+    if(path.basename(dir).toLowerCase()==='public')return dir;
+    if(dir===workspace)break;
+  }
+  return workspace;
+}
+function previewEntryUrlPath(session){
+  const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
+  const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;
+  return '/'+toWebPath(path.relative(root,file)).split('/').map(encodeURIComponent).join('/');
+}
+function phpFreePort() {
+  return new Promise((resolve,reject)=>{
+    const server=phpNet.createServer();server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(err=>err?reject(err):resolve(port));});
+  });
+}
+function phpGatewayRequest(backend, pathname, headers={}, method='GET', body) {
+  return new Promise((resolve,reject)=>{
+    const request=http.request({hostname:'127.0.0.1',port:backend.port,path:pathname,method,headers:backend.existing?headers:{...headers,'x-vwb-php-gateway':backend.token}}, response=>{
+      const chunks=[];let size=0;
+      response.on('data',chunk=>{size+=chunk.length;if(size>32*1024*1024){request.destroy(new Error('Réponse PHP trop volumineuse (32 Mo).'));return;}chunks.push(chunk);});
+      response.on('error',reject);response.on('end',()=>resolve({status:response.statusCode,headers:response.headers,body:Buffer.concat(chunks)}));
+    });
+    request.setTimeout(15000,()=>request.destroy(new Error('Le serveur PHP ne répond pas (15 s).')));
+    request.on('error',reject);request.end(body);
+  });
+}
+// Existing development server: fixed loopback target, no shell, no credentials in logs.
+function dockerCommand(args,cwd){return new Promise((resolve,reject)=>phpChildProcess.execFile(process.platform==='darwin'?(['/usr/local/bin/docker','/opt/homebrew/bin/docker','/Applications/Docker.app/Contents/Resources/bin/docker'].find(p=>fs.existsSync(p))||'docker'):'docker',args,{cwd,timeout:6000,maxBuffer:4*1024*1024,windowsHide:true},(err,stdout)=>err?reject(new Error('Docker Compose indisponible. Vérifie Docker Desktop et le projet.')):resolve(stdout)));}
+function composeRows(output){const value=String(output).trim();if(!value)return [];try{const parsed=JSON.parse(value);return Array.isArray(parsed)?parsed:[parsed];}catch(_){return value.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));}}
+function localServerPort(value){const u=new URL(value);if(u.protocol!=='http:'||!['127.0.0.1','localhost'].includes(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw new Error('Serveur PHP existant : utilise une URL HTTP locale, ex. http://127.0.0.1:8000.');return Number(u.port||80);}
+// A runtime document root is a container path, never a host path or a shell command.
+function dockerDocumentRootPath(value){
+ let root=String(value||'').trim();
+ if((root.startsWith('"')&&root.endsWith('"'))||(root.startsWith("'")&&root.endsWith("'")))root=root.slice(1,-1).trim();
+ if(!root.startsWith('/')||/[\r\n\0\\]/.test(root)||root.split('/').includes('..'))return '';
+ return path.posix.normalize(root).replace(/\/+$/,'')||'/';
+}
+async function dockerDocumentRoot(run,id,dir){
+ // Read only the single relevant variable, never dump the container environment.
+ try{const root=dockerDocumentRootPath(await run(['exec',id,'printenv','WEB_DOCUMENT_ROOT'],dir));if(root)return {root,kind:'environment'};}catch(_){}
+ // Alpine and Debian ship different Apache control command names.
+ for(const command of ['apache2ctl','apachectl','httpd']){
+  try{const dump=await run(['exec',id,command,'-t','-D','DUMP_RUN_CFG'],dir);
+   const root=dockerDocumentRootPath((String(dump).match(/Main DocumentRoot:\s*"([^"\r\n]+)"/)||[])[1]);
+   if(root)return {root,kind:'apache-main'};
+  }catch(_){}
+ }
+ return null;
+}
+async function existingPhpBackend(session,run=dockerCommand){
+ const cfg=vscode.workspace.getConfiguration('visualWebBuilderDev',vscode.Uri.file(session.entryHtml));
+ const manual=String(cfg.get('phpExistingServerUrl','')||'').trim();
+ if(manual)return {port:localServerPort(manual),existing:true};
+ if(cfg.get('phpAutoDocker',true)===false)return null;
+ const workspace=fs.realpathSync(session.rootDir),entry=fs.realpathSync(session.entryHtml);
+ const configured=String(cfg.get('phpDocumentRoot','')||'').trim();
+ const inferred=phpDocumentRoot(entry,workspace);
+ let dir=path.dirname(entry),compose='';
+ while(isInside(workspace,dir)){compose=['compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'].map(n=>path.join(dir,n)).find(n=>fs.existsSync(n));if(compose||dir===workspace)break;dir=path.dirname(dir);}
+ if(!compose)return null;
+ const rows=composeRows(await run(['compose','-f',compose,'ps','--format','json'],dir));const candidates=[];
+ for(const row of rows){
+  if(row.State!=='running'||!row.ID)continue;
+  const ports=(row.Publishers||[]).filter(p=>p.Protocol==='tcp'&&[80,8000,8080].includes(Number(p.TargetPort))&&Number(p.PublishedPort)>0&&['0.0.0.0','127.0.0.1','::',''].includes(p.URL||''));
+  if(!ports.length)continue;
+  const info=JSON.parse(await run(['inspect','--format','{{json .Mounts}}',String(row.ID)],dir));
+  const mounts=[];
+  for(const mount of info){
+   const destination=dockerDocumentRootPath(mount.Destination);
+   if(mount.Type!=='bind'||!['/var/www/html','/var/www/html/public','/app/public'].includes(destination))continue;
+   let source;try{source=fs.realpathSync(mount.Source);}catch(_){continue;}
+   if(isInside(workspace,source)&&isInside(source,entry))mounts.push({source,destination});
+  }
+  if(!mounts.length)continue;
+  const detected=configured?null:await dockerDocumentRoot(run,String(row.ID),dir);
+  for(const {source,destination} of mounts){
+   // Retain a public directory already inferred locally if probing Apache fails.
+   let webRoot=configured?inferred:(isInside(source,inferred)?inferred:source);
+   if(detected){
+    const root=detected.root;
+    if(root===destination||root.startsWith(destination+'/')){
+     try{
+      const mapped=fs.realpathSync(path.join(source,path.posix.relative(destination,root)));
+      if(!isInside(source,mapped)||!isInside(mapped,entry)||!fs.statSync(mapped).isDirectory())continue;
+      webRoot=mapped;
+     }catch(_){continue;}
+    }else if(detected.kind==='environment'){
+     // An explicit root in the container that cannot be mapped is not a guessable mount.
+     continue;
+    }
+   }
+   for(const p of ports)candidates.push({port:Number(p.PublishedPort),existing:true,docker:true,webRoot,service:String(row.Service||'')});
+  }
+ }
+ const unique=[...new Map(candidates.map(c=>[c.port+'|'+c.webRoot,c])).values()];
+ if(unique.length!==1)throw new Error('Docker Compose détecté : '+(unique.length?'plusieurs serveurs web possibles':'aucun serveur web actif avec montage reconnu')+'. Démarre Docker ou configure visualWebBuilderDev.phpExistingServerUrl et phpDocumentRoot.');
+ return unique[0];
+}
+function stopPhpPreview(session) {
+  const backend=session.phpBackend;
+  if(!backend)return;
+  session.phpBackend=null;
+  if(backend.existing)return;
+  try{backend.child.kill();}catch(_){}
+  try{fs.rmSync(backend.temp,{recursive:true,force:true});}catch(_){}
+}
+async function startPhpPreview(session) {
+  if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
+  session.phpDocumentRoot=phpDocumentRoot(session.entryHtml,session.rootDir);
+  const existing=await existingPhpBackend(session);
+  if(existing){if(existing.webRoot)session.phpDocumentRoot=existing.webRoot;session.phpBackend=existing;return;}
+  const configured=String(vscode.workspace.getConfiguration('visualWebBuilderDev').get('phpExecutable','php')||'php');
+  const executable=configured==='php'&&process.platform==='darwin'?(['/opt/homebrew/bin/php','/usr/local/bin/php'].find(p=>fs.existsSync(p))||'php'):configured;
+  const port=await phpFreePort();
+  const temp=fs.mkdtempSync(path.join(phpOs.tmpdir(),'vwb-php-'));
+  const router=path.join(temp,'router.php');
+  fs.writeFileSync(router,PHP_ROUTER,{mode:0o600});
+  const token=crypto.randomBytes(32).toString('hex');
+  let child;
+  try{child=phpChildProcess.spawn(executable,['-d','display_errors=1','-d','log_errors=1','-S',`127.0.0.1:${port}`,'-t',session.phpDocumentRoot,router],{cwd:session.phpDocumentRoot,env:{...process.env,VWB_PHP_GATEWAY_TOKEN:token,PHP_CLI_SERVER_WORKERS:''},stdio:['ignore','ignore','pipe'],windowsHide:true});}
+  catch(error){fs.rmSync(temp,{recursive:true,force:true});throw error;}
+  const backend={port,token,temp,child};session.phpBackend=backend;
+  let failure=null,stderr='';
+  child.on('error',err=>{failure=err;});
+  child.on('exit',code=>{failure=failure||new Error('Serveur PHP arrêté (code '+code+').');});
+  child.stderr.on('data',data=>{stderr=(stderr+String(data)).slice(-3000);});
+  try{
+    for(let i=0;i<60;i++){
+      if(session.disposed)throw new Error('Aperçu fermé.');
+      if(failure)throw failure;
+      try{const ready=await phpGatewayRequest(backend,'/__vwb_php_health');if(ready.status===200&&ready.body.toString()===token)return;}catch(_){}
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+    throw new Error('Démarrage PHP impossible. '+stderr);
+  }catch(error){stopPhpPreview(session);throw new Error('PHP : '+(error.code==='ENOENT'?'exécutable introuvable. Installe PHP ou renseigne visualWebBuilderDev.phpExecutable.':error.message));}
+}
+// Buffer bounded form bodies only in memory. Oversized bodies are discarded.
+const PHP_POST_LIMIT=16*1024*1024;
+function readPhpPostBody(req){
+  return new Promise((resolve,reject)=>{
+    const tooBig=()=>Object.assign(new Error('Formulaire PHP trop volumineux (16 Mo maximum).'),{httpStatus:413});
+    if(Number(req.headers['content-length']||0)>PHP_POST_LIMIT){req.resume();reject(tooBig());return;}
+    let size=0, chunks=[], exceeded=false;
+    req.on('data',chunk=>{
+      if(exceeded)return;
+      size+=chunk.length;
+      if(size>PHP_POST_LIMIT){exceeded=true;chunks=[];reject(tooBig());return;}
+      chunks.push(chunk);
+    });
+    req.once('end',()=>{if(!exceeded)resolve(Buffer.concat(chunks,size));});
+    req.once('aborted',()=>reject(new Error('Envoi du formulaire interrompu.')));
+    req.once('error',()=>reject(new Error('Lecture du formulaire impossible.')));
+  });
+}
+// Cookies in the cross-site VS Code iframe: keep the browser's path, expiry
+// and HttpOnly enforcement. CHIPS partitions by top-level site; names are also
+// scoped to this preview because HTTP cookies are NOT isolated by TCP port.
+// Only the preview's own server-issued names are sent to the PHP backend.
+// Never fall back to a shared server-side jar or unrelated loopback cookies.
+// An authenticated envelope also keeps the upstream cookie value opaque to
+// other loopback HTTP ports, which may receive browser cookies for this host.
+// This is not a security boundary against malicious local processes/replay.
+function phpSealCookie(name,value,key){
+  const nonce=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,nonce);
+  cipher.setAAD(Buffer.from(name));
+  const encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
+  return Buffer.concat([nonce,cipher.getAuthTag(),encrypted]).toString('base64url');
+}
+function phpOpenCookie(name,value,key){
+  try{
+    if(!/^[A-Za-z0-9_-]+$/.test(value))return null;
+    const data=Buffer.from(value,'base64url');if(data.length<28||data.length>8192)return null;
+    const decipher=crypto.createDecipheriv('aes-256-gcm',key,data.subarray(0,12));
+    decipher.setAAD(Buffer.from(name));decipher.setAuthTag(data.subarray(12,28));
+    return Buffer.concat([decipher.update(data.subarray(28)),decipher.final()]).toString('utf8');
+  }catch(_){return null;}
+}
+const PHP_COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+function phpPreviewSetCookies(values,session){
+  const prefix=session.phpCookiePrefix;
+  if(!prefix||!values)return [];
+  const out=[];
+  for(const raw of Array.isArray(values)?values:[values]){
+    const [pair,...attributes]=String(raw).split(';');
+    const eq=pair.indexOf('=');
+    if(eq<=0)continue;
+    const name=pair.slice(0,eq).trim(),value=pair.slice(eq+1).trim();
+    if(!PHP_COOKIE_NAME.test(name))continue;
+    const attrs=[];let valid=true,secure=false,domain=false,pathRoot=false,httpOnly=false;
+    for(const attribute of attributes){
+      const a=attribute.trim();if(!a)continue;
+      const i=a.indexOf('=');const key=(i<0?a:a.slice(0,i)).trim().toLowerCase();
+      const val=i<0?'':a.slice(i+1).trim();
+      if(key==='domain'){
+        domain=true;
+        // Do not turn a cookie for a different host into a local cookie.
+        if(!['127.0.0.1','localhost'].includes(val.toLowerCase().replace(/^\./,'')))valid=false;
+        continue; // browser-side cookie must be host-only
+      }
+      if(key==='secure'){secure=true;continue;}
+      if(key==='samesite'||key==='partitioned')continue;
+      if(key==='path')pathRoot=val==='/';
+      if(key==='httponly')httpOnly=true;
+      attrs.push(a);
+    }
+    if(!valid)continue;
+    // Do not accidentally accept an invalid reserved-name upstream cookie.
+    if((/^__Secure-/i.test(name)&&!secure)||(/^__Host-/i.test(name)&&(!secure||domain||!pathRoot))||(/^__(?:Host-)?Http-/i.test(name)&&(!secure||!httpOnly)))continue;
+    const sealed=phpSealCookie(name,value,session.phpCookieKey);
+    out.push([prefix+name+'='+sealed,...attrs,'Secure','SameSite=None','Partitioned'].join('; '));
+  }
+  return out;
+}
+function phpPreviewRequestCookie(header,session){
+  const prefix=session.phpCookiePrefix;if(!prefix||!header)return '';
+  const pairs=[];
+  for(const part of String(header).split(';')){
+    const pair=part.trim(),eq=pair.indexOf('=');if(eq<=0)continue;
+    const name=pair.slice(0,eq);
+    if(!name.startsWith(prefix))continue;
+    const original=name.slice(prefix.length);
+    if(!PHP_COOKIE_NAME.test(original))continue;
+    const value=phpOpenCookie(original,pair.slice(eq+1),session.phpCookieKey);
+    if(value!==null)pairs.push(original+'='+value);
+  }
+  return pairs.join('; ');
+}
+async function servePhpPreview(req,res,session,requestUrl){
+  const injectSessionBuilder=(html,config)=>injectBuilder(html,config,session);
+  if(vscode.workspace.isTrusted!==true)return send(res,403,'text/plain; charset=utf-8','Workspace PHP non approuvé.');
+  if(!session.phpBackend)return send(res,503,'text/plain; charset=utf-8','Serveur PHP indisponible.');
+  if(!['GET','HEAD','POST'].includes(req.method))return send(res,405,'text/plain; charset=utf-8','PHP : méthode HTTP non prise en charge.');
+  const relative=decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
+  if(relative==='__vwb_php_health'||relative.split('/').some(s=>s.startsWith('.')||s.includes('\\')||s.includes('\0')))return send(res,403,'text/plain; charset=utf-8','Ressource PHP interdite.');
+  if(session.phpBackend.existing && /\.(?:env|inc|phps|phtml|phar|sql|bak|log)(?:\.|$)/i.test(relative))return send(res,403,'text/plain; charset=utf-8','Ressource privée protégée.');
+  const pathname=requestUrl.pathname;
+  const phpRuntimeConfig={phpPreview:true,phpPublicOrigin:session.phpBackend.existing?`http://127.0.0.1:${session.phpBackend.port}`:null,phpDocker:!!session.phpBackend.docker,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0};
+  // Root URLs must resolve like a web server, not silently execute the
+  // opened file under a different URL (which breaks relative actions).
+  if(!session.phpBackend.existing && pathname==='/' && !fs.existsSync(path.join(session.phpDocumentRoot,'index.php')) && req.method==='GET'){
+    res.setHeader('Location',previewEntryUrlPath(session)+requestUrl.search);
+    return send(res,302,'text/plain; charset=utf-8','');
+  }
+  // The PHP router also validates canonical paths, extensions and the private token.
+  const forwarded={host:req.headers.host,'cache-control':'no-cache','pragma':'no-cache'};for(const key of ['accept','accept-language','user-agent'])if(req.headers[key])forwarded[key]=req.headers[key];
+  const cookie=phpPreviewRequestCookie(req.headers.cookie,session);if(cookie)forwarded.cookie=cookie;
+  let body;
+  const isDocument=req.headers['sec-fetch-mode']==='navigate' && req.headers['sec-fetch-dest']!=='empty';
+  const showError=(status,message)=>isDocument?send(res,status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>VWB · Requête PHP</title><body><h1>Requête PHP · HTTP '+status+'</h1><p>'+escapeHtml(message)+'</p><p>Retourne au formulaire pour réessayer. VWB ne renvoie pas automatiquement les données.</p></body></html>',{...phpRuntimeConfig,phpHttpStatus:status})):send(res,status,'text/plain; charset=utf-8',message);
+  if(req.method==='POST'){
+    // Preserve the original form body and multipart boundary. Do not log it,
+    // store it in history, or expose it to the VWB mutation API.
+    try{body=await readPhpPostBody(req);}catch(error){return showError(error.httpStatus||400,error.message);}
+    if(req.headers['content-type'])forwarded['content-type']=req.headers['content-type'];
+    forwarded['content-length']=String(body.length);
+    // PHP receives its public origin, not a privileged VWB session token.
+    if(req.headers.origin)forwarded.origin=req.headers.origin;
+    if(req.headers.referer)forwarded.referer=req.headers.referer;
+  }
+  if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
+  let result;
+  try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(_){return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Vérifie les logs PHP avant de réessayer.');}
+  const contentType=String(result.headers['content-type']||'application/octet-stream');
+  const cookies=phpPreviewSetCookies(result.headers['set-cookie'],session);
+  if(cookies.length)res.setHeader('Set-Cookie',cookies);
+  if(result.headers.location&&result.status>=300&&result.status<400){
+    let target;try{target=new URL(result.headers.location,`http://127.0.0.1:${session.serverPort}${pathname}${requestUrl.search}`);}catch(_){return showError(502,'Redirection PHP invalide.');}
+    if(target.origin!==`http://127.0.0.1:${session.phpBackend.port}` && target.origin!==`http://127.0.0.1:${session.serverPort}` && !(session.phpBackend.existing&&target.origin===`http://localhost:${session.phpBackend.port}`))return showError(403,'Redirection PHP externe non prise en charge.');
+    if(target.pathname.startsWith('//'))return showError(403,'Chemin de redirection PHP non autorisé.');
+    res.setHeader('Location',target.pathname+target.search+target.hash);
+    return send(res,result.status,'text/plain; charset=utf-8','');
+  }
+  if(req.method==='HEAD')return send(res,result.status,contentType,'');
+  if(result.status>=400 && !result.body.toString('utf8').trim() && (isDocument || /\.php$/i.test(pathname)))return showError(result.status,result.status===404?'Fichier introuvable : '+pathname+' (racine web PHP : '+path.basename(session.phpDocumentRoot)+'). Vérifie le chemin du formulaire ou de la redirection.':'Le serveur PHP a refusé cette ressource.');
+  if(/text\/html|application\/xhtml\+xml/i.test(contentType)){
+    if(isDocument && result.status===200 && !result.body.toString('utf8').trim())return send(res,200,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+escapeHtml(path.posix.basename(pathname)||'PHP')+'</title></head><body><p>PHP a renvoyé une réponse vide. Vérifie le traitement et la redirection du formulaire.</p></body></html>',phpRuntimeConfig));
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(result.body,{...phpRuntimeConfig,phpHttpStatus:result.status}));
+  }
+  if(result.status>=400 && (isDocument || (/\.php$/i.test(pathname)&& !/json/i.test(contentType)))){
+    const message=escapeHtml(result.body.toString('utf8').slice(0,4000)||('HTTP '+result.status));
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>VWB · Erreur PHP</title><body><h1>Erreur PHP</h1><p>Corrige le fichier puis enregistre pour relancer le rendu.</p><pre>'+message+'</pre></body></html>',{...phpRuntimeConfig,phpHttpStatus:result.status}));
+  }
+  if(isDocument && /^(?:text\/(?:plain|xml)|application\/(?:json|[^;]+\+json|xml))(?:;|$)/i.test(contentType) && result.status!==204 && result.status!==304){
+    const message=escapeHtml(result.body.toString('utf8').slice(0,120000));
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Réponse PHP · HTTP '+result.status+'</title><body><h1>Réponse PHP · HTTP '+result.status+'</h1><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+message+'</pre></body></html>',{...phpRuntimeConfig,phpHttpStatus:result.status}));
+  }
+  return send(res,result.status,contentType,result.body);
+}

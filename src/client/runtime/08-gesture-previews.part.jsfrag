@@ -1,0 +1,328 @@
+  function hideBeforeGhost(){if(beforeBox.style.display==='none')return;beforeBox.classList.add('fade');setTimeout(function(){beforeBox.style.display='none';beforeBox.classList.remove('fade');STATE.beforeRect=null;},150);}
+  let groupMove=null,resizeGestureState=null,gesturePointerId=null,gestureCommitting=false;
+  // Garde le point actif allumé pendant tout le drag, même lorsque le pointeur
+  // quitte physiquement la poignée. Un bord plein illumine son point médian.
+  let activeResizeHandle=null;
+  // Une poignée latérale est un segment transparent : son point central doit
+  // bénéficier du même feedback que les poignées d'angle, même loin du point.
+  function resizeHandleDot(handle){
+    const corner=handle?.dataset?.corner;
+    return corner?box.querySelector('.h[data-corner="'+corner+'"]'):null;
+  }
+  function clearActiveResizeHandle(){
+    box.querySelectorAll('.h.__vwb_handle_hot').forEach(function(dot){dot.classList.remove('__vwb_handle_hot');});
+    activeResizeHandle=null;
+  }
+  function setActiveResizeHandle(sourceHandle){
+    clearActiveResizeHandle();
+    activeResizeHandle=resizeHandleDot(sourceHandle);
+    if(activeResizeHandle)activeResizeHandle.classList.add('__vwb_handle_hot');
+  }
+  // DEV.3 : une poignée ou un bord orange est EXCLUSIVEMENT une zone de resize.
+  // Même un clic immobile ne doit plus traverser vers l'élément HTML dessous.
+  let resizeClickGuard=null;
+  function guardElementResizeClick(x,y){
+    resizeClickGuard={x,y,until:performance.now()+650};
+  }
+  // Le gestionnaire de sélection du document (chargé AVANT ce fragment)
+  // consulte cette garde AVANT son propre hit-test. Le click ne peut donc pas
+  // sélectionner une cible HTML avant d'être neutralisé.
+  function isGuardedResizeClick(e){
+    const g=resizeClickGuard;
+    if(!g||performance.now()>g.until){resizeClickGuard=null;return false;}
+    if(e.detail===0||isBuilder(e.target)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return false;
+    return Math.hypot(e.clientX-g.x,e.clientY-g.y)<=14;
+  }
+  // V0.8.33: capture une géométrie de référence immuable. On ne relit jamais
+  // la taille finale depuis getComputedStyle pendant l'application du geste.
+  function snapshotGesture(el){
+    const cs=getComputedStyle(el),r=pageOverlayRect(el),zoom=pageZoom/100;
+    const original={};['position','left','top','width','height','transition'].forEach(function(prop){original[prop]={value:el.style.getPropertyValue(prop),priority:el.style.getPropertyPriority(prop)};});
+    const dimension=function(prop,fallback){const n=parseFloat(typeof cs.getPropertyValue==='function'?cs.getPropertyValue(prop):cs[prop]);return Number.isFinite(n)&&n>0?n:fallback;};
+    return {el,position:cs.position||'static',left:parseFloat(cs.left)||0,top:parseFloat(cs.top)||0,
+      width:dimension('width',r.width/zoom),height:dimension('height',r.height/zoom),
+      minWidth:Math.max(12,parseFloat(cs.minWidth)||0),minHeight:Math.max(12,parseFloat(cs.minHeight)||0),
+      rect:{left:r.left,top:r.top,width:r.width,height:r.height},
+      // Les images, SVG et vidéos peuvent recalculer automatiquement l'autre axe.
+      // L'axe orthogonal doit rester fixe lorsqu'une poignée latérale est utilisée.
+      replaced:/^(IMG|VIDEO|CANVAS|SVG|IFRAME)$/.test(el.tagName),styleOriginallyAbsent:!el.hasAttribute('style'),original};
+  }
+  function restoreGestureEntries(entries){
+    (entries||[]).forEach(function(item){
+      Object.keys(item.original).forEach(function(prop){const old=item.original[prop];if(old.value)item.el.style.setProperty(prop,old.value,old.priority);else item.el.style.removeProperty(prop);});
+      // Le preview ne doit pas laisser un attribut style="" sur un élément qui
+      // n'en avait pas avant le geste, sans effacer les autres styles du site.
+      if(item.styleOriginallyAbsent&&item.el.style.length===0)item.el.removeAttribute('style');
+    });
+  }
+  // Calcul pur des dimensions. Un seul axe est modifié par une poignée latérale.
+  function gestureResizeGeometry(item,corner,dx,dy,zoom){
+    const factor=zoom/100||1,left=corner.includes('l'),top=corner.includes('t');
+    const horizontal=/[lr]/.test(corner),vertical=/[tb]/.test(corner);
+    // Ne jamais laisser le côté manipulé traverser le côté opposé.
+    // Une borne dans les unités CSS conserve le même résultat à tout zoom.
+    const minWidth=Math.max(12,Number(item.minWidth)||0);
+    const minHeight=Math.max(12,Number(item.minHeight)||0);
+    const width=horizontal?Math.max(minWidth,item.width+(left?-dx:dx)/factor):item.width;
+    const height=vertical?Math.max(minHeight,item.height+(top?-dy:dy)/factor):item.height;
+    return {width,height,horizontal,vertical,left: left?item.left+(item.width-width):item.left,
+      top:top?item.top+(item.height-height):item.top,fromLeft:left,fromTop:top};
+  }
+  function gestureResizeChanges(item,corner,g){
+    const changes=[];
+    if(g.horizontal)changes.push({property:'width',value:g.width+'px'});
+    if(g.vertical)changes.push({property:'height',value:g.height+'px'});
+    // Une dimension auto sur un élément remplacé dépend de l'autre dimension.
+    // La figer uniquement si l'utilisateur tire une poignée sur UN axe.
+    if(item.replaced&&g.horizontal&&!g.vertical)changes.push({property:'height',value:item.height+'px'});
+    if(item.replaced&&g.vertical&&!g.horizontal)changes.push({property:'width',value:item.width+'px'});
+    if(g.fromLeft||g.fromTop){
+      changes.push({property:'position',value:item.position==='static'?'relative':item.position});
+      if(g.fromLeft)changes.push({property:'left',value:g.left+'px'});
+      if(g.fromTop)changes.push({property:'top',value:g.top+'px'});
+    }
+    return changes;
+  }
+  function applyGesturePreview(item,changes){
+    // Aucune transition animée du site pendant le drag. La transition
+    // d'origine est restaurée après le rafraîchissement CSS atomique.
+    item.el.style.setProperty('transition','none','important');
+    changes.forEach(function(change){item.el.style.setProperty(change.property,change.value,'important');});
+  }
+  function gestureSelectionRoots(){
+    const all=selectionTargets().filter(el=>document.contains(el)&&el!==document.body&&el!==document.documentElement);
+    return all.filter(el=>!all.some(other=>other!==el&&other.contains(el)));
+  }
+  function makeGestureGhosts(kind){
+    groupBefore.replaceChildren();groupBefore.classList.remove('fade');
+    const elements=(kind==='move'?selectionTargets():[STATE.selected]);
+    elements.forEach(function(el){if(!el||!document.contains(el))return;const r=pageOverlayRect(el);const ghost=document.createElement('div');ghost.className='ghost';
+      ghost.style.left=r.left+'px';ghost.style.top=r.top+'px';ghost.style.width=r.width+'px';ghost.style.height=r.height+'px';groupBefore.appendChild(ghost);
+    });
+    groupBefore.classList.add('show');
+    beforeBox.style.display='none';
+  }
+  function hideGestureGhosts(){
+    if(!groupBefore.classList.contains('show'))return;
+    groupBefore.classList.add('fade');setTimeout(function(){groupBefore.classList.remove('show','fade');groupBefore.replaceChildren();},165);
+  }
+  function gestureSource(){
+    const sheets=collectStyleCandidates('__vwb_gesture__').sheets||[];
+    const css=sheets.filter(function(s){return s.kind==='external'&&s.href;});
+    return css.length?{kind:'external',href:css[css.length-1].href}:{kind:'html-style'};
+  }
+  function gestureUniqueSelector(el){
+    if(!el||!document.contains(el))return '';
+    // La sélection JS possède désormais un sélecteur de classe positionnel sûr
+    // (V0.8.49). Les gestes doivent employer exactement la même stratégie.
+    const candidates=el.hasAttribute('data-vwb-node')
+      ? [uniqueSelector(el),stableDynamicSelector(el)]
+      : [stableDynamicSelector(el),groupedDynamicSelector(el)];
+    for(const selector of candidates){
+      if(!selector)continue;
+      try{if(document.querySelectorAll(selector).length===1&&document.querySelector(selector)===el)return selector;}
+      catch(_){}
+    }
+    return '';
+  }
+  function rejectGesture(entries,message){
+    // Même en cas de refus AVANT la requête /__vwb/gesture, les styles inline
+    // temporaires doivent revenir à leur état exact (valeur ET priorité).
+    restoreGestureEntries(entries);
+    if(message)notice.textContent=message;
+    refreshFields();updateBox();
+    return false;
+  }
+  async function commitGesture(entries,label,previews){
+    if(PHP_PREVIEW){if(!canPhpGesture()||entries.length!==1||entries[0].el!==STATE.selected)return rejectGesture(previews,'Geste PHP : règle unique et non conditionnelle nécessaire.');gestureCommitting=true;try{return await commitPhpCss(entries[0].changes,label);}finally{restoreGestureEntries(previews);gestureCommitting=false;refreshFields();updateBox();}}
+    if(gestureCommitting)return rejectGesture(previews,'⚠ Un autre geste est encore en cours.');
+    const items=[];
+    for(const entry of entries){
+      const selector=gestureUniqueSelector(entry.el);
+      if(!selector)return rejectGesture(previews,'⚠ '+labelFor(entry.el)+' : sélecteur CSS non unique ; geste annulé.');
+      items.push({selector,changes:entry.changes});
+    }
+    if(!items.length)return rejectGesture(previews);
+    gestureCommitting=true;
+    let saved=false,styleSynchronized=false,sourceKind='external';
+    try{
+      const source=gestureSource();sourceKind=source.kind;
+      const result=await postJson('/__vwb/gesture',{items,source,label});
+      markSelfVersion(result);syncHistoryButtons(result);
+      if(!result.ok){notice.textContent='⚠ '+(result.error||'Impossible d’enregistrer le geste.');return false;}
+      saved=true;
+      notice.textContent='✓ '+label+' · '+items.length+' cible(s) · 1 étape Annuler';
+      if(source.kind==='external'){
+        // IMPORTANT : on garde la prévisualisation jusqu'à ce que la nouvelle
+        // feuille CSS soit effectivement chargée. Jamais de retour avant save.
+        await refreshExternalSheet(source.href,result.version);
+      }else{
+        // Le serveur retourne le texte exact du bloc CSS APRES l'écriture
+        // (y compris formatOnSave). Le mettre à jour dans le document actif :
+        // aucun reload de l'iframe, aucun console.clear(), état JS préservé.
+        if(typeof result.gestureCssText==='string'){
+          let style=document.head.querySelector('style[data-vwb-gesture-rules="1"]');
+          if(!style){style=document.createElement('style');style.setAttribute('data-vwb-gesture-rules','1');document.head.appendChild(style);}
+          style.textContent=result.gestureCssText;
+          styleSynchronized=true;
+        }else{
+          notice.textContent='⚠ Geste enregistré ; synchronisation CSS indisponible (rafraîchissement manuel possible).';
+        }
+      }
+      return true;
+    }catch(error){
+      notice.textContent='⚠ Geste non enregistré : '+String(error&&error.message||error);
+      return false;
+    }finally{
+      // Désormais, le CSS externe ET le CSS intégré sont synchronisés dans
+      // l'aperçu avant d'enlever les propriétés inline transitoires du geste.
+      if(!saved||sourceKind==='external'||styleSynchronized){
+        restoreGestureEntries(previews||[]);
+        refreshFields();updateBox();
+      }else if(previews&&previews.length){
+        // Réponse inattendue : conserver temporairement la prévisualisation.
+        // Pas de reload automatique pouvant vider la console du projet.
+        setTimeout(function(){restoreGestureEntries(previews);refreshFields();updateBox();},1100);
+      }
+      gestureCommitting=false;
+    }
+  }
+  function movePreview(dx,dy){
+    if(!groupMove)return;
+    groupMove.dx=dx;groupMove.dy=dy;
+    const factor=pageZoom/100;
+    groupMove.entries.forEach(function(item){
+      applyGesturePreview(item,[{property:'position',value:item.position==='static'?'relative':item.position},{property:'left',value:(item.left+dx/factor)+'px'},{property:'top',value:(item.top+dy/factor)+'px'}]);
+    });
+    updateBox();
+  }
+  function startGestureBase(e,kind){
+    const cs=getComputedStyle(STATE.selected),r=pageOverlayRect(STATE.selected);
+    STATE.sx=e.clientX;STATE.sy=e.clientY;STATE.startLeft=parseFloat(cs.left)||0;STATE.startTop=parseFloat(cs.top)||0;
+    STATE.startWidth=parseFloat(cs.width)||r.width/(pageZoom/100);STATE.startHeight=parseFloat(cs.height)||r.height/(pageZoom/100);
+    STATE.startPosition=cs.position||'static';STATE.suppressNextClick=true;STATE.clickCycle=null;gesturePointerId=e.pointerId;makeGestureGhosts(kind);
+  }
+  box.querySelectorAll('.h,.edge').forEach(function(handle){
+    handle.addEventListener('pointerenter',function(e){
+      if(!box.classList.contains('__vwb_resize_interactive')||!STATE.selected)return;
+      const dot=resizeHandleDot(handle);
+      if(!STATE.resizing&&dot)dot.classList.add('__vwb_handle_hot');
+      showGestureHint('↔','Redimensionner depuis le '+cornerName(handle.dataset.corner),e.clientX,e.clientY);
+    });
+    handle.addEventListener('pointerleave',function(){
+      // Pendant un redimensionnement, la poignée active reste éclairée
+      // même si le pointeur quitte son segment ou son point d'origine.
+      if(STATE.resizing)return;
+      const dot=resizeHandleDot(handle);if(dot)dot.classList.remove('__vwb_handle_hot');
+      hideGestureHint();
+    });
+    handle.addEventListener('pointerdown',function(e){
+      if(e.button!==0||!canVisualGesture()||STATE.textEditing||!STATE.selected||gestureCommitting||historyActionBusy||historyPopupBusy)return;
+      e.preventDefault();e.stopPropagation();
+      if(selectionTargets().length>1){notice.textContent='Redimensionnement réservé à un seul élément.';return;}
+      if(gestureRootBlocked()){notice.textContent='Le canevas ne peut pas être redimensionné.';return;}
+      if(!PHP_PREVIEW&&!gestureUniqueSelector(STATE.selected)){
+        notice.textContent='⚠ '+labelFor(STATE.selected)+' : sélecteur CSS non unique ; redimensionnement non démarré.';
+        return;
+      }
+      guardElementResizeClick(e.clientX,e.clientY);
+      startGestureBase(e,'resize');resizeGestureState=snapshotGesture(STATE.selected);STATE.resizing=true;STATE.resizeCorner=handle.dataset.corner||'br';
+      box.classList.add('__vwb_resize_ready');setActiveResizeHandle(handle);try{handle.setPointerCapture(e.pointerId);}catch(_){}
+      showGestureHint('↔','Redimensionnement · '+cornerName(STATE.resizeCorner),e.clientX,e.clientY);
+    });
+  });
+  document.addEventListener('pointerdown',function(e){
+    if(e.button!==0||!canInspect()||(!canVisualGesture()&&!(PHP_PREVIEW&&INSPECT_ONLY))||STATE.textEditing||!e.altKey||e.shiftKey||!STATE.selected||gestureCommitting||historyActionBusy||historyPopupBusy)return;
+    // L'overlay orange peut recouvrir un élément très fin. Utiliser le vrai
+    // hit-test de la page, sans accepter un clic sur les commandes VWB.
+    const physicalTarget=vwbEventTarget(e);
+    if(isBuilder(physicalTarget)&&!box.contains(physicalTarget))return;
+    // Ne JAMAIS recalculer la cible au pointage pour initier un déplacement.
+    // Une zone recouverte, un titre très fin ou le calque orange peuvent donner
+    // une cible différente de celle explicitement sélectionnée par l'utilisateur.
+    const selectedHere=selectionTargets().some(function(el){
+      if(!el||!document.contains(el))return false;
+      const r=pageOverlayRect(el);
+      return r.width>0&&r.height>0&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+    });
+    if(!selectedHere){
+      // Alt+clic hors sélection ne doit pas cycler vers un autre élément.
+      notice.textContent='Pour déplacer, commence le geste dans le cadre orange de la sélection.';
+      return;
+    }
+    if(gestureRootBlocked()){e.preventDefault();e.stopPropagation();notice.textContent='Impossible de déplacer le canevas racine.';return;}
+    if(!canVisualGesture()){
+      if(PHP_PREVIEW&&INSPECT_ONLY){e.preventDefault();e.stopPropagation();STATE.suppressNextClick=true;notice.textContent='⚠ Déplacement impossible · '+(phpGestureBlockReason()||'Règle CSS non modifiable.');}
+      return;
+    }
+    const roots=gestureSelectionRoots();
+    const unsupported=PHP_PREVIEW?null:roots.find(el=>!gestureUniqueSelector(el));
+    if(unsupported||!roots.length){
+      e.preventDefault();e.stopPropagation();
+      notice.textContent='⚠ '+(unsupported?labelFor(unsupported)+' : ':'')+'sélecteur CSS non unique ; déplacement non démarré.';
+      return;
+    }
+    e.preventDefault();e.stopPropagation();STATE.altHeld=true;STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;
+    startGestureBase(e,'move');
+    groupMove={entries:roots.map(snapshotGesture),dx:0,dy:0};STATE.dragging=true;
+    document.documentElement.classList.remove('__vwb_alt_grab');
+    document.documentElement.classList.add('__vwb_alt_dragging','__vwb_alt_move');
+    STATE.selected.classList.add('__vwb_move_dragging');
+    // La cible du geste est STATE.selected, pas le nouveau hit-test au pointeur.
+    try{(e.target.setPointerCapture?e.target:STATE.selected).setPointerCapture(e.pointerId);}catch(_){}
+    showGestureHint(IS_MAC?'⌥':'Alt','Déplacement · 0 × 0 px',e.clientX,e.clientY);
+  },true);
+  document.addEventListener('pointermove',function(e){
+    if(!STATE.selected||gesturePointerId!==e.pointerId)return;
+    if(e.pointerType==='mouse'&&e.buttons===0){void finishElementGesture(e);return;}
+    STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;
+    const dx=e.clientX-STATE.sx,dy=e.clientY-STATE.sy;
+    if(STATE.dragging){movePreview(dx,dy);showGestureHint(IS_MAC?'⌥':'Alt','Déplacement de '+selectionTargets().length+' élément(s) · '+Math.round(dx)+' × '+Math.round(dy)+' px',e.clientX,e.clientY);}
+    if(STATE.resizing&&resizeGestureState){
+      const item=resizeGestureState,c=STATE.resizeCorner||'br';
+      const g=gestureResizeGeometry(item,c,dx,dy,pageZoom);
+      item.previewGeometry=g;
+      applyGesturePreview(item,gestureResizeChanges(item,c,g));
+      const r=pageOverlayRect(item.el);
+      updateBox();showGestureHint('↔',cornerName(c)+' · '+Math.round(r.width)+' × '+Math.round(r.height)+' px',e.clientX,e.clientY);
+    }
+  },true);
+  async function finishElementGesture(e){
+    if(gesturePointerId!==e.pointerId)return;
+    gesturePointerId=null;
+    document.documentElement.classList.remove('__vwb_alt_dragging');
+    if(STATE.dragging){
+      STATE.dragging=false;if(STATE.selected)STATE.selected.classList.remove('__vwb_move_dragging');
+      const move=groupMove;groupMove=null;
+      if(move){
+        const entries=move.entries.map(function(item){return{el:item.el,changes:[{property:'position',value:item.position==='static'?'relative':item.position},{property:'left',value:(item.left+move.dx/(pageZoom/100))+'px'},{property:'top',value:(item.top+move.dy/(pageZoom/100))+'px'}]};});
+        hideGestureGhosts();
+        if(Math.hypot(move.dx,move.dy)>=2)await commitGesture(entries,entries.length>1?'Déplacement multiple':'Déplacement visuel',move.entries);
+        else restoreGestureEntries(move.entries);
+      }
+      hideGestureHint();refreshFields();updateBox();syncGestureAffordance();
+    }
+    if(STATE.resizing&&resizeGestureState){
+      const item=resizeGestureState,c=STATE.resizeCorner||'br';
+      const g=item.previewGeometry;
+      const changes=g?gestureResizeChanges(item,c,g):[];
+      const changed=!!g&&(Math.abs(g.width-item.width)>=1||Math.abs(g.height-item.height)>=1||Math.abs(g.left-item.left)>=1||Math.abs(g.top-item.top)>=1);
+      // Garder la zone protégée jusqu'au clic natif de pointerup, même si le
+      // cadre a changé de position sous le pointeur.
+      guardElementResizeClick(e.clientX,e.clientY);
+      STATE.resizing=false;STATE.resizeCorner='';resizeGestureState=null;clearActiveResizeHandle();hideGestureGhosts();
+      if(changed)await commitGesture([{el:item.el,changes}], 'Redimensionnement visuel',[item]);
+      else restoreGestureEntries([item]);
+      hideGestureHint();refreshFields();updateBox();syncGestureAffordance();
+    }
+  }
+  document.addEventListener('pointerup',finishElementGesture,true);
+  window.addEventListener('pointerup',finishElementGesture,true);
+  document.addEventListener('pointercancel',function(e){if(gesturePointerId!==e.pointerId)return;gesturePointerId=null;if(groupMove)restoreGestureEntries(groupMove.entries);if(resizeGestureState)restoreGestureEntries([resizeGestureState]);groupMove=null;resizeGestureState=null;STATE.dragging=false;STATE.resizing=false;STATE.resizeCorner='';clearActiveResizeHandle();document.documentElement.classList.remove('__vwb_alt_dragging','__vwb_alt_grab');hideGestureGhosts();hideGestureHint();updateBox();},true);
+  addEventListener('blur',function(){if(!STATE.dragging&&!STATE.resizing)return;if(groupMove)restoreGestureEntries(groupMove.entries);if(resizeGestureState)restoreGestureEntries([resizeGestureState]);groupMove=null;resizeGestureState=null;gesturePointerId=null;STATE.dragging=false;STATE.resizing=false;clearActiveResizeHandle();document.documentElement.classList.remove('__vwb_alt_dragging','__vwb_alt_grab');hideGestureGhosts();updateBox();});
+  addEventListener('scroll',updateBox,true);addEventListener('resize',function(){updateBox();updateTextbar();});
+
+  document.addEventListener('selectionchange',function(){if(STATE.textEditing&&!linkPanel.classList.contains('open')){captureTextRange();updateTextbar();syncTextFormatButtons();}});
+  document.addEventListener('keyup',function(e){if(STATE.textEditing&&!isBuilder(e.target))syncTextFormatButtons();},true);
+  document.addEventListener('input',function(e){if(STATE.textEditing&&STATE.selected&&STATE.selected.contains(e.target))syncTextFormatButtons();},true);
+

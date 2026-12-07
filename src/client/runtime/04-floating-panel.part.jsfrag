@@ -1,0 +1,812 @@
+  function clampFab(left,top){const w=vwbFab.offsetWidth||62,h=vwbFab.offsetHeight||36,pad=NATIVE_DM?0:8;return{left:Math.max(pad,Math.min(innerWidth-w-pad,left)),top:Math.max(pad,Math.min(innerHeight-h-pad,top))};}
+  function defaultFabPosition(){return clampFab(innerWidth-(vwbFab.offsetWidth||62)-16,innerHeight-(vwbFab.offsetHeight||36)-16);}
+  function loadFabPosition(){try{const p=JSON.parse(localStorage.getItem('__vwb_fab_pos')||'null');if(p&&Number.isFinite(p.left)&&Number.isFinite(p.top))return clampFab(p.left,p.top);}catch(_){}return defaultFabPosition();}
+  function placeFab(pos){pos=pos||loadFabPosition();pos=clampFab(pos.left,pos.top);vwbFab.style.left=pos.left+'px';vwbFab.style.top=pos.top+'px';vwbFab.style.right='';vwbFab.style.bottom='';return pos;}
+  function saveFabPosition(){try{localStorage.setItem('__vwb_fab_pos',JSON.stringify({left:parseFloat(vwbFab.style.left)||0,top:parseFloat(vwbFab.style.top)||0}));}catch(_){}}
+  function savePanelHidden(hidden){
+    try{localStorage.setItem('__vwb_panel_hidden_v1',hidden?'1':'0');}catch(_){}
+    try{sessionStorage.setItem('__vwb_panel_hidden_v1',hidden?'1':'0');}catch(_){}
+  }
+  function positionFabTooltip(){
+    if(!vwbFabTooltip.classList.contains('show')||STATE.fabDragging)return;
+    const r=vwbFab.getBoundingClientRect();
+    const width=vwbFabTooltip.offsetWidth||152, height=vwbFabTooltip.offsetHeight||31;
+    const left=Math.max(8,Math.min(innerWidth-width-8,r.left+r.width/2-width/2));
+    let top=r.top-height-7; if(top<8)top=Math.min(innerHeight-height-8,r.bottom+7);
+    vwbFabTooltip.style.left=Math.round(left)+'px';vwbFabTooltip.style.top=Math.round(top)+'px';
+  }
+  function showFabTooltip(){if(!STATE.hidden||STATE.fabDragging)return;vwbFabTooltip.classList.add('show');positionFabTooltip();}
+  function hideFabTooltip(){vwbFabTooltip.classList.remove('show');}
+  // Bootstrap de la visibilité sans animation : aucun panneau réapparu après reload.
+  if(SAVED_PANEL_HIDDEN){root.style.display='none';vwbFab.style.display='flex';vwbFab.style.opacity='1';placeFab();}
+  function hideVwbAnimated(){
+    if(IDLE_DM||STATE.hidden)return;closeSearch(false);hideNotice(true);hideChildExplorer();hideCrumbMenu();hideSmartTooltip();hideHoverInfo();clearHover();hideGestureHint();/* Sélection conservée : masquer la barre n'interrompt ni l'inspection ni l'édition. */
+    STATE.hidden=true;savePanelHidden(true);opacityAvatar.style.display='none';
+    categorySelectionIndicator.classList.remove('__vwb_indicator_ready');
+    categoryIndicatorPlaced=false;smoothZoomDetach();vwbFab.setAttribute('aria-label','Afficher Visual Web Builder');const pos=placeFab();vwbFab.style.display='flex';if(NATIVE_DM)placeFab(pos);vwbFab.style.opacity='0';const rr=root.getBoundingClientRect(),fr=vwbFab.getBoundingClientRect();const dx=(fr.left+fr.width/2)-(rr.left+rr.width/2),dy=(fr.top+fr.height/2)-(rr.top+rr.height/2);
+    if(STATE.hideAnimation){try{STATE.hideAnimation.cancel();}catch(_){}}
+    // Animate relative to the currently selected transparency, never through 100%.
+    const retainedOpacity=effectiveInterfaceOpacity(root);
+    const anim=root.animate([{transform:'translateX(-50%) translate(0px,0px) scale(1)',opacity:retainedOpacity},{transform:'translateX(-50%) translate('+dx+'px,'+dy+'px) scale(.055)',opacity:retainedOpacity*.08}],{duration:330,easing:'cubic-bezier(.2,.78,.2,1)',fill:'forwards'});STATE.hideAnimation=anim;
+    anim.onfinish=function(){if(STATE.hideAnimation!==anim)return;STATE.hideAnimation=null;root.style.display='none';try{anim.cancel();}catch(_){}vwbFab.style.opacity='1';vwbFab.animate([{transform:'scale(.72)',opacity:.3},{transform:'scale(1)',opacity:1}],{duration:170,easing:'cubic-bezier(.2,.8,.3,1)'});};
+  }
+  function showVwbAnimated(){
+    if(IDLE_DM||!STATE.hidden)return;hideFabTooltip();const fr=vwbFab.getBoundingClientRect();root.style.display='block';root.style.visibility='hidden';const rr=root.getBoundingClientRect();root.style.visibility='';const dx=(fr.left+fr.width/2)-(rr.left+rr.width/2),dy=(fr.top+fr.height/2)-(rr.top+rr.height/2);STATE.hidden=false;savePanelHidden(false);vwbFab.style.display='none';smoothZoomReattach();
+    if(STATE.hideAnimation){try{STATE.hideAnimation.cancel();}catch(_){}}
+    // Do not override root's user opacity while the floating toolbar reopens.
+    const retainedOpacity=effectiveInterfaceOpacity(root);
+    const anim=root.animate([{transform:'translateX(-50%) translate('+dx+'px,'+dy+'px) scale(.055)',opacity:retainedOpacity*.08},{transform:'translateX(-50%) translate(0px,0px) scale(1)',opacity:retainedOpacity}],{duration:350,easing:'cubic-bezier(.16,.82,.24,1)',fill:'forwards'});STATE.hideAnimation=anim;
+    // Keep the fully visible opacity glyph attached to the moving button from
+    // the beginning of the reopening, not just after the 350 ms animation.
+    // The avatar is still hidden immediately when the panel is being hidden.
+    followOpacityAvatarDuringTransition(440);
+    anim.onfinish=function(){if(STATE.hideAnimation!==anim)return;STATE.hideAnimation=null;try{anim.cancel();}catch(_){}syncSelectionClasses();renderBreadcrumbs();renderFields();updateBox();
+      // Recalcul après la fermeture du scale d'ouverture, sans slide parasite.
+      requestAnimationFrame(function(){requestAnimationFrame(function(){positionCategorySelectionIndicator(false);requestCategoryCenter();});});
+      scheduleOpacityAvatar();};
+  }
+  root.querySelector('#__vwb_hide').onclick=function(){hideVwbAnimated();};
+  const dmStartButton=root.querySelector('#__vwb_dm_start');
+  function dmPageName(){
+    const clean=value=>String(value||'').replace(/\\s+/g,' ').trim().slice(0,100);
+    if(NATIVE_DM)return clean(nativeState?.pageName);
+    const title=clean(document.title);if(title)return title;
+    try{const u=new URL(currentPreviewAddress());const file=u.pathname.split('/').filter(Boolean).pop();if(file){try{return clean(decodeURIComponent(file));}catch(_){return clean(file);}}if(u.hostname)return clean(u.hostname);}catch(_){}
+    return '';
+  }
+  function syncDmButtonLabel(){
+    if(!dmStartButton)return;
+    const name=dmPageName(),label=NATIVE_DM?(name?'Rattacher VWB à '+name:'Rattacher VWB au site web'):(name?'Détacher VWB de '+name:'Détacher VWB du site web');
+    if(dmStartButton.getAttribute('aria-label')!==label){dmStartButton.setAttribute('aria-label',label);dmStartButton.setAttribute('title',label);}
+  }
+  if(dmStartButton)dmStartButton.addEventListener('click',function(e){
+    if(!e.isTrusted||vwbUiHost.classList.contains('__vwb_dm_detached')||dmReplay)return;
+    hideActionTooltip();if(NATIVE_DM){window.parent.postMessage({__vwbNativeClose:true},'*');return;}window.parent.postMessage({__vwbHost:'dm-open-request'},'*');
+  });
+  let fabDrag=null;
+  vwbFab.addEventListener('click',()=>{if(dmReplay&&STATE.hidden)showVwbAnimated();});
+  vwbFab.addEventListener('pointerenter',showFabTooltip);
+  vwbFab.addEventListener('pointerleave',hideFabTooltip);
+  vwbFab.addEventListener('focusin',showFabTooltip);
+  vwbFab.addEventListener('focusout',hideFabTooltip);
+  vwbFab.addEventListener('pointerdown',function(e){hideFabTooltip();e.preventDefault();e.stopPropagation();const r=vwbFab.getBoundingClientRect();fabDrag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};STATE.fabDragging=true;vwbFab.classList.add('dragging');try{vwbFab.setPointerCapture(e.pointerId);}catch(_){}});
+  vwbFab.addEventListener('pointermove',function(e){if(!fabDrag||e.pointerId!==fabDrag.id)return;const dx=e.clientX-fabDrag.x,dy=e.clientY-fabDrag.y;if(Math.hypot(dx,dy)>3)fabDrag.moved=true;placeFab({left:fabDrag.left+dx,top:fabDrag.top+dy});});
+  vwbFab.addEventListener('pointerup',function(e){if(!fabDrag||e.pointerId!==fabDrag.id)return;const moved=fabDrag.moved;fabDrag=null;STATE.fabDragging=false;vwbFab.classList.remove('dragging');saveFabPosition();try{vwbFab.releasePointerCapture(e.pointerId);}catch(_){}if(!moved)showVwbAnimated();});
+  vwbFab.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();placeFab(defaultFabPosition());saveFabPosition();});
+  addEventListener('resize',function(){if(vwbFab.style.display!=='none'){placeFab();positionFabTooltip();}});
+  root.querySelector('#__vwb_pseudo').onchange = function(e){ STATE.pseudo=e.target.value; try{sessionStorage.setItem('__vwb_pseudo',STATE.pseudo);}catch(_){} STATE.preview={}; renderPreviewRule(); refreshFields(); };
+  root.querySelector('#__vwb_media').onchange = function(e){ STATE.media=e.target.value; try{sessionStorage.setItem('__vwb_media',STATE.media);}catch(_){} STATE.preview={}; renderPreviewRule(); refreshFields(); };
+  undoBtn.onclick=function(){performHistory('undo');};
+  redoBtn.onclick=function(){performHistory('redo');};
+  // Aperçus instantanés de l'historique au clic droit sur ↶ / ↷.
+  let historyPopupBusy=false,historyActionBusy=false;
+  let historyPopupKind=null,historyPopupAnchor=null,historyPopupStamp='',historyPopupGeneration=0,historyPopupUpdating=false,historyPopupCloseTimer=0,historyNativeRequestedAt=0;
+  const historyCursor={x:-1,y:-1};
+  function highlightHistoryRange(list,index){list.querySelectorAll('button').forEach(function(row,j){row.classList.toggle('vwb-range-preview',index>=0&&j<=index);});}
+  function syncHistoryRangeUnderMouse(list){
+    if(!historyPopup.classList.contains('open')||historyCursor.x<0)return;
+    const bounds=list.getBoundingClientRect(),x=historyCursor.x,y=historyCursor.y;
+    if(x<bounds.left||x>bounds.right||y<bounds.top||y>bounds.bottom){highlightHistoryRange(list,-1);return;}
+    const hit=vwbUiHitAt(x,y)||document.elementFromPoint(x,y);const row=hit&&hit.closest&&hit.closest('#__vwb_history_popup .items button');
+    const buttons=Array.from(list.querySelectorAll('button'));
+    highlightHistoryRange(list,row?buttons.indexOf(row):-1);
+  }
+  function closeHistoryPopup(restoreTip,immediate=false){
+    const oldAnchor=historyPopupAnchor,wasOpen=historyPopup.classList.contains('open');if(!wasOpen&&!immediate)return;historyPopupGeneration++;historyPopupKind=null;historyPopupAnchor=null;historyPopupStamp='';clearTimeout(historyPopupCloseTimer);
+    historyPopup.classList.remove('open','opening');
+    if(wasOpen&&!immediate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){historyPopup.classList.add('closing');historyPopupCloseTimer=setTimeout(()=>{if(!historyPopupKind){historyPopup.classList.remove('closing');historyPopup.replaceChildren();}},180);}
+    else{historyPopup.classList.remove('closing');historyPopup.replaceChildren();}
+    if(restoreTip&&oldAnchor)restoreActionTipIfHovered(oldAnchor);
+  }
+  function historyRangeToken(rows,steps){return JSON.stringify(rows.slice(0,steps).map(x=>[Number(x.index),Number(x.at)||0]));}
+  async function jumpToHistory(kind,steps){
+    if(NATIVE_DM){const rows=(nativeState?.historyItems||[]).filter(x=>kind==='undo'?x.active:!x.active);if(kind==='redo')rows.reverse();const token=historyRangeToken(rows,steps);if(nativeSend('history-jump',{direction:kind,steps,value:token}))closeHistoryPopup(false);return;}
+    if(historyPopupBusy||historyActionBusy||gestureCommitting||STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||(!STATE.edit&&!(PHP_PREVIEW&&INSPECT_ONLY)))return;
+    historyPopupBusy=true;closeHistoryPopup();clearCrumbPreview();clearDomSearchPointerHighlight();const view=captureVwbViewState();
+    let completed=0,last=null;
+    for(let index=0;index<steps;index++){
+      const result=await postJson('/__vwb/'+kind,{});
+      syncHistoryButtons(result);
+      if(!result.ok){notice.textContent='⚠ '+(result.error||'Historique non disponible');break;}
+      completed++;last=result;markSelfVersion(result);
+    }
+    historyPopupBusy=false;
+    if(!completed)return;
+    notice.textContent=(kind==='undo'?'↶ ':'↷ ')+completed+' modification'+(completed>1?'s':'')+' '+(kind==='undo'?'annulée'+(completed>1?'s':''):'rétablie'+(completed>1?'s':''));
+    // Recharger en une seule fois : chaque action peut concerner un fichier différent.
+    try{sessionStorage.setItem('__vwb_restore_view',JSON.stringify(view));}catch(_){}
+    setTimeout(function(){reloadVwbPage();},100);
+  }
+  async function refreshHistoryPopup(force){
+    if(!historyPopupKind||!historyPopupAnchor?.isConnected||historyPopupUpdating)return;
+    historyPopupUpdating=true;
+    const generation=historyPopupGeneration;
+    try{
+      const result=NATIVE_DM?{items:historyPopupKind==='nav-back'?nativeState?.navBackItems||[]:historyPopupKind==='nav-forward'?nativeState?.navForwardItems||[]:nativeState?.historyItems||[]}:historyPopupKind==='nav-back'||historyPopupKind==='nav-forward'?{items:navHistoryItems(historyPopupKind==='nav-back'?-1:1).map(function(it,i){return{index:Number(it.value),active:true,label:it.label,file:normalizedNavEntry(NAV.items[Number(it.value)]).url,line:0,at:NAV.items[Number(it.value)]?.at||Date.now()};})}:await getJson('/__vwb/history');
+      if(generation!==historyPopupGeneration||!historyPopupKind||!historyPopupAnchor?.isConnected)return;
+      const kind=historyPopupKind;
+      const stamp=JSON.stringify({kind:kind,loaded:!NATIVE_DM||kind.startsWith('nav-')||Array.isArray(nativeState?.historyItems),items:(result.items||[]).map(function(i){return [i.index,i.active,i.label,i.file,i.line,i.at];})});
+      if(!force&&historyPopupStamp===stamp)return;
+      historyPopupStamp=stamp;
+      const previousScroll=historyPopup.querySelector('.items')?.scrollTop||0;
+      historyPopup.replaceChildren();
+      const heading=document.createElement('div');heading.className='head';
+      heading.textContent=kind==='undo'?'↶ Annuler des modifications':kind==='redo'?'↷ Rétablir des modifications':kind==='nav-back'?'← Pages précédentes':'→ Pages suivantes';
+      const hint=document.createElement('small');hint.textContent='Liste actualisée en direct';heading.appendChild(hint);
+      historyPopup.appendChild(heading);
+      const list=document.createElement('div');list.className='items';historyPopup.appendChild(list);
+      let items=(result.items||[]).filter(function(item){return kind==='undo'?item.active:kind==='redo'?!item.active:true;});
+      if(kind==='redo')items.reverse();
+      items=items.slice(0,30);
+      if(!items.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=NATIVE_DM&&!kind.startsWith('nav-')&&!Array.isArray(nativeState?.historyItems)?'Chargement de l’historique…':kind==='undo'?'Aucune modification à annuler':kind==='redo'?'Aucune modification à rétablir':'Aucune page dans cet historique';list.appendChild(empty);}
+      else items.forEach(function(item,i){
+        const row=document.createElement('button');row.type='button';row.setAttribute('role','menuitem');
+        const count=document.createElement('span');count.className='index';count.textContent=String(i+1);
+        const body=document.createElement('span');body.className='body';
+        const title=document.createElement('span');title.className='name';title.textContent=item.label||'Modification';
+        const meta=document.createElement('span');meta.className='meta';meta.textContent=(item.file||'fichier')+(item.line?':'+item.line:'')+' · '+historyRelativeTime(item.at);
+        body.append(title,meta);row.append(count,body);
+        row.dataset.rangeIndex=String(i);
+        row.addEventListener('pointerenter',function(event){historyCursor.x=event.clientX;historyCursor.y=event.clientY;highlightHistoryRange(list,i);});
+        row.onclick=function(){if(kind==='nav-back'||kind==='nav-forward'){if(NATIVE_DM){if(nativeSend('nav-to',{target:item.index,value:item.file}))closeHistoryPopup();}else{closeHistoryPopup();goNavTo(item.index);}}else jumpToHistory(kind,i+1);};list.appendChild(row);
+      });
+      list.addEventListener('pointermove',function(event){historyCursor.x=event.clientX;historyCursor.y=event.clientY;syncHistoryRangeUnderMouse(list);});
+      list.addEventListener('scroll',function(){requestAnimationFrame(function(){syncHistoryRangeUnderMouse(list);});},{passive:true});
+      list.addEventListener('pointerleave',function(){historyCursor.x=-1;historyCursor.y=-1;highlightHistoryRange(list,-1);});
+      const foot=document.createElement('div');foot.className='foot';foot.textContent=(kind.startsWith('nav-')?'Historique de navigation':'Historique de la session VWB')+' · '+items.length+' étape(s) disponible(s)';historyPopup.appendChild(foot);
+      list.scrollTop=previousScroll;
+      requestAnimationFrame(function(){syncHistoryRangeUnderMouse(list);});
+      // Garder la place du menu stable pendant les Undo/Redo et repositionner si besoin.
+      const r=historyPopup.getBoundingClientRect(),a=historyPopupAnchor.getBoundingClientRect();
+      historyPopup.style.left=Math.round(Math.max(8,Math.min(innerWidth-r.width-8,a.right-r.width)))+'px';
+      historyPopup.style.top=Math.round(Math.max(8,a.top-r.height-8>=8?a.top-r.height-8:Math.min(innerHeight-r.height-8,a.bottom+8)))+'px';historyPopup.classList.add('opening');
+    }catch(_){/* Conserver la dernière liste si le serveur local répond lentement. */}
+    finally{historyPopupUpdating=false;}
+  }
+  function showHistoryPopup(kind,anchor){
+    // Un clic droit transfère l'attention à la fenêtre d'historique : aucun
+    // tooltip de la barre ne doit rester visible derrière cette fenêtre.
+    hideActionTooltip();
+    closeHistoryPopup(false,true);
+    historyPopupKind=kind;historyPopupAnchor=anchor;
+    vwbUiMount.appendChild(historyPopup);
+    historyPopup.classList.add('open');
+    if(NATIVE_DM&&!kind.startsWith('nav-')){historyNativeRequestedAt=Date.now();nativeSend('history-list');}
+    historyPopup.style.left='8px';historyPopup.style.top='8px';
+    void refreshHistoryPopup(true);
+  }
+  // Actualisation réelle, y compris lorsque Undo/Redo est déclenché par la barre
+  // ou le clavier pendant que le menu reste ouvert.
+  setInterval(function(){if(historyPopup.classList.contains('open')){if(NATIVE_DM&&historyPopupKind&&!historyPopupKind.startsWith('nav-')&&Date.now()-historyNativeRequestedAt>=1000){historyNativeRequestedAt=Date.now();nativeSend('history-list');}void refreshHistoryPopup(false);}},650);
+  [undoBtn,redoBtn,navBack,navForward].forEach(function(button){button.addEventListener('contextmenu',function(event){
+    event.preventDefault();event.stopImmediatePropagation();
+    const kind=button===undoBtn?'undo':button===redoBtn?'redo':button===navBack?'nav-back':'nav-forward';
+    if(historyPopup.classList.contains('open')&&historyPopupKind===kind&&historyPopupAnchor===button){hideActionTooltip();closeHistoryPopup(true);return;}
+    showHistoryPopup(kind,button);
+  });});
+  document.addEventListener('pointerdown',function(event){if(historyPopup.classList.contains('open')&&!vwbEventInside(event,historyPopup)&&!vwbEventInside(event,undoBtn)&&!vwbEventInside(event,redoBtn)&&!vwbEventInside(event,navBack)&&!vwbEventInside(event,navForward))closeHistoryPopup(false);},true);
+  document.addEventListener('keydown',function(event){if(event.key==='Escape'&&historyPopup.classList.contains('open'))closeHistoryPopup(true);},true);
+
+  // L'infobulle native title est volontairement remplacée pour tous les boutons
+  // de la barre de contrôle. Observer également leurs changements dynamiques.
+  let actionTipTimer=0,actionTipTarget=null,actionTipGeneration=0,versionGlowFrame=0,versionGlowStart=0;
+  const versionBadge=root.querySelector('#__vwb_brand_version');
+  let versionHoverPoint=null;
+  function versionActuallyHovered(){
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(versionBadge);
+    if(!versionHoverPoint||document.hidden||!versionBadge?.isConnected)return false;
+    const {x,y}=versionHoverPoint,r=versionBadge.getBoundingClientRect();
+    if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;
+    const hit=vwbUiHitAt(x,y);return hit?hit===versionBadge||versionBadge.contains(hit):vwbUiHovered(versionBadge);
+  }
+  // Signature vivante : un spectacle autonome, jamais piloté par le pointeur.
+  const brandName=root.querySelector('#__vwb_brand_name');
+  if(brandName){
+    const label=brandName.querySelector('.__vwb_brand_label'),logo=brandName.querySelector('svg');
+    const titleText=label.textContent,letters=Array.from(titleText).map((ch,i)=>{const span=document.createElement('span');span.className='vwb-brand-letter';span.textContent=ch;span.setAttribute('aria-hidden','true');span.dataset.index=i;return span;});
+    label.setAttribute('aria-label',titleText);label.replaceChildren(...letters);
+    const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    let brandHover=false;
+    const brandEngine=(${vwbBrandAnimationEngine.toString()})(brandName,()=>!vwbUiHost.classList.contains('__vwb_dm_mirror')&&!vwbUiHost.classList.contains('__vwb_dm_native_agent')&&!developerEnabled&&!developerHold&&!developerPinOpen&&!developerReturning&&!brandHover&&!brandLeaving&&!STATE.hidden&&!root.classList.contains('collapsed')&&root.isConnected&&root.style.display!=='none');
+    const stopBrand=brandEngine.stop,scheduleBrand=brandEngine.schedule;
+    // Le survol du titre prend la priorité sur la chorégraphie aléatoire.
+    let hoverX=0,hoverFrame=0,hoverExitTimer=0,brandLeaving=false,lastHoverPaint=-Infinity;
+    const hoverParts=logo?[logo,...letters]:letters;
+    function paintBrandHover(time){
+      hoverFrame=0;if(!brandHover||developerEnabled||developerHold||developerPinOpen||developerReturning)return;
+      if(!brandName.getClientRects().length||document.hidden){endBrandHover();return;}
+      if(!motion.matches&&time-lastHoverPaint<30){hoverFrame=requestAnimationFrame(paintBrandHover);return;}lastHoverPaint=time;
+      (${vwbBrandHoverPaint.toString()})(hoverParts,brandName,hoverX,time,motion.matches);
+      if(!motion.matches)hoverFrame=requestAnimationFrame(paintBrandHover);
+    }
+    function endBrandHover(){if(!brandHover)return;brandHover=false;brandLeaving=true;cancelAnimationFrame(hoverFrame);hoverFrame=0;brandName.classList.remove('__vwb_brand_hover');brandName.classList.add('__vwb_brand_hover_exit');
+      for(const part of hoverParts){part.style.removeProperty('--vwb-brand-hover-color');part.style.removeProperty('--vwb-brand-hover-glow');part.style.removeProperty('--vwb-brand-hover-filter');}
+      clearTimeout(hoverExitTimer);hoverExitTimer=setTimeout(()=>{brandLeaving=false;brandName.classList.remove('__vwb_brand_hover_exit');scheduleBrand();},motion.matches?0:300);
+    }
+    brandName.addEventListener('pointerenter',e=>{hoverX=e.clientX;if(brandHover||developerEnabled||developerHold||developerPinOpen||developerReturning)return;clearTimeout(hoverExitTimer);brandLeaving=false;brandHover=true;lastHoverPaint=-Infinity;stopBrand();brandName.classList.remove('__vwb_brand_hover_exit');brandName.classList.add('__vwb_brand_hover');paintBrandHover(performance.now());});
+    brandName.addEventListener('pointermove',e=>{hoverX=e.clientX;if(brandHover&&motion.matches)paintBrandHover(performance.now());});
+    brandName.addEventListener('pointerleave',endBrandHover);
+    window.addEventListener('blur',endBrandHover);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)endBrandHover();});
+    function syncBrand(){brandEngine.sync();}
+    window.addEventListener('pagehide',stopBrand);window.addEventListener('pageshow',syncBrand);document.addEventListener('visibilitychange',syncBrand);motion.addEventListener('change',()=>{syncBrand();if(brandHover){cancelAnimationFrame(hoverFrame);lastHoverPaint=-Infinity;paintBrandHover(performance.now());}});
+    new MutationObserver(syncBrand).observe(root,{attributes:true,attributeFilter:['class','style']});
+    new MutationObserver(syncBrand).observe(vwbUiHost,{attributes:true,attributeFilter:['class']});
+    // Secret: Visual, Web, Builder, puis maintien. Aucun raccourci global.
+    const developerParts=logo?[logo,...letters.filter(el=>el.textContent!==' ')]:letters.filter(el=>el.textContent!==' ');
+    const developerWords=[letters.slice(0,6),letters.slice(7,10),letters.slice(11)];
+    let developerStep=0,developerStepUntil=0,developerHold=null,developerFrame=0,developerClickStart=null,developerShakeTimer=0;
+    let developerPinOpen=false,developerReturning=false,developerProgress=0,developerPinValue='';
+    const developerPinLength=4,developerPinSalt='3768588c72fab4e07170025061f104fb',developerPinDigest='3a6ef27e037091f269bf0367e0614a60184c3657c491e2ba126af8c41fb57d5c';
+    let developerPinAttempt=0,developerPinChecking=false;
+    async function verifyDeveloperPin(value){
+      if(!/^[0-9]{4}$/.test(value))return false;
+      const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode(value),'PBKDF2',false,['deriveBits']);
+      const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:encoder.encode(developerPinSalt),iterations:120000,hash:'SHA-256'},key,256);
+      return Array.from(new Uint8Array(bits),byte=>byte.toString(16).padStart(2,'0')).join('')===developerPinDigest;
+    }
+    const pinOverlay=document.createElement('div');pinOverlay.id='__vwb_developer_pin';pinOverlay.hidden=true;
+    pinOverlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="__vwb_pin_title" class="vwb-pin-card"><svg class="vwb-pin-ring" aria-hidden="true"><rect x="1" y="1" rx="16" pathLength="100"/></svg><button type="button" class="vwb-pin-close" aria-label="Annuler">×</button><h2 id="__vwb_pin_title">Mode Développeur</h2><p>Entre le code d’accès pour ouvrir le laboratoire.</p><div class="vwb-pin-dots" role="status" aria-live="polite"></div><div class="vwb-pin-error" role="status"></div><div class="vwb-pin-grid"></div></section>';
+    vwbUiMount.appendChild(pinOverlay);
+    const pinDots=pinOverlay.querySelector('.vwb-pin-dots'),pinError=pinOverlay.querySelector('.vwb-pin-error'),pinGrid=pinOverlay.querySelector('.vwb-pin-grid'),pinClose=pinOverlay.querySelector('.vwb-pin-close');
+    function updatePin(){pinDots.textContent=Array.from({length:developerPinLength},(_,i)=>i<developerPinValue.length?'●':'○').join(' ');pinDots.setAttribute('aria-label',developerPinValue.length+' chiffres saisis sur '+developerPinLength);}
+    function closePin(accepted){developerPinAttempt++;developerPinChecking=false;developerPinOpen=false;pinOverlay.hidden=true;pinOverlay.classList.remove('open');developerPinValue='';pinError.textContent='';developerStep=0;developerStepUntil=0;brandName.focus?.({preventScroll:true});if(accepted){setDeveloperEnabled(true);paintDeveloperTitle(1);clearTimeout(developerShakeTimer);brandName.classList.add('__vwb_developer_confirm');developerShakeTimer=setTimeout(()=>brandName.classList.remove('__vwb_developer_confirm'),620);notice.textContent='Mode Développeur activé · accès confirmé';}else{returnDeveloperTitle(0);}}
+    async function pinAction(key){
+      if(!developerPinOpen)return;if(key==='cancel'){closePin(false);return;}if(developerPinChecking)return;
+      pinError.textContent='';
+      if(key==='delete'){developerPinValue=developerPinValue.slice(0,-1);}
+      else if(key==='confirm'){
+        const attempt=++developerPinAttempt;developerPinChecking=true;let valid=false,failed=false;
+        try{valid=await verifyDeveloperPin(developerPinValue);}catch(_){failed=true;}
+        if(attempt!==developerPinAttempt||!developerPinOpen)return;
+        developerPinChecking=false;if(valid){closePin(true);return;}
+        developerPinValue='';pinError.textContent=failed?'Vérification indisponible. Recharge VWB.':'Code incorrect. Réessaie.';
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)pinOverlay.querySelector('.vwb-pin-card').animate?.([{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:220});
+      }else if(developerPinValue.length<developerPinLength)developerPinValue+=key;updatePin();
+    }
+    for(const key of ['1','2','3','4','5','6','7','8','9','delete','0','confirm']){const b=document.createElement('button');b.type='button';b.dataset.key=key;b.textContent=key==='delete'?'←':key==='confirm'?'→':key;b.setAttribute('aria-label',key==='delete'?'Effacer un chiffre':key==='confirm'?'Confirmer le code':key);b.onclick=()=>pinAction(key);pinGrid.appendChild(b);}
+    pinClose.onclick=()=>pinAction('cancel');
+    function openPin(){developerPinAttempt++;developerPinChecking=false;developerPinOpen=true;developerPinValue='';pinError.textContent='';updatePin();pinOverlay.hidden=false;pinOverlay.classList.add('open');pinGrid.firstElementChild.focus({preventScroll:true});paintDeveloperTitle(1);}
+    window.addEventListener('keydown',e=>{if(!developerPinOpen)return;if(e.key==='Tab'){const buttons=Array.from(pinOverlay.querySelectorAll('button')),i=buttons.indexOf(vwbUiMount.activeElement);e.preventDefault();e.stopImmediatePropagation();buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true});return;}e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')pinAction('cancel');else if(e.key==='Backspace'||e.key==='Delete')pinAction('delete');else if(e.key==='Enter')pinAction('confirm');else if(/^[0-9]$/.test(e.key))pinAction(e.key);else if(e.key===' '&&vwbUiMount.activeElement?.tagName==='BUTTON')vwbUiMount.activeElement.click();},true);
+    function returnDeveloperTitle(target){cancelAnimationFrame(developerFrame);const from=developerProgress;developerReturning=true;const start=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.max(120,Math.abs(target-from)*450);function tick(now){const f=duration?Math.min(1,(now-start)/duration):1;paintDeveloperTitle(from+(target-from)*(1-Math.pow(1-f,2)));if(f<1){developerFrame=requestAnimationFrame(tick);return;}developerReturning=false;developerFrame=0;paintDeveloperTitle(target);if(!developerEnabled)scheduleBrand();}developerFrame=requestAnimationFrame(tick);}
+
+    function paintDeveloperTitle(progress){
+      const fill=Math.max(0,Math.min(1,progress));
+      developerProgress=fill;brandName.classList.toggle('__vwb_developer_title',developerEnabled||!!developerHold||developerPinOpen||developerReturning);
+      developerParts.forEach((part,index)=>{const weight=Math.max(0,Math.min(1,fill*developerParts.length-index));if(weight>0)part.style.setProperty('--vwb-dev-color','color-mix(in srgb, #ff555f '+Math.round(weight*100)+'%, #f5f7fa)');else part.style.removeProperty('--vwb-dev-color');});
+    }
+    function clearDeveloperPress(){
+      const hold=developerHold;if(!hold&&developerReturning)return;developerHold=null;developerClickStart=null;cancelAnimationFrame(developerFrame);developerFrame=0;
+      if(hold)try{if(brandName.hasPointerCapture(hold.id))brandName.releasePointerCapture(hold.id);}catch(_){}
+      if(developerPinOpen)return;
+      if(hold&&developerEnabled&&developerProgress<1){returnDeveloperTitle(1);return;}
+      if(hold&&developerProgress>0){returnDeveloperTitle(0);return;}
+      if(!developerReturning){paintDeveloperTitle(developerEnabled?1:0);if(!developerEnabled)scheduleBrand();}
+    }
+    function developerWordAt(x,y){return developerWords.findIndex(word=>word.some(part=>{const r=part.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}));}
+    function developerTick(now){
+      if(!developerHold)return;const hold=developerHold,f=Math.min(1,(now-hold.start)/1500);
+      paintDeveloperTitle(hold.enable?f:1-f);
+      if(f<1){developerFrame=requestAnimationFrame(developerTick);return;}
+      developerStep=0;developerStepUntil=0;
+      if(hold.enable){openPin();clearDeveloperPress();}
+      else{setDeveloperEnabled(false);clearDeveloperPress();notice.textContent='Mode Développeur désactivé · laboratoire fermé';}
+    }
+    brandName.addEventListener('pointerdown',e=>{
+      if(e.button!==0||developerHold||developerPinOpen)return;const now=performance.now();if(now>developerStepUntil)developerStep=0;
+      if(developerEnabled||developerStep===3){e.preventDefault();e.stopPropagation();cancelAnimationFrame(developerFrame);developerReturning=false;stopBrand();endBrandHover();clearTimeout(hoverExitTimer);brandLeaving=false;brandName.classList.remove('__vwb_brand_hover','__vwb_brand_hover_exit');clearTimeout(developerShakeTimer);brandName.classList.remove('__vwb_developer_confirm');developerHold={id:e.pointerId,start:now,enable:!developerEnabled,x:e.clientX,y:e.clientY};try{brandName.setPointerCapture(e.pointerId);}catch(_){}paintDeveloperTitle(developerEnabled?1:0);developerFrame=requestAnimationFrame(developerTick);}
+      else developerClickStart={id:e.pointerId,x:e.clientX,y:e.clientY,word:developerWordAt(e.clientX,e.clientY),at:now};
+    });
+    brandName.addEventListener('pointerup',e=>{
+      if(developerHold&&e.pointerId===developerHold.id){clearDeveloperPress();return;}
+      const click=developerClickStart;developerClickStart=null;if(!click||click.id!==e.pointerId||performance.now()-click.at>500||Math.hypot(e.clientX-click.x,e.clientY-click.y)>7)return;
+      const word=developerWordAt(e.clientX,e.clientY);if(word!==click.word||word<0){developerStep=0;return;}
+      developerStep=word===developerStep?developerStep+1:word===0?1:0;developerStepUntil=performance.now()+8000;
+    });
+    brandName.addEventListener('pointermove',e=>{if(developerHold&&e.pointerId===developerHold.id&&Math.hypot(e.clientX-developerHold.x,e.clientY-developerHold.y)>14)clearDeveloperPress();});
+    brandName.addEventListener('pointercancel',clearDeveloperPress);brandName.addEventListener('lostpointercapture',()=>{if(developerHold)clearDeveloperPress();});
+    window.addEventListener('blur',()=>{developerStep=0;clearDeveloperPress();});window.addEventListener('pagehide',()=>{if(developerHold)clearDeveloperPress();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){developerStep=0;if(developerHold)clearDeveloperPress();}});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&developerHold){developerStep=0;clearDeveloperPress();}},true);
+    paintDeveloperTitle(developerEnabled?1:0);
+    scheduleBrand();
+  }
+  function setVersionGlow(fraction){
+    if(!versionBadge)return;
+    const n=Math.max(0,Math.min(1,fraction));
+    versionBadge.style.setProperty('--vwb-glow-ring',(n*.5).toFixed(3));
+    versionBadge.style.setProperty('--vwb-glow-main',(n*.68).toFixed(3));
+    versionBadge.style.setProperty('--vwb-glow-halo',(n*.34).toFixed(3));
+    versionBadge.classList.toggle('vwb-version-glowing',n>0);
+  }
+  function clearVersionGlow(){
+    if(versionGlowFrame){cancelAnimationFrame(versionGlowFrame);versionGlowFrame=0;}
+    versionGlowStart=0;
+    // Fondu de 190 ms au départ du survol et dès l'apparition du secret.
+    setVersionGlow(0);
+  }
+  function beginVersionGlow(target){
+    clearVersionGlow();
+    versionGlowStart=performance.now();
+    function tick(now){
+      versionGlowFrame=0;
+      if(actionTipTarget!==target||!target.isConnected||!versionActuallyHovered()||actionTipBlocked(target)){
+        clearVersionGlow();return;
+      }
+      const elapsed=now-versionGlowStart;
+      // Pas de lueur avant 4 s, croissance continue de 4 à 8 s.
+      if(elapsed>=4000)setVersionGlow(Math.min(1,(elapsed-4000)/4000));
+      if(elapsed<8000)versionGlowFrame=requestAnimationFrame(tick);
+    }
+    versionGlowFrame=requestAnimationFrame(tick);
+  }
+  // Un dock peut changer de bouton visible sous le pointeur après un clic.
+  // Le tooltip doit rester à SES coordonnées d'avant transformation, sans
+  // perdre show, retrigger une animation ou être repositionné par ResizeObserver.
+  let dockToggleTipPin=null;
+  function clearDockToggleTooltipPin(){dockToggleTipPin=null;actionTooltip.classList.remove('__vwb_dock_pinned');}
+  function dockToggleTooltipPinned(dock){return !!(dockToggleTipPin&&dockToggleTipPin.dock===dock);}
+  function prepareDockToggleTooltip(oldButton){
+    if(!oldButton)return null;
+    // Le clic clavier ou très rapide doit partir de la géométrie d'origine.
+    if(actionTipTarget!==oldButton){activateActionTooltip(oldButton,0);}
+    else if(!actionTooltip.style.left||!actionTooltip.style.top)positionActionTooltip(oldButton);
+    const r=oldButton.getBoundingClientRect();
+    return {left:actionTooltip.style.left,top:actionTooltip.style.top,x:r.left+r.width/2,y:r.top+r.height/2};
+  }
+  function pinDockToggleTooltip(dock,newButton,position){
+    if(!newButton||!position)return;
+    if(actionTipTimer){clearTimeout(actionTipTimer);actionTipTimer=0;}
+    // Ne pas appeler hideActionTooltip/actionTipAppear : le tooltip déjà visible
+    // doit simplement changer de libellé, sans flash d'opacité.
+    actionTipTarget=newButton;
+    actionTooltip.textContent=dockTipLabel(newButton);
+    // Calculer sur le NOUVEAU texte (sa largeur peut changer) à partir d'une
+    // ancre fixe partagée entre les états. Sinon la position de l'ancien
+    // tooltip reste erronée jusqu'à quitter/réentrer sur le bouton.
+    positionActionTooltip(newButton,true);
+    actionTooltip.classList.add('show','__vwb_dock_pinned');
+    const dr=dock.getBoundingClientRect();
+    dockToggleTipPin={dock:dock,target:newButton,x:position.x,y:position.y,
+      dockTop:dr.top,edgeX:dock===zoomDock?dr.right:dr.left};
+  }
+  function releaseDockToggleTipForMovement(dock,target,x,y){
+    const pin=dockToggleTipPin;
+    if(!pin||pin.dock!==dock)return true;
+    if(target===pin.target)return false;
+    if(Math.hypot(x-pin.x,y-pin.y)<3)return false;
+    clearDockToggleTooltipPin();
+    return true;
+  }
+  // The secret stays in the same action tooltip. Only its text changes.
+  const versionStoryCredits='Crédits : Ben’ & ChatGPT — création et développement de VWB';
+  const versionStoryFacts=[
+    'Le savais-tu ? Le titre de VWB possède 59 familles d’animations.',
+    'Power Outage : le titre peut simuler une petite panne de courant.',
+    'Astuce : survole le titre pour faire danser les couleurs de l’arc-en-ciel.',
+    'VWB est né pour modifier visuellement le HTML et le CSS directement dans VS Code.',
+    'HTML ou PHP ? Les deux partagent désormais une grande partie de leur interface.',
+    'Astuce : Échap retire la sélection, sans retirer le survol de la page.',
+    'Tu peux enregistrer tes propriétés CSS préférées dans Favoris.',
+    'En PHP, Shift + clic sur Source ouvre la règle CSS associée.',
+    'Double-clique sur la poignée latérale pour retrouver la largeur initiale de VWB.',
+    'En Édition OFF, tu peux naviguer sur le site comme en mode lecture.',
+    'L’explorateur HTML permet de développer ou replier les branches du DOM.',
+    'Un autre secret se cache derrière huit clics sur le badge de version…',
+    'Les retours de test font évoluer VWB, une DEV après l’autre.',
+    'Les barres URL et Zoom peuvent se placer aux extrémités de la fenêtre.',
+    'Le bouton Source peut retrouver une balise dans un fichier PHP inclus.',
+    'Le mode lecture permet de copier du texte sans modifier la page.',
+    'Un clic droit sur une catégorie permet de réorganiser les onglets.',
+    'La recherche CSS accepte aussi les noms français des propriétés.',
+    'La réglette de zoom rejoint les paliers de dix pour cent avec les boutons + et −.',
+    'Le contour orange indique la sélection ; le bleu indique le survol.',
+    'La poignée du haut permet de régler la hauteur du panneau.',
+    'VWB peut afficher le HTML généré par PHP sans réécrire sa logique.',
+    'Les notifications peuvent être développées pour lire les détails.',
+    'Une règle CSS partagée peut affecter plusieurs éléments à la fois.',
+    'L’opacité du panneau est réglable indépendamment de la page.',
+    'Le fil d’Ariane permet de remonter vers les conteneurs parents.',
+    'Les changements de style peuvent être annulés ou rétablis.',
+    'Le menu de recherche permet de filtrer les catégories CSS.',
+    'La branche DEV sert à tester les améliorations avant une version stable.',
+    'Les petits détails font partie du développement de VWB.',
+    'Les raccourcis et les menus de VWB sont pensés pour le clavier et la souris.',
+    'La protection CSRF reste active lors des aperçus PHP.'
+  ];
+  let versionStoryTimer=0,versionStoryAnimation=null,versionStoryRun=0,versionStoryResize=null,versionStoryPositionFrame=0;
+  function stopVersionTipStory(){
+    versionStoryRun++;
+    if(versionStoryResize){versionStoryResize.cancel();versionStoryResize=null;}
+    if(versionStoryPositionFrame){cancelAnimationFrame(versionStoryPositionFrame);versionStoryPositionFrame=0;}
+    if(versionStoryTimer){clearTimeout(versionStoryTimer);versionStoryTimer=0;}
+    if(versionStoryAnimation){versionStoryAnimation.cancel();versionStoryAnimation=null;}
+  }
+  function startVersionTipStory(target){
+    stopVersionTipStory();
+    const run=versionStoryRun;
+    const content=document.createElement('span');content.className='__vwb_version_story_text';
+    content.textContent=target.getAttribute('data-vwb-action-tip');
+    actionTooltip.replaceChildren(content);
+    positionActionTooltip(target);
+    let deck=[],lastFact='';
+    function refill(){
+      deck=versionStoryFacts.slice();
+      for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]];}
+      if(deck[0]===lastFact&&deck.length>1)[deck[0],deck[1]]=[deck[1],deck[0]];
+    }
+    function active(){return run===versionStoryRun&&actionTipTarget===target&&target.isConnected&&content.parentNode===actionTooltip&&versionActuallyHovered()&&!document.hidden&&!actionTipBlocked(target);}
+    function schedule(fn,ms){versionStoryTimer=setTimeout(()=>{versionStoryTimer=0;if(!active()){if(run===versionStoryRun&&actionTipTarget===target)hideActionTooltip();return;}fn();},ms);}
+    function nextFact(){if(!deck.length){refill();return change(versionStoryCredits,6500,nextFactFromDeck);}nextFactFromDeck();}
+    function nextFactFromDeck(){lastFact=deck.shift();change(lastFact,6500,nextFact);}
+    function change(message,dwell,next){
+      if(!active())return;
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const swap=()=>{
+        if(versionStoryAnimation){versionStoryAnimation.cancel();versionStoryAnimation=null;}
+        const oldW=content.offsetWidth,oldH=content.offsetHeight;
+        if(versionStoryResize){versionStoryResize.cancel();versionStoryResize=null;}
+        content.textContent=message;
+        const newW=content.offsetWidth,newH=content.offsetHeight;
+        if(!reduced&&(oldW!==newW||oldH!==newH)){
+          versionStoryResize=content.animate([{width:oldW+'px',height:oldH+'px',overflow:'hidden'},{width:newW+'px',height:newH+'px',overflow:'hidden'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'});
+          const resize=versionStoryResize;
+          function follow(){versionStoryPositionFrame=0;if(!active()||versionStoryResize!==resize)return;positionActionTooltip(target);if(resize.playState==='running')versionStoryPositionFrame=requestAnimationFrame(follow);else{versionStoryResize=null;positionActionTooltip(target);}}
+          follow();
+        }
+        positionActionTooltip(target);
+        if(!reduced){versionStoryAnimation=content.animate([{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:220,easing:'ease-out'});}
+        schedule(next,dwell);
+      };
+      if(reduced){swap();return;}
+      versionStoryAnimation=content.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-3px)'}],{duration:180,easing:'ease-in',fill:'forwards'});
+      schedule(swap,180);
+    }
+    refill();
+    schedule(()=>change(versionStoryCredits,6500,nextFactFromDeck),5200);
+  }
+  function hideActionTooltip(){stopVersionTipStory();if(actionTipTimer){clearTimeout(actionTipTimer);actionTipTimer=0;}clearVersionGlow();clearDockToggleTooltipPin();actionTipGeneration++;actionTipTarget=null;actionTooltip.classList.remove('show');}
+  // A button can lose CSS :hover momentarily during an animated panel dismissal.
+  // Only the genuine pointer position authorizes restoring the opacity tooltip.
+  let opacityTipPointerX=NaN,opacityTipPointerY=NaN;
+  function rememberOpacityPointer(e){if(e&&e.pointerType!=='touch'){opacityTipPointerX=e.clientX;opacityTipPointerY=e.clientY;}}
+  document.addEventListener('pointermove',rememberOpacityPointer,true);
+  document.addEventListener('pointerdown',rememberOpacityPointer,true);
+  function opacityButtonActuallyHovered(){
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(opacityToggle);
+    if(!opacityToggle||!opacityToggle.isConnected||!Number.isFinite(opacityTipPointerX))return false;
+    const r=opacityToggle.getBoundingClientRect();
+    if(opacityTipPointerX<r.left||opacityTipPointerX>r.right||opacityTipPointerY<r.top||opacityTipPointerY>r.bottom)return false;
+    const owner=opacityToggle.getRootNode();
+    const hit=owner&&typeof owner.elementFromPoint==='function'?owner.elementFromPoint(opacityTipPointerX,opacityTipPointerY):null;
+    return hit===opacityToggle||opacityToggle.contains(hit);
+  }
+  function actionTipHovered(target){return target===versionBadge?versionActuallyHovered():target===opacityToggle?opacityButtonActuallyHovered():vwbUiHovered(target);}
+  function actionTipBlocked(target){return copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
+  function restoreActionTipIfHovered(target){
+    if(!target||!target.isConnected||!actionTipHovered(target)||actionTipBlocked(target))return;
+    hideActionTooltip();actionTipTarget=target;
+    actionTipTimer=setTimeout(function(){
+      if(actionTipTarget!==target||!actionTipHovered(target)||actionTipBlocked(target))return;
+      const tip=actionTipText(target);if(!tip)return;
+      renderActionTipContent(target,tip);vwbUiMount.appendChild(actionTooltip);positionActionTooltip(target);actionTipAppear();
+    },90);
+  }
+  function actionTipAppear(){
+    const generation=++actionTipGeneration;
+    actionTooltip.classList.remove('show');
+    actionTooltip.classList.remove('__vwb_copy_tip_silent');
+    // Séparer explicitement l'état initial du rendu animé ; sans cette étape,
+    // certains navigateurs regroupaient les deux et rendaient l'entrée instantanée.
+    void actionTooltip.offsetHeight;
+    requestAnimationFrame(function(){if(actionTipGeneration===generation)actionTooltip.classList.add('show');});
+  }
+  function maxPanelDrawerHeight(){return Math.round(maxSharedDrawerHeight());}
+  function resizeTipText(){
+    if(STATE.menuResizing&&resizeReleaseArmed)return resizeWasCollapsed?'✓ Relâche pour déployer VWB':'✓ Relâche pour réduire VWB';
+    if(STATE.menuResizing&&resizeGesture>0)return (resizeWasCollapsed?'Tire vers le haut pour déployer':'Tire vers le bas pour réduire')+' · '+Math.round(resizeGesture)+'/40 px';
+    if(root.classList.contains('collapsed'))return 'Glisser vers le haut pour déployer VWB';
+    return 'Hauteur VWB : '+Math.round(sharedDrawerHeight)+' px / '+maxPanelDrawerHeight()+' px maximum';
+  }
+  // Track only a visual control identity and local coordinates; no page content.
+  let reloadTipPointer=null,reloadTipSent='',reloadTipFrame=0;
+  function reloadTipKey(el){if(!el)return '';if(el.id&&el.id.startsWith('__vwb_'))return el.id;if(el.dataset?.url)return 'url:'+el.dataset.url;if(el.dataset?.zoom)return 'zoom:'+el.dataset.zoom;return '';}
+  function reloadTipAt(x,y){const hit=vwbUiHitAt(x,y);const el=hit?.closest?.('button');return el&&(root.contains(el)||urlDock.contains(el)||zoomDock.contains(el))&&reloadTipKey(el)?el:null;}
+  function publishReloadTip(){reloadTipFrame=0;const pt=reloadTipPointer;const el=pt&&reloadTipAt(pt.x,pt.y);const data=el&&!actionTipBlocked(el)&&actionTipText(el)?{x:pt.x,y:pt.y,key:reloadTipKey(el)}:null;const sig=JSON.stringify(data);if(sig===reloadTipSent)return;reloadTipSent=sig;try{window.parent.postMessage({__vwbHost:'action-hover-point',point:data},'*');}catch(_){}}
+  function queueReloadTip(e){if(e.pointerType==='touch')return;const el=vwbEventTarget(e)?.closest?.('button');const relevant=el&&(root.contains(el)||urlDock.contains(el)||zoomDock.contains(el));if(!relevant&&!reloadTipPointer)return;reloadTipPointer=relevant?{x:e.clientX,y:e.clientY}:null;if(!reloadTipFrame)reloadTipFrame=requestAnimationFrame(publishReloadTip);}
+  function clearReloadTipPoint(){reloadTipPointer=null;if(reloadTipFrame){cancelAnimationFrame(reloadTipFrame);reloadTipFrame=0;}publishReloadTip();}
+  document.addEventListener('pointermove',queueReloadTip,true);
+  document.addEventListener('pointerover',queueReloadTip,true);
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearReloadTipPoint();},true);
+  window.addEventListener('blur',clearReloadTipPoint);
+  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbHostCommand!=='restore-action-hover')return;const p=e.data.point;if(!p||![p.x,p.y].every(Number.isFinite)||document.hidden)return;
+    const el=reloadTipAt(p.x,p.y);if(!el||reloadTipKey(el)!==p.key||actionTipBlocked(el))return;
+    const tip=actionTipText(el);if(!tip)return;reloadTipPointer={x:p.x,y:p.y};
+    if(actionTipTarget!==el)hideActionTooltip();actionTipTarget=el;renderActionTipContent(el,tip);positionActionTooltip(el);
+    actionTooltip.classList.add('__vwb_reload_tip_restoring','show');publishReloadTip();requestAnimationFrame(()=>requestAnimationFrame(()=>actionTooltip.classList.remove('__vwb_reload_tip_restoring')));
+  });
+  function actionTipText(target){
+    if(target===resizeHandle)return resizeTipText();
+    // La barre URL et la barre zoom utilisent la même source de texte dynamique,
+    // mais une seule infobulle et une seule animation avec le panneau VWB.
+    if(urlDock.contains(target)||zoomDock.contains(target))return dockTipLabel(target);
+    const tip=target.getAttribute('data-vwb-action-tip');
+    if(target.id==='__vwb_reveal'&&(!EXTERNAL_READONLY||PHP_PREVIEW)&&CONFIG.showSourceBadge!==false&&sourceLabel.textContent.trim())return (tip||'Source')+' · Dernière modification : '+sourceLabel.textContent.trim();
+    return tip;
+  }
+  // Source shares the regular action tooltip, but its shortcuts and feedback
+  // are separate text rows, never HTML supplied by a project.
+  function renderActionTipContent(target,tip){
+    if(target.id!=='__vwb_reveal'){actionTooltip.textContent=tip||'';return;}
+    const base=target.getAttribute('data-vwb-action-tip')||'Source';
+    const split=base.indexOf(' · Shift + clic');
+    const add=(text,cls)=>{const line=document.createElement('span');line.className=cls;line.textContent=text;actionTooltip.appendChild(line);};
+    actionTooltip.replaceChildren();
+    add(split<0?base:base.slice(0,split),'__vwb_source_tip_main');
+    if(split>=0)add(base.slice(split+3),'__vwb_source_tip_shortcut');
+    const feedback=sourceLabel.textContent.trim();
+    if((!EXTERNAL_READONLY||PHP_PREVIEW)&&CONFIG.showSourceBadge!==false&&feedback){
+      add('Dernière modification : '+feedback,'__vwb_source_tip_change');
+      actionTooltip.dataset.sourceKind=sourceLabel.dataset.sourceKind||'style';
+    }else delete actionTooltip.dataset.sourceKind;
+  }
+  let sourceHaloTimer=0;
+  function showSourceChange(data){
+    if(!data||data.ok===false||data.changed===false||!data.change?.file||!Number.isFinite(Number(data.change.line)))return;
+    const change=data.change,kind=data.workspaceChange?.kind||'';
+    const label=String(change.label||'').toLowerCase();
+    const name=String(change.file).toLowerCase();
+    const type=kind==='style'||/css/.test(label)||['.css','.scss','.sass','.less'].some(ext=>name.endsWith(ext))?'style':kind==='script'||['.js','.mjs','.cjs','.ts','.tsx','.jsx'].some(ext=>name.endsWith(ext))?'script':kind==='php'?'php':'html';
+    sourceLabel.dataset.sourceKind=type;
+    sourceLabel.textContent=change.file+':'+change.line;
+    const button=root.querySelector('#__vwb_reveal');
+    if(!button||CONFIG.showSourceBadge===false)return;
+    button.dataset.sourceKind=type;
+    clearTimeout(sourceHaloTimer);button.classList.remove('__vwb_source_halo');
+    void button.offsetWidth;button.classList.add('__vwb_source_halo');
+    sourceHaloTimer=setTimeout(()=>{button.classList.remove('__vwb_source_halo');},850);
+  }
+  const sourceTipObserver=new MutationObserver(function(){
+    if(actionTipTarget?.id!=='__vwb_reveal'||!actionTooltip.classList.contains('show'))return;
+    renderActionTipContent(actionTipTarget,actionTipText(actionTipTarget));scheduleActionTipPosition();
+  });
+  sourceTipObserver.observe(sourceLabel,{childList:true,subtree:true,characterData:true});
+  function syncActionTitle(button){
+    if(!button||button.nodeType!==1||!button.matches('#__vwb_top button[title],#__vwb_resize_handle[title]'))return;
+    const title=button.getAttribute('title');if(!title)return;
+    const previous=button.getAttribute('data-vwb-action-tip');
+    if(previous!==title){
+      button.setAttribute('data-vwb-action-tip',title);
+      if(actionTipTarget===button&&actionTooltip.classList.contains('show')){
+        renderActionTipContent(button,actionTipText(button));
+        scheduleActionTipPosition();
+      }
+    }
+    button.removeAttribute('title');
+  }
+  // Reload's aria-label is the canonical text, including loading and pause state.
+  // Observe only this control; never open a tooltip from a background update.
+  const reloadTipObserver=new MutationObserver(function(){
+    if(actionTipTarget!==navReload)return;
+    const text=dockTipLabel(navReload);
+    if(text&&actionTooltip.textContent!==text){actionTooltip.textContent=text;positionActionTooltip(navReload);}
+  });
+  reloadTipObserver.observe(navReload,{attributes:true,attributeFilter:['aria-label']});
+  const actionTipScope=root;
+  actionTipScope.querySelectorAll('[title]').forEach(syncActionTitle);
+  const actionTitleObserver=new MutationObserver(function(records){records.forEach(function(rec){if(rec.type==='attributes'&&rec.attributeName==='title')syncActionTitle(rec.target);});});
+  actionTitleObserver.observe(actionTipScope,{subtree:true,attributes:true,attributeFilter:['title']});
+  // Gestionnaire commun : les barres URL / zoom utilisent EXACTEMENT
+  // la même bulle et le même cycle d'animation que le panneau principal.
+  // Le délai spécifique de 8 s du badge reste indépendant, et les boutons
+  // des docks n'acquièrent pas de délai supplémentaire au hover.
+  function activateActionTooltip(target,delay){
+    // Pointer capture may dispatch synthetic over/out events to controls under
+    // the moving grip. They must not replace its already visible tooltip.
+    if(STATE.menuResizing&&target!==resizeHandle)return;
+    if(!target||!target.isConnected||target===actionTipTarget||actionTipBlocked(target))return;
+    hideActionTooltip();actionTipTarget=target;
+    const isVersion=target.id==='__vwb_brand_version';
+    if(isVersion)beginVersionGlow(target);
+    const reveal=function(){
+      if(actionTipTarget!==target||!target.isConnected||actionTipBlocked(target))return;
+      if(target.id==='__vwb_environment'&&!environmentActuallyHovered())return;
+      const tip=actionTipText(target);if(!tip)return;
+      if(isVersion){
+        if(!versionActuallyHovered()){hideActionTooltip();return;}
+        clearVersionGlow();
+      }
+      renderActionTipContent(target,tip);
+      vwbUiMount.appendChild(actionTooltip);
+      positionActionTooltip(target);
+      if(!actionTooltip.classList.contains('show'))actionTipAppear();
+      if(isVersion)startVersionTipStory(target);
+    };
+    const actualDelay=isVersion?8000:Math.max(0,delay||0);
+    if(actualDelay)actionTipTimer=setTimeout(reveal,actualDelay);
+    else reveal();
+  }
+  // One mutually exclusive surface: when the opacity menu is open, the
+  // trigger's tooltip never appears, regardless of focus or pointer events.
+  // A closed menu permits normal pointer hover again.
+  opacityToggle.addEventListener('pointerenter',function(){
+    if(opacityPanel.classList.contains('open')){if(actionTipTarget===opacityToggle)hideActionTooltip();return;}
+    activateActionTooltip(opacityToggle,65);
+  });
+  actionTipScope.addEventListener('pointerover',function(event){
+    const target=event.target.closest&&event.target.closest('[data-vwb-action-tip]');
+    if(target)activateActionTooltip(target,65);
+  });
+  const envBadge=root.querySelector('#__vwb_environment');
+  let envHoverPoint=null;
+  function environmentActuallyHovered(){if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(envBadge);if(!envHoverPoint||document.hidden)return false;const {x,y}=envHoverPoint,r=envBadge.getBoundingClientRect();if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;const hit=vwbUiHitAt(x,y);return !hit||hit===envBadge||envBadge.contains(hit);}
+  function noteEnvHover(e){envHoverPoint={x:e.clientX,y:e.clientY};if(environmentActuallyHovered())activateActionTooltip(envBadge,90);}
+  envBadge?.addEventListener('pointerenter',noteEnvHover);envBadge?.addEventListener('pointermove',noteEnvHover);
+  envBadge?.addEventListener('pointerleave',()=>{envHoverPoint=null;if(actionTipTarget===envBadge)hideActionTooltip();});
+  window.addEventListener('blur',()=>{envHoverPoint=null;});
+  // pointerenter direct : protège le badge des différences d'ordre d'événements
+  // entre Chromium normal et les Webviews VS Code.
+  function noteVersionHover(e){
+    if(e.pointerType==='touch')return;
+    versionHoverPoint={x:e.clientX,y:e.clientY};
+    if(!versionActuallyHovered())return;
+    if(actionTipTarget!==versionBadge)activateActionTooltip(versionBadge,0);
+  }
+  versionBadge?.addEventListener('pointerenter',noteVersionHover);
+  versionBadge?.addEventListener('pointermove',noteVersionHover);
+  versionBadge?.addEventListener('pointerleave',()=>{versionHoverPoint=null;clearVersionGlow();if(actionTipTarget===versionBadge)hideActionTooltip();});
+  window.addEventListener('blur',()=>{versionHoverPoint=null;if(actionTipTarget===versionBadge)hideActionTooltip();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){versionHoverPoint=null;if(actionTipTarget===versionBadge)hideActionTooltip();}});
+  // DEV.5 — Une seule géométrie mesurée APRÈS le changement de texte.
+  // offsetWidth/Height mesurent la vraie taille, sans être faussés par
+  // scale(.98)/translateY(5px) de l'animation du tooltip.
+  let actionTipPositionFrame=0;
+  function positionActionTooltip(target,forcePinnedDockReposition){
+    if(!target||!target.isConnected||!actionTooltip.isConnected)return;
+    actionTooltip.classList.toggle('vwb-environment-tip',target.id==='__vwb_environment');
+    actionTooltip.classList.toggle('vwb-version-tip',target===versionBadge);
+    actionTooltip.classList.toggle('vwb-reload-tip',target===navReload);
+    actionTooltip.classList.toggle('vwb-source-tip',target.id==='__vwb_reveal');
+    if(target.id==='__vwb_environment')actionTooltip.style.setProperty('--vwb-env-opacity',String(effectiveInterfaceOpacity(root)));
+    if(!forcePinnedDockReposition&&dockToggleTipPin&&dockToggleTipPin.target===target)return;
+    const r=target.getBoundingClientRect();
+    const w=actionTooltip.offsetWidth||actionTooltip.getBoundingClientRect().width;
+    const h=actionTooltip.offsetHeight||actionTooltip.getBoundingClientRect().height;
+    // Espacement / ancrage EXACTS du profil historique V0.8.44/V0.8.48 :
+    // les boutons du bandeau utilisent le haut commun de la barre, écart 7 px.
+    // Aucun algorithme de collision avec les autres barres / infobulles.
+    const gap=7,pad=8;
+    // DEV.3 : largeur réellement disponible, y compris avec scrollbar,
+    // zoom visuel et fenêtre VS Code étroite. Les deux docks obéissent
+    // aux MÊMES limites de viewport après mesure de la bulle.
+    const vv=window.visualViewport;
+    const viewLeft=vv?vv.offsetLeft:0;
+    const viewTop=vv?vv.offsetTop:0;
+    const viewRight=Math.min(innerWidth,document.documentElement.clientWidth||innerWidth,
+      vv?vv.offsetLeft+vv.width:innerWidth);
+    const viewBottom=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight,
+      vv?vv.offsetTop+vv.height:innerHeight);
+    const clamp=function(value,minimum,maximum){return Math.max(minimum,Math.min(Math.max(minimum,maximum),value));};
+    const toolbar=target.closest&&target.closest('#__vwb_top');
+    // Espacement de DEV.9 inchangé pour le panneau ; les docks conservent leur
+    // ancrage indépendant à chaque bouton (pas au haut du panneau VWB).
+    let base=(toolbar&&target!==resizeHandle)?toolbar.getBoundingClientRect():r;
+    // Zoom est ancré à droite, URL à gauche : les centres des boutons
+    // changent pendant le repli, pas le bord de leur dock. Le même axe
+    // sert au hover normal ET au tooltip conservé pendant le clic.
+    const isDockToggle=target.matches('button[data-zoom="compact"],button[data-zoom="expand"],button[data-url="compact"],button[data-url="expand"]');
+    const toggleDock=isDockToggle?target.closest('#__vwb_zoom_dock,#__vwb_url_dock'):null;
+    const dr=toggleDock?toggleDock.getBoundingClientRect():null;
+    // DEV.45 : conserver une référence VERTICALE commune pendant le toggle,
+    // mais à la hauteur réelle des boutons (environ 6px sous le bord du dock).
+    // DEV.44 utilisait dr.top, éloignant le tooltip de 6px de trop.
+    if(dr)base={top:dr.top+6,bottom:dr.bottom-6};
+    const anchorX=dr?(toggleDock===zoomDock?dr.right-23:dr.left+21):(r.left+r.width/2);
+    const left=clamp(anchorX-w/2,viewLeft+pad,viewRight-w-pad);
+    const above=base.top-h-gap;
+    const proposed=above>=viewTop+pad?above:base.bottom+gap;
+    const top=clamp(proposed,viewTop+pad,viewBottom-h-pad);
+    const leftPx=Math.round(left)+'px',topPx=Math.round(top)+'px';
+    if(actionTooltip.style.left!==leftPx)actionTooltip.style.left=leftPx;
+    if(actionTooltip.style.top!==topPx)actionTooltip.style.top=topPx;
+  }
+  function scheduleActionTipPosition(){
+    if(actionTipPositionFrame)return;
+    actionTipPositionFrame=requestAnimationFrame(function(){
+      actionTipPositionFrame=0;
+      if(actionTipTarget&&actionTipTarget.isConnected&&actionTooltip.classList.contains('show'))
+        positionActionTooltip(actionTipTarget);
+    });
+  }
+  // La zone visible peut bouger sans déclencher window.resize (zoom système).
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',scheduleActionTipPosition,{passive:true});
+    window.visualViewport.addEventListener('scroll',scheduleActionTipPosition,{passive:true});
+  }
+  // Quand l'infobulle passe de 1 à 2 lignes, et pendant les animations
+  // de réduction/déploiement, son point d'ancrage suit le vrai layout.
+  try{
+    const actionTipGeometryObserver=new ResizeObserver(scheduleActionTipPosition);
+    actionTipGeometryObserver.observe(actionTooltip);
+    actionTipGeometryObserver.observe(root);
+    actionTipGeometryObserver.observe(root.querySelector('#__vwb_top'));
+  }catch(_){}
+  function placeResizeTooltip(){
+    if(!STATE.menuResizing)return;
+    actionTooltip.classList.toggle('vwb-gesture-ready',resizeReleaseArmed);
+    if(actionTipTimer){clearTimeout(actionTipTimer);actionTipTimer=0;}
+    actionTipTarget=resizeHandle;
+    const nextText=resizeTipText();
+    if(actionTooltip.textContent!==nextText)actionTooltip.textContent=nextText;
+    if(!actionTooltip.isConnected)vwbUiMount.appendChild(actionTooltip);
+    // Calculer la position à partir de la taille finale du texte avant le fade.
+    positionActionTooltip(resizeHandle);
+    if(!actionTooltip.classList.contains('show'))actionTipAppear();
+  }
+  actionTipScope.addEventListener('pointerout',function(event){
+    // Le pointer capture lors du drag peut générer un pointerout artificiel.
+    if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
+    if(actionTipTarget&&(event.target===actionTipTarget||actionTipTarget.contains(event.target))&&!actionTipTarget.contains(event.relatedTarget))hideActionTooltip();
+  });
+  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
+  actionTipScope.addEventListener('focusout',function(e){
+    if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
+    if(actionTipTarget&&vwbUiHovered(actionTipTarget))return;hideActionTooltip();
+  });
+  actionTipScope.addEventListener('pointerdown',function(e){
+    // Un clic sur un contrôle n'interrompt pas son infobulle tant que
+    // le pointeur reste dessus. Le pointerout gère sa fermeture.
+    if(e.target.closest&&e.target.closest('#__vwb_top button'))return;
+  },true);
+  document.addEventListener('scroll',function(e){if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;if(dockToggleTooltipPinned(zoomDock))return;if(e.target&&root.contains(e.target)&&e.target!==document)return;if(actionTipTarget&&actionTipHovered(actionTipTarget)){positionActionTooltip(actionTipTarget);return;}hideActionTooltip();},true);
+  // Ne pas faire clignoter la bulle lorsqu'un redimensionnement de la fenêtre
+  // survient en même temps qu'un geste déjà capturé sur la poignée VWB.
+  window.addEventListener('resize',function(){
+    if(STATE.menuResizing&&actionTipTarget===resizeHandle)positionActionTooltip(resizeHandle);
+    else if(actionTipTarget&&actionTipHovered(actionTipTarget))positionActionTooltip(actionTipTarget);
+    else hideActionTooltip();
+  },{passive:true});
+  window.addEventListener('resize',function(){
+    // Responsive : la hauteur des barres masquées peut changer (notamment le footer).
+    if(STATE.menuResizing)return;
+    measureHiddenChrome();
+    syncSharedDrawerHeight();
+  },{passive:true});
+  searchToggle.onclick=function(e){e.preventDefault();e.stopPropagation();const wasOpen=STATE.searchOpen;hideActionTooltip();toggleSearch();if(wasOpen&&!STATE.searchOpen)restoreActionTipIfHovered(searchToggle);};
+  searchClear.onclick=function(e){e.preventDefault();e.stopPropagation();searchInput.value='';try{sessionStorage.setItem('__vwb_search_query','');}catch(_){}searchControl.classList.remove('has-query');searchPanel.classList.remove('has-query');STATE.searchActiveIndex=0;STATE.searchCategories.clear();STATE.searchExcludedCategories.clear();saveSearchCategoryFilters();updateSearchGhost();renderSearch();focusCssSearch();};
+  searchInput.addEventListener('focus',function(){if(!STATE.searchOpen)openSearch({select:false});});
+  searchInput.addEventListener('input',function(){try{sessionStorage.setItem('__vwb_search_query',searchInput.value);}catch(_){}if(!STATE.searchOpen)openSearch({select:false});searchControl.classList.toggle('has-query',!!searchInput.value.trim());searchPanel.classList.toggle('has-query',!!searchInput.value.trim());STATE.searchActiveIndex=0;updateSearchGhost();scheduleSearchRender();});
+  searchInput.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch(false);return;}
+    if(e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();moveSearchSelection(1);return;}
+    if(e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();moveSearchSelection(-1);return;}
+    if(e.key==='Enter'){e.preventDefault();e.stopPropagation();activateSearchMatch(STATE.searchActiveIndex);return;}
+  });
+  root.querySelector('#__vwb_reveal').onclick=async function(e){
+    const button=root.querySelector('#__vwb_reveal');if(button.disabled)return;
+    const target=STATE.selected,s=STATE.phpSource;
+    let result;
+    if(PHP_PREVIEW){
+      if(!target||!INSPECT_ONLY)return;
+      const css=()=>postJson('/__vwb/php-css-reveal',Object.assign({},s.rule,{digest:s.digest}));
+      const hasCss=s?.target===target;
+      let usedCss=false;
+      if(e.shiftKey){if(!hasCss){notice.textContent='⚠ '+(STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.');return;}result=await css();usedCss=true;}
+      else {
+        const attrs={};for(const name of ['id','class','name','type','for','href','src','role'])attrs[name]=target.getAttribute(name);
+        if(attrs.class!==null)attrs.class=Array.from(target.classList||attrs.class.split(/\\s+/)).filter(x=>!x.startsWith('__vwb_')).join(' ');
+        const text=target.childElementCount===0&&target.textContent.length<=512?target.textContent:null;
+        const ancestors=[];for(let el=target.parentElement;el&&ancestors.length<8;el=el.parentElement)ancestors.push(el.localName);
+        result=await postJson('/__vwb/php-markup-reveal',{page:location.pathname,tag:target.localName,parentTag:target.parentElement?.localName||null,ancestors,attrs,text});
+        if(!result.ok&&result.code==='unresolved'&&hasCss)result.error=(result.error||'Balise PHP/HTML source non identifiable.')+' · Shift + clic pour ouvrir la règle CSS.';
+      }
+      if(STATE.selected!==target)return;
+      if(usedCss&&!result.ok&&STATE.phpSource===s){STATE.phpSource=null;STATE.phpSourceReason='Source indisponible : '+(result.error||'règle introuvable');syncSourceButton();}
+    }else result=await postJson('/__vwb/reveal-source',{nodeId:STATE.nodeId||''});
+    if(!result.ok)notice.textContent='⚠ '+(result.error||'Code source introuvable');
+    else notice.textContent='Source · '+(result.file||'HTML')+':'+(result.line||1)+(result.location==='selection'?' · élément sélectionné':'');
+  };
+
+  textbar.addEventListener('mousedown',function(e){e.preventDefault();});
+  const textDrag=textbar.querySelector('#__vwb_text_drag');
+  let textDragState=null;

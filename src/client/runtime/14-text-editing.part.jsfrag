@@ -1,0 +1,316 @@
+  function markSelfVersion(data){if(data&&data.ok!==false&&typeof data.version==='number')STATE.lastVersion=Math.max(STATE.lastVersion||0,data.version);showSourceChange(data);}
+
+  function startTextEdit(el){
+    if(!canMutate()){notice.textContent='🔒 Lecture seule · édition de texte interdite sur un site externe.';return;}
+    if(!el||STATE.textEditing||STATE.resizing||STATE.dragging||gestureCommitting)return;
+    const dynamicDescendant=hasNonSourceDescendant(el);
+    if(dynamicDescendant||(!el.hasAttribute('data-vwb-node')&&el.children.length)){
+      notice.textContent='Édition texte : ce bloc contient du HTML dynamique imbriqué. Sélectionne directement un élément texte sans enfant.';
+      return;
+    }
+    // Édition réelle possible sur un texte JS simple, dont la source AST sera
+    // vérifiée à la sauvegarde. Aucun index.html n’est altéré artificiellement.
+    STATE.textDynamic=!el.hasAttribute('data-vwb-node');
+    STATE.textDynamicTrace=STATE.textDynamic?duplicateDynamicTrace(el):null;
+    // Distinguish real JS descendants from <em>/<a>/<strong> added by
+    // contenteditable *after* the edit began.
+    STATE.richTextStaticOwner=el.hasAttribute('data-vwb-node')&&!hasNonSourceDescendant(el)?el:null;
+    STATE.textEditing=true;clearGestureClasses();hideGestureHint();box.classList.add('__vwb_text_mode');box.classList.remove('__vwb_resize_interactive','__vwb_resize_ready');STATE.textOriginal=el.innerHTML;STATE.textOriginalText=el.textContent||'';STATE.savedTextRange=null;STATE.linkEditingAnchor=null;el.classList.add('__vwb_text_editing');el.setAttribute('contenteditable','true');el.setAttribute('spellcheck','false');
+    // Les fleches sont des commandes natives du curseur contenteditable.
+    // Ne pas les laisser remonter aux raccourcis globaux / gestionnaires du site.
+    // Aucun preventDefault ici : Chromium gere les lignes, selections et RTL.
+    if(!el.__vwbTextArrowHandler){
+      el.__vwbTextArrowHandler=function(e){
+        if(!STATE.textEditing||STATE.selected!==el)return;
+        if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='ArrowDown')e.stopPropagation();
+      };
+      el.addEventListener('keydown',el.__vwbTextArrowHandler);
+    }
+    try{el.focus({preventScroll:true});}catch(e){el.focus();}textbar.style.display='flex';const savedTextbarPos=loadTextbarPosition();STATE.textbarManual=!!savedTextbarPos;if(savedTextbarPos){textbar.style.left=savedTextbarPos.left+'px';textbar.style.top=savedTextbarPos.top+'px';}else updateTextbar(true);syncTextFormatButtons();notice.textContent=IS_MAC?'Édition texte · Tab = 4 espaces · ⌘Entrée pour enregistrer · Échap pour annuler':'Édition texte · Tab = 4 espaces · Ctrl+Entrée pour enregistrer · Échap pour annuler';
+  }
+  async function saveTextEdit(){
+    if(!STATE.textEditing||!STATE.selected)return;const html=cleanInnerHtml(STATE.selected);STATE.selected.removeAttribute('contenteditable');STATE.selected.removeAttribute('spellcheck');STATE.selected.classList.remove('__vwb_text_editing');STATE.textEditing=false;box.classList.remove('__vwb_text_mode');updateBox();textbar.style.display='none';hideLinkPanel(false);STATE.savedTextRange=null;STATE.linkEditingAnchor=null;
+    const dynamic=!!STATE.textDynamic;STATE.textDynamic=false;
+    const temp=document.createElement('div');temp.innerHTML=html;
+    const plain=temp.textContent||'';
+    const result=await htmlAction(dynamic?'setText':'setInnerHtml',dynamic?{value:plain,dynamicOriginal:STATE.textOriginalText||'',dynamic:STATE.textDynamicTrace}:{value:html,fromVwbRichText:true},false);
+    STATE.richTextStaticOwner=null;
+    STATE.textDynamicTrace=null;
+    STATE.textOriginalText='';
+    if(result&&result.ok)setTimeout(function(){reloadVwbPage();},100);
+    else if(dynamic){notice.textContent=(result&&result.error)||'Texte dynamique non sauvegardé : aucune source JavaScript unique.';setTimeout(function(){reloadVwbPage();},450);} 
+  }
+  function cancelTextEdit(){if(!STATE.textEditing||!STATE.selected)return;STATE.selected.innerHTML=STATE.textOriginal;STATE.selected.removeAttribute('contenteditable');STATE.selected.removeAttribute('spellcheck');STATE.selected.classList.remove('__vwb_text_editing');STATE.textEditing=false;box.classList.remove('__vwb_text_mode');STATE.textDynamic=false;STATE.textDynamicTrace=null;STATE.richTextStaticOwner=null;STATE.textOriginalText='';textbar.style.display='none';hideLinkPanel(false);STATE.savedTextRange=null;STATE.linkEditingAnchor=null;notice.textContent='Édition texte annulée';updateBox();}
+  function cleanInnerHtml(el){const clone=el.cloneNode(true);
+    // Toutes les interfaces/style/script injectés par VWB sont hors du HTML du projet.
+    // L’éditeur HTML interne ne doit ni les afficher ni les enregistrer.
+    clone.querySelectorAll('[id^="__vwb_"], [data-vwb-ui], style#__vwb_overlay_styles, script#__vwb_overlay_script, script#__vwb_console_bootstrap').forEach(function(node){node.remove();});
+    clone.querySelectorAll('style').forEach(function(node){if((node.textContent||'').includes('#__vwb_root')||(node.textContent||'').includes('--vwb-bg'))node.remove();});
+    clone.querySelectorAll('*').forEach(function(n){n.removeAttribute('data-vwb-node');n.classList&&Array.from(n.classList).filter(function(c){return c.startsWith('__vwb_');}).forEach(function(c){n.classList.remove(c);});if(n.getAttribute('class')==='')n.removeAttribute('class');});
+    // Normaliser uniquement les espaces résiduels hors des balises où ils comptent.
+    // Un texte utilisateur, <pre>, <textarea> ou <script> doit rester inchangé.
+    const walk=document.createTreeWalker(clone,NodeFilter.SHOW_TEXT);
+    let t;while((t=walk.nextNode())){
+      const parent=t.parentElement;
+      if(parent&&parent.closest('pre,textarea,script,style,code'))continue;
+      if(!t.nodeValue.includes('\\n'))continue;
+      t.nodeValue=t.nodeValue.replace(/(?:[ \\t]*\\r?\\n){3,}/g,'\\n\\n');
+    }
+    const cleaned=clone.innerHTML.replace(/\u200B/g,'');
+    // Les longues suites d'espaces injectées autour de body ne doivent pas polluer
+    // le champ HTML. Ne pas appliquer cette règle à un élément texte particulier.
+    return el===document.body?cleaned.trim():cleaned;}
+  function selectionElement(){
+    const sel=getSelection();if(!sel||sel.rangeCount===0)return null;let n=sel.anchorNode;if(!n)return null;if(n.nodeType!==1)n=n.parentElement;return n&&STATE.selected&&STATE.selected.contains(n)?n:null;
+  }
+  function closestEditingAncestor(tag){
+    let n=selectionElement();const wanted=String(tag||'').toLowerCase();while(n&&n!==STATE.selected){if(n.tagName&&n.tagName.toLowerCase()===wanted)return n;n=n.parentElement;}if(n===STATE.selected&&n.tagName&&n.tagName.toLowerCase()===wanted)return n;return null;
+  }
+  function unwrapElement(el){
+    if(!el||!el.parentNode)return;const parent=el.parentNode;const first=el.firstChild;while(el.firstChild)parent.insertBefore(el.firstChild,el);parent.removeChild(el);if(first){const r=document.createRange();try{r.setStart(first,0);r.collapse(true);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);}catch(_){}}
+  }
+  function insertTextIndent(){
+    if(!STATE.textEditing||!STATE.selected)return;try{STATE.selected.focus({preventScroll:true});}catch(_){}
+    const spaces='\u00A0\u00A0\u00A0\u00A0';
+    try{if(document.queryCommandSupported&&document.queryCommandSupported('insertText'))document.execCommand('insertText',false,spaces);else throw new Error('fallback');}
+    catch(_){const sel=getSelection();if(!sel||sel.rangeCount===0)return;const range=sel.getRangeAt(0);range.deleteContents();const node=document.createTextNode(spaces);range.insertNode(node);range.setStartAfter(node);range.collapse(true);sel.removeAllRanges();sel.addRange(range);}
+    syncTextFormatButtons();
+  }
+  function captureTextRange(){
+    if(!STATE.textEditing||!STATE.selected)return null;
+    const sel=getSelection();if(!sel||!sel.rangeCount)return STATE.savedTextRange;
+    const range=sel.getRangeAt(0);let node=range.commonAncestorContainer;if(node&&node.nodeType!==1)node=node.parentElement;
+    if(node&&(node===STATE.selected||STATE.selected.contains(node))){try{STATE.savedTextRange=range.cloneRange();}catch(_){} }
+    return STATE.savedTextRange;
+  }
+  function restoreTextRange(){
+    if(!STATE.savedTextRange)return false;try{const sel=getSelection();sel.removeAllRanges();sel.addRange(STATE.savedTextRange.cloneRange());return true;}catch(_){return false;}
+  }
+  function placeLinkPanel(){
+    const r=textbar.getBoundingClientRect();linkShield.classList.add('open');linkShield.setAttribute('aria-hidden','false');linkPanel.classList.add('open');const pr=linkPanel.getBoundingClientRect();let left=Math.max(8,Math.min(innerWidth-pr.width-8,r.left));let top=r.bottom+7;if(top+pr.height>innerHeight-8)top=Math.max(8,r.top-pr.height-7);linkPanel.style.left=left+'px';linkPanel.style.top=top+'px';
+  }
+  function hideLinkPanel(restore){setLinkPanelError('');linkPanel.classList.remove('open');linkShield.classList.remove('open');linkShield.setAttribute('aria-hidden','true');STATE.linkEditingAnchor=null;if(restore){try{STATE.selected.focus({preventScroll:true});}catch(_){}restoreTextRange();syncTextFormatButtons();}}
+  function setLinkPanelError(message){const el=linkPanel.querySelector('#__vwb_link_error');if(!el)return;el.textContent=String(message||'');el.classList.toggle('show',!!String(message||'').trim());}
+  function openLinkPanel(){
+    if(!STATE.textEditing||!STATE.selected)return;captureTextRange();restoreTextRange();setLinkPanelError('');
+    const current=closestEditingAncestor('a');STATE.linkEditingAnchor=current||null;
+    const input=linkPanel.querySelector('#__vwb_link_url'),textInput=linkPanel.querySelector('#__vwb_link_text'),blank=linkPanel.querySelector('#__vwb_link_blank'),remove=linkPanel.querySelector('#__vwb_link_remove');
+    let rangeText='';try{rangeText=STATE.savedTextRange?STATE.savedTextRange.toString():'';}catch(_){}
+    textInput.value=(current?String(current.textContent||''):String(rangeText||''))||'lien';
+    input.value=current?(current.getAttribute('href')||''):'https://';blank.checked=!!(current&&current.getAttribute('target')==='_blank');remove.style.display=current?'inline-flex':'none';
+    placeLinkPanel();
+    /* La fenêtre Lien est modale et contient déjà ses propres instructions :
+       ne pas afficher une notification globale par-dessus elle. */
+    if(noticeBar.classList.contains('show'))hideNotice(true);
+    setTimeout(function(){textInput.focus();textInput.select();},0);
+  }
+  function applyLinkTarget(anchor,blank){
+    if(!anchor)return;if(blank){anchor.setAttribute('target','_blank');const rel=new Set(String(anchor.getAttribute('rel')||'').split(/\\s+/).filter(Boolean));rel.add('noopener');anchor.setAttribute('rel',Array.from(rel).join(' '));}
+    else{anchor.removeAttribute('target');const rel=String(anchor.getAttribute('rel')||'').split(/\\s+/).filter(function(x){return x&&x!=='noopener';});if(rel.length)anchor.setAttribute('rel',rel.join(' '));else anchor.removeAttribute('rel');}
+  }
+  function applyLinkFromPanel(){
+    if(!STATE.textEditing)return;
+    const input=linkPanel.querySelector('#__vwb_link_url'),textInput=linkPanel.querySelector('#__vwb_link_text'),blank=linkPanel.querySelector('#__vwb_link_blank');
+    const href=String(input.value||'').trim();
+    const displayText=String(textInput&&textInput.value||'').trim()||'lien';
+    if(!href){setLinkPanelError('Indique une URL avant d’appliquer le lien.');input.focus();return;}setLinkPanelError('');
+    try{STATE.selected.focus({preventScroll:true});}catch(_){}restoreTextRange();
+    let anchor=STATE.linkEditingAnchor&&document.contains(STATE.linkEditingAnchor)?STATE.linkEditingAnchor:null;
+    if(anchor){
+      anchor.setAttribute('href',href);
+      if(String(anchor.textContent||'')!==displayText)anchor.textContent=displayText;
+      applyLinkTarget(anchor,blank.checked);
+    }else{
+      const sel=getSelection();if(!sel||!sel.rangeCount){setLinkPanelError('Impossible de retrouver la sélection de texte. Ferme la fenêtre avec Annuler puis recommence la sélection.');return;}
+      const range=sel.getRangeAt(0);
+      const selectedText=String(range.toString()||'');
+      if(range.collapsed)anchor=insertCollapsedElement('a',{href:href},displayText);
+      else{
+        anchor=document.createElement('a');anchor.setAttribute('href',href);
+        try{range.surroundContents(anchor);}catch(_){const frag=range.extractContents();anchor.appendChild(frag);range.insertNode(anchor);}
+        if(displayText!==selectedText)anchor.textContent=displayText;
+      }
+      applyLinkTarget(anchor,blank.checked);
+    }
+    hideLinkPanel(true);captureTextRange();syncTextFormatButtons();notice.textContent='Lien appliqué · texte « '+displayText+' » · il sera enregistré avec le texte.';
+  }
+  function removeLinkFromPanel(){
+    let anchor=STATE.linkEditingAnchor&&document.contains(STATE.linkEditingAnchor)?STATE.linkEditingAnchor:null;if(!anchor){hideLinkPanel(true);return;}unwrapElement(anchor);hideLinkPanel(true);captureTextRange();syncTextFormatButtons();notice.textContent='Lien retiré · enregistre le texte pour valider.';
+  }
+  linkPanel.querySelector('#__vwb_link_apply').onclick=function(e){e.preventDefault();e.stopPropagation();applyLinkFromPanel();};
+  linkPanel.querySelector('#__vwb_link_cancel').onclick=function(e){e.preventDefault();e.stopPropagation();hideLinkPanel(true);};
+  linkPanel.querySelector('#__vwb_link_remove').onclick=function(e){e.preventDefault();e.stopPropagation();removeLinkFromPanel();};
+  linkShield.addEventListener('pointerdown',function(e){e.preventDefault();e.stopPropagation();});
+  linkShield.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();});
+  linkShield.addEventListener('wheel',function(e){e.preventDefault();e.stopPropagation();},{passive:false});
+  ['pointerdown','pointerup','mousedown','mouseup','click','dblclick','contextmenu'].forEach(function(type){document.addEventListener(type,function(e){if(!linkPanel.classList.contains('open')||vwbEventInside(e,linkPanel))return;e.preventDefault();e.stopImmediatePropagation();},true);});
+  linkPanel.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();notice.textContent='Fenêtre de lien active · utilise Annuler, Appliquer ou Retirer le lien.';return;}if(e.key==='Tab'){const list=Array.from(linkPanel.querySelectorAll('input,button')).filter(function(x){return x.offsetParent!==null&&!x.disabled;});if(list.length){const i=list.indexOf(vwbUiMount.activeElement||document.activeElement);const next=e.shiftKey?(i<=0?list.length-1:i-1):(i<0||i===list.length-1?0:i+1);e.preventDefault();list[next].focus();}}});
+  document.addEventListener('keydown',function(e){if(!linkPanel.classList.contains('open')||vwbEventInside(e,linkPanel))return;e.preventDefault();e.stopImmediatePropagation();},true);
+  [linkPanel.querySelector('#__vwb_link_text'),linkPanel.querySelector('#__vwb_link_url')].forEach(function(field){field.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();applyLinkFromPanel();}});});
+
+  function textCommandActive(cmd){
+    if(!STATE.textEditing)return false;
+    if(cmd==='code')return !!closestEditingAncestor('code');
+    if(cmd==='link')return !!closestEditingAncestor('a');
+    try{return !!document.queryCommandState(cmd);}catch(_){return false;}
+  }
+  function syncTextFormatButtons(){
+    if(!textbar)return;textbar.querySelectorAll('[data-cmd]').forEach(function(btn){const active=textCommandActive(btn.dataset.cmd);btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false');});
+  }
+  function insertCollapsedElement(tag,attrs,text){
+    const sel=getSelection();if(!sel||sel.rangeCount===0)return null;const range=sel.getRangeAt(0);range.deleteContents();const el=document.createElement(tag);Object.entries(attrs||{}).forEach(function(pair){el.setAttribute(pair[0],pair[1]);});const node=document.createTextNode(text||'\u200B');el.appendChild(node);range.insertNode(el);const r=document.createRange();r.setStart(node,node.nodeValue.length);r.collapse(true);sel.removeAllRanges();sel.addRange(r);return el;
+  }
+  function formatText(cmd){
+    if(!STATE.textEditing)return;try{STATE.selected.focus({preventScroll:true});}catch(e){}
+    if(cmd==='link'){openLinkPanel();return;}
+    if(cmd==='code'){
+      const current=closestEditingAncestor('code');if(current){unwrapElement(current);syncTextFormatButtons();return;}
+      const sel=getSelection();if(!sel||sel.rangeCount===0)return;const range=sel.getRangeAt(0);if(sel.isCollapsed){insertCollapsedElement('code',{},'\u200B');syncTextFormatButtons();return;}
+      const code=document.createElement('code');try{range.surroundContents(code);}catch(e){const frag=range.extractContents();code.appendChild(frag);range.insertNode(code);}syncTextFormatButtons();return;
+    }
+    document.execCommand(cmd,false,null);syncTextFormatButtons();
+  }
+  function updateTextbar(forceAuto){
+    if(STATE.textbarDragging)return; // ne pas repositionner automatiquement pendant une prise
+    if(!STATE.textEditing||!STATE.selected){textbar.style.display='none';return;}textbar.style.display='flex';
+    if(STATE.textbarManual&&!forceAuto){const p=clampTextbarPosition(parseFloat(textbar.style.left)||8,parseFloat(textbar.style.top)||8);textbar.style.left=p.left+'px';textbar.style.top=p.top+'px';return;}
+    const r=pageOverlayRect(STATE.selected);const w=textbar.offsetWidth||360;const left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2));const top=Math.max(8,r.top-(textbar.offsetHeight||36)-8);textbar.style.left=left+'px';textbar.style.top=top+'px';if(linkPanel.classList.contains('open'))placeLinkPanel();
+  }
+
+  function clearHover(){document.querySelectorAll('.__vwb_hover').forEach(function(el){el.classList.remove('__vwb_hover');});STATE.liveHoverTarget=null;hideHoverBox();}
+  function isBuilder(el){return !!(el&&(el===vwbUiHost||el.getRootNode?.()===vwbUiMount||zoomDock.contains(el)||el===zoomDock||urlDock.contains(el)||el===urlDock||domSearchPanel.contains(el)||el===domSearchPanel||copyFlash.contains(el)||el===copyFlash||root.contains(el)||pageMenu.contains(el)||searchPanel.contains(el)||crumbMenu.contains(el)||childExplorer.contains(el)||confirmDialog.contains(el)||externalNavDialog.contains(el)||beforeBox.contains(el)||groupBefore.contains(el)||hoverBox.contains(el)||previewBox.contains(el)||box.contains(el)||marquee.contains(el)||lassoPreview.contains(el)||multiBoxes.contains(el)||gestureHint.contains(el)||textbar.contains(el)||linkShield.contains(el)||linkPanel.contains(el)||smartMenu.contains(el)||smartTooltip.contains(el)||actionTooltip.contains(el)||loadingTooltip.contains(el)||historyPopup.contains(el)||hoverInfo.contains(el)||vwbFab.contains(el)||noticeBar.contains(el)||el===root||el===pageMenu||el===searchPanel||el===crumbMenu||el===childExplorer||el===confirmDialog||el===externalNavDialog||el===beforeBox||el===groupBefore||el===hoverBox||el===previewBox||el===box||el===marquee||el===multiBoxes||el===gestureHint||el===textbar||el===linkShield||el===linkPanel||el===smartMenu||el===smartTooltip||el===actionTooltip||el===loadingTooltip||el===historyPopup||el===hoverInfo||el===vwbFab||el===noticeBar));}
+  function selectionTargets(){return (STATE.selection&&STATE.selection.length?STATE.selection:[STATE.selected]).filter(function(el,i,a){return !!el&&document.contains(el)&&a.indexOf(el)===i;});}
+  // HTML parsing may insert wrappers that are absent from the source file.
+  // They are *not* JavaScript-created elements. Confirm the exact source-backed
+  // children and their ordinal identities before treating a wrapper as implicit.
+  // Restrict this to the native table wrappers that browsers insert predictably.
+  function isImplicitSourceTableWrapper(el){
+    if(!el||el.nodeType!==1||el.hasAttribute('data-vwb-node'))return false;
+    const tag=el.tagName.toUpperCase();
+    const childTag=tag==='TBODY'?'TR':tag==='COLGROUP'?'COL':null;
+    if(!childTag||el.parentElement?.tagName!=='TABLE')return false;
+    const parentId=el.parentElement.getAttribute('data-vwb-node');
+    if(!parentId)return false;
+    // A script-inserted sibling, or a reordered source row, is NOT an implicit wrapper.
+    if(Array.from(el.parentElement.children).filter(x=>x.tagName===tag).length!==1)return false;
+    const children=Array.from(el.children);
+    return children.length>0&&children.every(function(child,i){
+      return child.tagName===childTag&&child.getAttribute('data-vwb-node')===parentId+'/'+childTag.toLowerCase()+':'+(i+1);
+    });
+  }
+  function hasNonSourceDescendant(el){
+    return Array.from(el.querySelectorAll('*:not([data-vwb-node])')).some(function(child){
+      if(isBuilder(child)||!child.getClientRects().length)return false;
+      if(isImplicitSourceTableWrapper(child))return false;
+      return true;
+    });
+  }
+
+  // Construire un chemin DOM indépendant des identifiants VWB injectés.
+  // Si le navigateur a réorganisé un HTML invalide, l'écriture destructive
+  // est refusée au lieu de cibler arbitrairement un autre élément.
+  function liveSourcePath(el){
+    if(!el||el.nodeType!==1)return '';
+    const parts=[];let n=el;
+    for(let depth=0;n&&n.nodeType===1&&depth<80;n=n.parentElement,depth++){
+      if(isBuilder(n))return '';
+      // Skip only verified browser-generated table wrappers, never JS-created nodes.
+      if(isImplicitSourceTableWrapper(n))continue;
+      const tag=n.tagName.toLowerCase();
+      let ordinal=1;
+      for(let sibling=n.previousElementSibling;sibling;sibling=sibling.previousElementSibling){
+        if(isBuilder(sibling))continue;
+        if(sibling.tagName.toLowerCase()===tag)ordinal++;
+      }
+      parts.unshift(tag+':'+ordinal);
+    }
+    return parts.join('/');
+  }
+  function frozenDeleteTarget(el){return {nodeId:el.getAttribute('data-vwb-node')||'',domPath:liveSourcePath(el),tag:el.tagName.toLowerCase()};}
+  function selectionNodeIds(){return selectionTargets().map(function(el){return el.getAttribute('data-vwb-node')||'';}).filter(Boolean);}
+  function persistSelection(){try{const ids=selectionNodeIds();if(ids.length)sessionStorage.setItem('__vwb_sel_nodes',JSON.stringify(ids));else sessionStorage.removeItem('__vwb_sel_nodes');if(STATE.nodeId)sessionStorage.setItem('__vwb_sel_node',STATE.nodeId);else sessionStorage.removeItem('__vwb_sel_node');}catch(_){}}
+  function updateMultiSelectionBoxes(){
+    multiBoxes.innerHTML='';
+    const targets=selectionTargets();
+    if(!canInspect()||targets.length<=1)return;
+    targets.forEach(function(el){
+      if(el===STATE.selected||!document.contains(el)||isBuilder(el))return;
+      let r;try{r=pageOverlayRect(el);}catch(_){return;}
+      if(!r||r.width<=0||r.height<=0||r.bottom<0||r.right<0||r.top>innerHeight||r.left>innerWidth)return;
+      const frame=document.createElement('div');frame.className='__vwb_multi_box';frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';
+      const tag=document.createElement('span');tag.className='tag';tag.textContent=labelFor(el);frame.appendChild(tag);multiBoxes.appendChild(frame);
+    });
+  }
+  function syncSelectionClasses(){document.querySelectorAll('.__vwb_selected,.__vwb_selected_multi').forEach(function(el){el.classList.remove('__vwb_selected','__vwb_selected_multi');});selectionTargets().forEach(function(el){el.classList.add(el===STATE.selected?'__vwb_selected':'__vwb_selected_multi');});updateMultiSelectionBoxes();}
+  // Un élément créé après le chargement (JS/React/Vue) n'existe pas dans le
+  // HTML sérialisé : ne jamais lui inventer un nodeId HTML.
+  // On exige à la place un sélecteur auteur stable et UNIQUE avant d'écrire du CSS.
+  function stableDynamicSelector(el){
+    if(!el||el.nodeType!==1)return '';
+    function unique(candidate){try{return candidate&&document.querySelectorAll(candidate).length===1&&el.matches(candidate)?candidate:'';}catch(_){return '';}}
+    if(el.id&&!el.id.startsWith('__vwb_')){const found=unique('#'+CSS.escape(el.id));if(found)return found;}
+    const tag=el.tagName.toLowerCase();
+    const classes=Array.from(el.classList).filter(c=>c&&!c.startsWith('__vwb_'));
+    // Préférer une classe d'auteur unique à un chemin :nth-of-type fragile.
+    for(const cls of classes.slice().sort((a,b)=>(Number(b.includes('--'))-Number(a.includes('--')))||(b.length-a.length))){const found=unique(tag+'.'+CSS.escape(cls));if(found)return found;}
+    if(classes.length){const found=unique(tag+'.'+classes.map(c=>CSS.escape(c)).join('.'));if(found)return found;}
+    // Enfants JS : remonter vers un parent auteur unique, puis redescendre
+    // avec des classes réelles, sans nth-of-type volatile.
+    let child=el,parent=el.parentElement;
+    for(let depth=0;parent&&depth<6&&parent!==document.documentElement;parent=parent.parentElement,depth++){
+      if(isBuilder(parent))break;
+      const anchorId=parent.id&&!parent.id.startsWith('__vwb_')?'#'+CSS.escape(parent.id):'';
+      const anchorClasses=Array.from(parent.classList).filter(c=>c&&!c.startsWith('__vwb_'));
+      const anchors=[];
+      if(anchorId)anchors.push(anchorId);
+      for(const cls of anchorClasses)anchors.push(parent.tagName.toLowerCase()+'.'+CSS.escape(cls));
+      for(const anchor of anchors){
+        try{if(document.querySelectorAll(anchor).length!==1)continue;}catch(_){continue;}
+        const path=[];let node=el;
+        while(node&&node!==parent){
+          const names=Array.from(node.classList).filter(c=>c&&!c.startsWith('__vwb_'));
+          let segment=node.tagName.toLowerCase();
+          if(names.length)segment+='.'+names.map(CSS.escape).join('.');
+          path.unshift(segment);node=node.parentElement;
+        }
+        if(node===parent){const result=unique(anchor+' > '+path.join(' > '));if(result)return result;}
+      }
+      child=parent;
+    }
+    return '';
+  }
+
+  // V0.8.49 — Cible JS sans ID et avec classe répétée (.box, .card...).
+  // :nth-child(n of selector) compte UNIQUEMENT les frères qui correspondent au
+  // sélecteur auteur. Contrairement à :nth-of-type(n), l'insertion d'un frère
+  // d'une autre classe ne décale pas l'index. Jamais d'ID fictif ni de modification JS.
+  // Un ancrage auteur unique (ou body) et une classe réelle sur la cible sont
+  // obligatoires. Si l'unicité est incertaine, conserver le refus d'écriture.
+  function groupedDynamicSelector(el){
+    if(!el||el.nodeType!==1||el.hasAttribute('data-vwb-node'))return '';
+    const parent=el.parentElement;
+    if(!parent||isBuilder(parent))return '';
+    const classes=Array.from(el.classList).filter(c=>c&&!c.startsWith('__vwb_'));
+    if(!classes.length)return '';
+    let anchor='';
+    if(parent===document.body)anchor='body';
+    else if(parent===document.documentElement)anchor='html';
+    else anchor=stableDynamicSelector(parent);
+    if(!anchor)return '';
+    // Exiger un groupe de même classe clairement reconnaissable. On privilégie
+    // une classe commune réelle, puis l'ensemble exact des classes auteur.
+    const tag=el.tagName.toLowerCase();
+    const patterns=classes.map(cls=>tag+'.'+CSS.escape(cls));
+    if(classes.length>1)patterns.push(tag+'.'+classes.map(CSS.escape).join('.'));
+    for(const pattern of patterns){
+      let siblings;
+      try{siblings=Array.from(parent.children).filter(node=>node.matches(pattern));}
+      catch(_){continue;}
+      if(siblings.length<2||!siblings.includes(el))continue;
+      const index=siblings.indexOf(el)+1;
+      const selector=anchor+' > '+pattern+':nth-child('+index+' of '+pattern+')';
+      try{if(document.querySelectorAll(selector).length===1&&document.querySelector(selector)===el)return selector;}
+      catch(_){continue;}
+    }
+    return '';
+  }

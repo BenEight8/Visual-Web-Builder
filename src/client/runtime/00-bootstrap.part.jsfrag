@@ -1,0 +1,773 @@
+function clientScript(config = {}) {
+  const configJson = JSON.stringify(config).replace(/</g, '\\u003c');
+  return `(() => {
+  const CONFIG = ${configJson};
+  const NATIVE_DM=CONFIG.detachedNative===true;
+  const IDLE_DM=NATIVE_DM&&CONFIG.detachedIdle===true;
+  // about:srcdoc can have no persistent storage in sandboxed Webviews.
+  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab']);
+  const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
+  const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
+  let preferencePatch={},preferenceTimer=0;
+  function flushPreferences(){
+    clearTimeout(preferenceTimer);preferenceTimer=0;
+    if(!Object.keys(preferencePatch).length)return;
+    const patch=preferencePatch;preferencePatch={};
+    if(NATIVE_DM){if(!IDLE_DM)window.parent.postMessage({__vwbDmLayout:true,layout:Object.fromEntries(dmData)},'*');return;}
+    if(!CONFIG.previewHostHandshake||!CONFIG.__vwbRequestToken)return;
+    // Existing authenticated UI-state endpoint; keepalive for a closing webview.
+    fetch(location.origin+'/__vwb/ui-state',{method:'POST',keepalive:true,headers:{'content-type':'application/json','x-vwb-session':CONFIG.__vwbRequestToken},body:JSON.stringify({previewPreferences:patch})}).catch(()=>{});
+  }
+  function queuePreference(k,v){preferencePatch[k]=v;clearTimeout(preferenceTimer);preferenceTimer=setTimeout(flushPreferences,150);}
+  window.addEventListener('pagehide',flushPreferences);
+  function vwbStorage(name){
+    const keys=NATIVE_DM?dmKeys:preferenceKeys;
+    let store=null;try{store=NATIVE_DM?null:window[name];store?.getItem('__vwb_probe');}catch(_){store=null;}
+    const data=new Map();const initial=CONFIG.previewPreferences||{};
+    const storageKey=k=>!NATIVE_DM&&CONFIG.__vwbRequestToken&&String(k).startsWith('__vwb_')?CONFIG.__vwbRequestToken+':'+k:k;
+    function get(k){if(NATIVE_DM&&keys.has(k))return dmData.get(k)??null;if(data.has(k))return data.get(k);try{const v=store?.getItem(storageKey(k));if(v!=null)return v;}catch(_){}return (!NATIVE_DM&&keys.has(k)&&typeof initial[k]==='string'?initial[k]:null);}
+    function put(k,v){if(get(k)===v)return;if(NATIVE_DM&&keys.has(k)){if(v===null)dmData.delete(k);else dmData.set(k,v);if(!IDLE_DM)queuePreference(k,v);return;}try{if(v===null)store?.removeItem(storageKey(k));else store?.setItem(storageKey(k),v);}catch(_){}data.set(k,v);if(!NATIVE_DM&&keys.has(k))queuePreference(k,v);}
+    return {getItem:get,setItem:(k,v)=>put(k,String(v)),removeItem:k=>put(k,null),clear:()=>{data.clear();}};
+  }
+  const localStorage=vwbStorage('localStorage'),sessionStorage=vwbStorage('sessionStorage');
+  let nativeState=null,nativeModel=null,nativeApplying=false,nativePendingZoom=null,dmNotifyLoading=null,nativeCssPreviewFrame=0,nativeCssPending=null;
+  let nativeTreeRoot=null,nativeTreeVersion=-1,nativeZoomTimer=0,nativeZoomFrame=0,nativeZoomQueued=null,nativeZoomDragging=false,nativePreviewId=0;
+  const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
+  function nativePreview(id){if(nativePreviewId===id)return;if(nativeSend(id?'preview-node':'preview-clear',id?{target:id}:{}))nativePreviewId=id;}
+  function nativeSend(action,extra={}){if(!nativeState||!nativeState.available||nativeState.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action))return false;window.parent.postMessage({__vwbNativeAction:true,action,document:nativeState.document,selection:nativeState.selection,...extra},'*');return true;}
+  function nativeUnavailable(){notice.textContent='DM V3 expérimental : cette opération nécessite encore le mode classique (ou DM V2).';}
+  const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
+  const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
+  const PHP_PREVIEW = !!CONFIG.phpPreview;
+  let INSPECT_ONLY = (!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0');
+  const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
+  const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
+  const SAVED_TAB = sessionStorage.getItem('__vwb_tab') || 'Essentiel';
+  const SAVED_PSEUDO = sessionStorage.getItem('__vwb_pseudo') || '';
+  const SAVED_MEDIA = sessionStorage.getItem('__vwb_media') || '';
+  const SAVED_SEARCH_QUERY = sessionStorage.getItem('__vwb_search_query') || '';
+  function loadStringArray(key){try{const v=JSON.parse(sessionStorage.getItem(key)||'[]');return Array.isArray(v)?v.map(String):[];}catch(_){return[];}}
+  const SAVED_SEARCH_INCLUDED = loadStringArray('__vwb_search_included');
+  const SAVED_SEARCH_EXCLUDED = loadStringArray('__vwb_search_excluded');
+  const SAVED_COLLAPSED = sessionStorage.getItem('__vwb_collapsed') === '1';
+  // La visibilité du panneau est une décision explicite de l'utilisateur, pas un état transitoire du DOM.
+  let SAVED_PANEL_HIDDEN=false;
+  try{SAVED_PANEL_HIDDEN=(localStorage.getItem('__vwb_panel_hidden_v1')||sessionStorage.getItem('__vwb_panel_hidden_v1'))==='1';}catch(_){try{SAVED_PANEL_HIDDEN=sessionStorage.getItem('__vwb_panel_hidden_v1')==='1';}catch(__){}}
+  const STATE = {
+    selected:null, selection:[], selector:'', nodeId:'', edit:EXTERNAL_READONLY?false:SAVED_EDIT_MODE!=='0', lastVersion:PHP_PREVIEW&&Number.isFinite(CONFIG.phpRenderedVersion)?CONFIG.phpRenderedVersion:null, dragging:false, resizing:false,
+    sx:0, sy:0, startLeft:0, startTop:0, startWidth:0, startHeight:0, startPosition:'static', beforeRect:null,
+    altHeld:false, shiftHeld:false, hoveredSelected:false, resizeCorner:'', suppressNextClick:false, gestureX:0, gestureY:0, liveHoverTarget:null,
+    emptyReason:'', tab:SAVED_TAB, pseudo:SAVED_PSEUDO, media:SAVED_MEDIA, hidden:SAVED_PANEL_HIDDEN,
+    preview:{}, textEditing:false, textOriginal:'', savedTextRange:null, linkEditingAnchor:null, commitTimers:new Map(), lastSource:null, menuResizing:false, crumbTarget:null, childExplorerTarget:null,
+    authoredCache:new Map(), ruleSourceCache:new Map(), invalidValues:new Map(),
+    searchOpen:false, searchCategories:new Set(SAVED_SEARCH_INCLUDED), searchExcludedCategories:new Set(SAVED_SEARCH_EXCLUDED), searchMatches:[], searchActiveIndex:0, searchFrame:0,
+    textbarManual:false, textbarDragging:false, lassoPending:false, lassoActive:false, lassoAdditive:false, lassoAllLevels:false, lassoStartX:0, lassoStartY:0, lassoPointerId:null, lassoPreview:[], lassoPreviewFrame:0, lassoX:0, lassoY:0, clickCycle:null,
+    hoverInfoTarget:null,hoverInfoTimer:null,hoverInfoX:0,hoverInfoY:0,previewOverlayTarget:null,collapseAnimation:null,hideAnimation:null,fabDragging:false
+  };
+  const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+  // Routage clavier partagé : préserver le presse-papiers, la sélection et
+  // l'historique natifs lorsqu'un utilisateur écrit dans un champ (site ou VWB).
+  function vwbKeyboardTarget(e){
+    const path=typeof e?.composedPath==='function'?e.composedPath():[];
+    return path.find(node=>node&&node.nodeType===1) || (e&&e.target&&e.target.nodeType===1?e.target:null) || (document.activeElement?.nodeType===1?document.activeElement:null);
+  }
+  function vwbKeyboardTextTarget(e){
+    let el=vwbKeyboardTarget(e);
+    while(el&&el.nodeType===1){
+      if(el.isContentEditable)return true;
+      const tag=el.tagName?.toLowerCase();
+      if(tag==='textarea'||tag==='select')return true;
+      if(tag==='input'){
+        const type=String(el.getAttribute('type')||'text').toLowerCase();
+        if(!['button','submit','reset','checkbox','radio','file','image','range','color','hidden'].includes(type))return true;
+      }
+      if(el.getAttribute('role')==='textbox'||el.getAttribute('role')==='searchbox')return true;
+      el=el.parentElement;
+    }
+    return false;
+  }
+  function vwbKeyboardInUi(e){const target=vwbKeyboardTarget(e);return !!(target&&typeof isBuilder==='function'&&isBuilder(target));}
+  function vwbKeyboardModalOpen(){
+    return !!(typeof confirmDialog!=='undefined'&&confirmDialog.classList.contains('open')
+      ||typeof externalNavDialog!=='undefined'&&externalNavDialog.classList.contains('open')
+      ||typeof linkPanel!=='undefined'&&linkPanel.classList.contains('open')
+      ||!!vwbUiMount?.getElementById('__vwb_developer_pin')?.classList.contains('open'));
+  }
+  function vwbKeyboardPageSurface(e){
+    return !e.defaultPrevented&&!e.isComposing&&!vwbKeyboardTextTarget(e)&&!vwbKeyboardInUi(e)&&!vwbKeyboardModalOpen();
+  }
+  // macOS / VS Code : le menu système peut exécuter Copier/Coller sur la
+  // Webview parente plutôt que sur l'iframe qui possède le vrai focus.
+  // https://github.com/microsoft/vscode/issues/129178
+  // Uniquement dans la prévisualisation locale VWB, jamais sur une page
+  // externe ni dans un navigateur autonome.
+  const VWB_MAC_NESTED_CLIPBOARD=IS_MAC&&!EXTERNAL_READONLY&&window.parent!==window;
+  let vwbPasteSerial=0;
+  const vwbPendingPastes=new Map();
+  function vwbClipboardTextControl(target){
+    for(let el=target;el&&el.nodeType===1;el=el.parentElement){
+      const tag=el.tagName.toLowerCase();
+      if(tag==='textarea')return el;
+      if(tag==='input'&&/^(text|search|url|tel|email|password|number)$/i.test(el.type||'text'))return el;
+      if(el.isContentEditable)return el;
+      if(el.getAttribute('role')==='textbox'||el.getAttribute('role')==='searchbox')return el;
+    }
+    return null;
+  }
+  function vwbClipboardSelectionText(target){
+    if(target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA')){
+      try {return target.value.substring(target.selectionStart,target.selectionEnd);}catch(_) {return '';}
+    }
+    return String(window.getSelection()?.toString()||'');
+  }
+  // Copy only the actual selection in the local reading surface.
+  function vwbReadingCopyMode(){return !EXTERNAL_BROWSER&&(!EXTERNAL_READONLY||PHP_PREVIEW)&&!STATE.edit&&!INSPECT_ONLY;}
+  function vwbReadingCopyText(raw){
+    if(!vwbReadingCopyMode()||vwbKeyboardModalOpen()||(raw&&isBuilder(raw)))return '';
+    const control=vwbClipboardTextControl(raw);
+    if(control&&(control.tagName==='INPUT'||control.tagName==='TEXTAREA')){
+      if(control.tagName==='INPUT'&&control.type==='password')return '';
+      if(!Number.isInteger(control.selectionStart)||!Number.isInteger(control.selectionEnd))return '';
+      return vwbClipboardSelectionText(control);
+    }
+    const selection=window.getSelection();
+    if(!selection||selection.isCollapsed||!selection.rangeCount)return '';
+    for(const node of [selection.anchorNode,selection.focusNode]){
+      if(!node||!document.body?.contains(node)||isBuilder(node.nodeType===1?node:node.parentElement))return '';
+    }
+    return String(selection.toString()||'');
+  }
+  function vwbCopyReadingText(value){
+    if(!value)return;
+    const fallback=function(){
+      if(window.parent!==window){copyPageValue(value,'Texte',null,{timeoutMs:120000});return;}
+      try{if(vwbReadingCopyText(document.activeElement)===value&&document.execCommand('copy')){notice.textContent='✓ Texte copié';return;}}catch(_){}
+      notice.textContent='Copie impossible : presse-papiers indisponible.';
+    };
+    try{
+      if(typeof navigator.clipboard?.writeText==='function'){
+        Promise.resolve(navigator.clipboard.writeText(value)).then(function(){notice.textContent='✓ Texte copié';},fallback);return;
+      }
+    }catch(_){}
+    fallback();
+  }
+  function vwbClipboardRangeSnapshot(target){
+    const field=target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA');
+    if(field){
+      try{return {target:target,start:target.selectionStart,end:target.selectionEnd};}catch(_){}
+    }
+    const sel=window.getSelection();
+    return {target:target,range:sel&&sel.rangeCount?sel.getRangeAt(0).cloneRange():null};
+  }
+  function vwbClipboardRestoreSnapshot(snapshot){
+    if(!snapshot?.target?.isConnected)return false;
+    const t=snapshot.target;
+    try{t.focus({preventScroll:true});}catch(_){try{t.focus();}catch(__){}}
+    if(Number.isInteger(snapshot.start)&&Number.isInteger(snapshot.end)){
+      try{t.setSelectionRange(snapshot.start,snapshot.end);}catch(_){}
+    }else if(snapshot.range){
+      const sel=window.getSelection();
+      try{sel.removeAllRanges();sel.addRange(snapshot.range);}catch(_){}
+    }
+    return true;
+  }
+  function vwbClipboardInsertText(snapshot,value){
+    const str=String(value==null?'':value);
+    if(!vwbClipboardRestoreSnapshot(snapshot)||snapshot.target.readOnly||snapshot.target.disabled)return false;
+    if(!str)return true;
+    // insertText préserve autant que possible les événements input et l'Undo natif.
+    try{if(document.execCommand('insertText',false,str))return true;}catch(_){}
+    const el=snapshot.target;
+    if((el.tagName==='INPUT'||el.tagName==='TEXTAREA')&&typeof el.setRangeText==='function'){
+      try{el.setRangeText(str,el.selectionStart,el.selectionEnd,'end');
+        el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste',data:str}));return true;
+      }catch(_){}
+    }
+    return false;
+  }
+  function vwbClipboardRequestHostPaste(snapshot){
+    // Seul un véritable geste clavier déclenche ce chemin. L'hôte demande
+    // ensuite confirmation à l'utilisateur AVANT de lire le presse-papiers :
+    // un script du site ne peut pas demander une lecture silencieuse.
+    const id=++vwbPasteSerial;
+    const timer=setTimeout(function(){vwbPendingPastes.delete(id);},30000);
+    vwbPendingPastes.set(id,{snapshot:snapshot,timer:timer});
+    try{window.parent.postMessage({__vwbHost:'clipboard-paste',id:id},'*');}
+    catch(_){clearTimeout(timer);vwbPendingPastes.delete(id);}
+  }
+  window.addEventListener('message',function(event){
+    if(event.source!==window.parent||event.data?.__vwbHostCommand!=='clipboard-paste-result')return;
+    const result=event.data;
+    const pending=vwbPendingPastes.get(result.id);
+    if(!pending)return;
+    clearTimeout(pending.timer);vwbPendingPastes.delete(result.id);
+    if(result.ok){vwbClipboardInsertText(pending.snapshot,result.value);}
+    else if(result.error&&typeof notice!=='undefined')notice.textContent='Collage annulé ou indisponible : '+String(result.error).slice(0,120);
+  });
+  function vwbClipboardSelectAll(target){
+    if(target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA')){
+      try{target.select();return true;}catch(_){}
+    }
+    if(target?.isContentEditable){
+      try{const r=document.createRange();r.selectNodeContents(target);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);return true;}catch(_){}
+    }
+    // En édition OFF, sélectionner le contenu réel de la page, pas les
+    // contrôles VWB montés comme frères du body.
+    if(!STATE.edit&&!target&&document.body){
+      try{const r=document.createRange();r.selectNodeContents(document.body);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);return true;}catch(_){}
+    }
+    return false;
+  }
+  function vwbClipboardCutFallback(snapshot,selected){
+    if(!selected||!snapshot?.target)return;
+    // Ne retirer les caractères qu'après confirmation de la copie système.
+    const t=snapshot.target;
+    const remove=function(){
+      if(!vwbClipboardRestoreSnapshot(snapshot))return;
+      if((t.tagName==='INPUT'||t.tagName==='TEXTAREA')&&t.value.substring(t.selectionStart,t.selectionEnd)!==selected)return;
+      try{if(document.execCommand('delete',false,null))return;}catch(_){}
+      if((t.tagName==='INPUT'||t.tagName==='TEXTAREA')&&typeof t.setRangeText==='function'){
+        try{t.setRangeText('',t.selectionStart,t.selectionEnd,'start');t.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteByCut'}));}catch(_){}
+      }
+    };
+    if(typeof copyPageValue==='function')copyPageValue(selected,'Texte',remove);
+  }
+  document.addEventListener('keydown',function(event){
+    if(event.isTrusted&&!event.defaultPrevented&&!event.isComposing&&!event.repeat&&
+       (event.metaKey||event.ctrlKey)&&!(event.metaKey&&event.ctrlKey)&&!event.altKey&&!event.shiftKey&&String(event.key||'').toLowerCase()==='c'&&!vwbKeyboardInUi(event)){
+      const selected=vwbReadingCopyText(vwbKeyboardTarget(event));
+      if(selected){event.preventDefault();event.stopImmediatePropagation();vwbCopyReadingText(selected);return;}
+    }
+    if(!VWB_MAC_NESTED_CLIPBOARD||!event.isTrusted||event.defaultPrevented||event.isComposing||
+       !event.metaKey||event.ctrlKey||event.altKey||event.repeat)return;
+    const key=String(event.key||'').toLowerCase();
+    if(!['a','c','v','x'].includes(key)||vwbKeyboardModalOpen())return;
+    const target=vwbClipboardTextControl(vwbKeyboardTarget(event));
+    const inUi=vwbKeyboardInUi(event);
+    if(key==='a'){
+      if(!target&&(STATE.edit||inUi))return;
+      if(vwbClipboardSelectAll(target)){event.preventDefault();event.stopImmediatePropagation();}
+      return;
+    }
+    if(key==='v'&&(!target||target.readOnly||target.disabled))return;
+    const selected=vwbClipboardSelectionText(target);
+    if((key==='c'||key==='x')&&!selected)return;
+    if(key==='x'&&(!target||target.readOnly||target.disabled))return;
+    if(!target&&(STATE.edit||inUi))return; // pas de copier/coller de noeuds HTML implicite
+    event.preventDefault();event.stopImmediatePropagation();
+    if(key==='c'){
+      let ok=false;try{ok=document.execCommand('copy');}catch(_){}
+      if(!ok&&typeof copyPageValue==='function')copyPageValue(selected,'Texte');
+      return;
+    }
+    if(key==='x'){
+      let ok=false;try{ok=document.execCommand('cut');}catch(_){}
+      if(!ok)vwbClipboardCutFallback(vwbClipboardRangeSnapshot(target),selected);
+      return;
+    }
+    // Command+V dans une iframe Webview macOS : le paste natif n'est pas
+    // forcément redistribué au bon document par VS Code.
+    const snapshot=vwbClipboardRangeSnapshot(target);
+    let pasted=false;try{pasted=document.execCommand('paste');}catch(_){}
+    if(pasted)return;
+    // Essayer en priorité la permission navigateur, liée au geste utilisateur.
+    const read=(navigator.clipboard&&typeof navigator.clipboard.readText==='function')
+      ?navigator.clipboard.readText.bind(navigator.clipboard):null;
+    if(read){Promise.resolve().then(read).then(function(value){vwbClipboardInsertText(snapshot,value);})
+      .catch(function(){vwbClipboardRequestHostPaste(snapshot);});}
+    else vwbClipboardRequestHostPaste(snapshot);
+  },true);
+  const NAV_KEY='__vwb_nav_history_v1',NAV_PENDING_KEY='__vwb_nav_pending_v1';
+  function navUrl(){const u=new URL(location.href);if(u.searchParams.has('__vwb_retry'))u.searchParams.delete('__vwb_retry');if(u.searchParams.has('__vwb_soft'))u.searchParams.delete('__vwb_soft');return u.pathname+u.search+u.hash;}
+  function navLabel(){return (document.title||'').trim()||decodeURIComponent(location.pathname.split('/').pop()||location.pathname)||'Page';}
+  function currentNavEntry(){return EXTERNAL_READONLY&&!PHP_PREVIEW?{url:navUrl(),label:navLabel(),at:Date.now(),kind:'external',mode:EXTERNAL_BROWSER?'browser':'inspect',sourceUrl:String(CONFIG.externalSourceUrl||''),sourceHost:String(CONFIG.externalSourceHost||'')}:{url:navUrl(),label:navLabel(),at:Date.now(),kind:'local'};}
+  function normalizedNavEntry(entry){entry=entry&&typeof entry==='object'?entry:{};const raw=String(entry.url||'');if(entry.kind==='external'&&entry.sourceUrl)return entry;try{const u=new URL(raw,location.origin);if(u.pathname==='/__vwb/external'||u.pathname==='/__vwb/external-browser'){return Object.assign({},entry,{kind:'external',mode:u.pathname.endsWith('browser')?'browser':'inspect',sourceUrl:u.searchParams.get('url')||'',sourceHost:(function(){try{return new URL(u.searchParams.get('url')||'').host;}catch(_){return '';}})()});}}catch(_){}return Object.assign({},entry,{kind:'local'});}
+  function readNav(){try{const d=JSON.parse(sessionStorage.getItem(NAV_KEY)||'null');if(d&&Array.isArray(d.items)&&Number.isInteger(d.index)){d.items=d.items.map(normalizedNavEntry);return d;}}catch(_){}return{items:[],index:-1};}
+  let NAV=readNav();
+  function saveNav(){try{sessionStorage.setItem(NAV_KEY,JSON.stringify(NAV));}catch(_){}}
+  function pendingNav(){try{return JSON.parse(sessionStorage.getItem(NAV_PENDING_KEY)||'null');}catch(_){return null;}}
+  function clearPendingNav(){try{sessionStorage.removeItem(NAV_PENDING_KEY);}catch(_){}}
+  function setPendingNav(index,url){try{sessionStorage.setItem(NAV_PENDING_KEY,JSON.stringify({index:index,url:url}));}catch(_){}}
+  function syncNavLocation(){
+    const current=navUrl(),pending=pendingNav();
+    if(pending&&pending.url===current&&Number.isInteger(pending.index)&&NAV.items[pending.index]){NAV.index=pending.index;clearPendingNav();}
+    else if(!(NAV.index>=0&&NAV.items[NAV.index]&&NAV.items[NAV.index].url===current)){
+      NAV.items=NAV.items.slice(0,Math.max(0,NAV.index+1));
+      try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}
+      NAV.items.push(currentNavEntry());
+      if(NAV.items.length>80){NAV.items.shift();}
+      NAV.index=NAV.items.length-1;
+      clearPendingNav();
+    }else if(NAV.items[NAV.index]){NAV.items[NAV.index].label=navLabel();}
+    saveNav();
+  }
+  function updateNavUi(){
+    const back=vwbGetById('__vwb_nav_back'),fwd=vwbGetById('__vwb_nav_forward');
+    if(NATIVE_DM){if(back){back.disabled=!nativeState?.available||nativeState.busy||!nativeState.back;back.setAttribute('data-vwb-action-tip',nativeState?.backTip||(back.disabled?'Aucune page précédente':'Page précédente'));back.removeAttribute('title');}if(fwd){fwd.disabled=!nativeState?.available||nativeState.busy||!nativeState.forward;fwd.setAttribute('data-vwb-action-tip',nativeState?.forwardTip||(fwd.disabled?'Aucune page suivante':'Page suivante'));fwd.removeAttribute('title');}return;}
+    if(back){back.disabled=!(NAV.index>0);back.setAttribute('data-vwb-action-tip',back.disabled?'Aucune page précédente':'Page précédente · '+(NAV.items[NAV.index-1]?.label||NAV.items[NAV.index-1]?.url||''));back.removeAttribute('title');}
+    if(fwd){fwd.disabled=!(NAV.index>=0&&NAV.index<NAV.items.length-1);fwd.setAttribute('data-vwb-action-tip',fwd.disabled?'Aucune page suivante':'Page suivante · '+(NAV.items[NAV.index+1]?.label||NAV.items[NAV.index+1]?.url||''));fwd.removeAttribute('title');}
+  }
+  function localNavHref(url){try{return new URL(String(url||''),location.origin).href;}catch(_){return String(url||'');}}
+  function externalModeUrl(mode,url){const base=mode==='browser'?'/__vwb/external-browser':'/__vwb/external';return base+'?url='+encodeURIComponent(String(url||''));}
+  function navEntryTarget(entry){entry=normalizedNavEntry(entry);if(entry.kind==='external'&&entry.sourceUrl)return externalModeUrl(entry.mode==='browser'?'browser':'inspect',entry.sourceUrl);return String(entry.url||'/');}
+  function goNavTo(targetIndex){if(targetIndex<0||targetIndex>=NAV.items.length)return;const target=normalizedNavEntry(NAV.items[targetIndex]);if(!target)return;const targetUrl=navEntryTarget(target);if(target.kind==='local'&&(!EXTERNAL_READONLY||PHP_PREVIEW)){void submitAddress(localNavHref(targetUrl),targetIndex);return;}try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}NAV.index=targetIndex;saveNav();updateNavUi();if(EXTERNAL_BROWSER&&target.kind==='external'&&target.mode==='browser'&&target.sourceUrl){setExternalFrameUrl(target.sourceUrl,{safe:false});return;}setPendingNav(targetIndex,targetUrl);setVwbLoading(true,target.kind==='external'?'Chargement web':'Chargement',10);const href=localNavHref(targetUrl);location.href=href;}
+  function goNav(delta){if(NATIVE_DM){if(delta<0?nativeState?.back:nativeState?.forward)nativeSend(delta<0?'back':'forward');return;}goNavTo(NAV.index+delta);}
+  function replaceExternalMode(mode){const source=String((typeof externalCurrentUrl!=='undefined'&&externalCurrentUrl)||CONFIG.externalSourceUrl||'');if(!source)return;const host=externalHost(source);const target=externalModeUrl(mode,source);if(NAV.index>=0&&NAV.items[NAV.index]){NAV.items[NAV.index]={url:target,label:(mode==='browser'?'Navigateur · ':'Inspecteur · ')+host,at:Date.now(),kind:'external',mode:mode==='browser'?'browser':'inspect',sourceUrl:source,sourceHost:host};saveNav();setPendingNav(NAV.index,target);}setVwbLoading(true,'Changement de mode');location.href=localNavHref(target);}
+  function recordNavChange(){const current=navUrl(),pending=pendingNav();if(pending&&pending.url===current){NAV.index=pending.index;clearPendingNav();}else if(!(NAV.index>=0&&NAV.items[NAV.index]?.url===current)){try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}NAV.items=NAV.items.slice(0,NAV.index+1);NAV.items.push(currentNavEntry());NAV.index=NAV.items.length-1;}else if(NAV.items[NAV.index]){NAV.items[NAV.index]=Object.assign({},NAV.items[NAV.index],currentNavEntry(),{url:current});}saveNav();updateNavUi();}
+  syncNavLocation();
+  const GLOBAL_VALUES = ['inherit','initial','unset','revert','revert-layer'];
+  // V0.5.3 : on distingue les grammaires de valeurs au lieu d'utiliser une
+  // liste d'unités universelle. La validation finale reste assurée par CSS.supports().
+  const LENGTH_UNITS = ['px','em','rem','lh','rlh','ch','ex','cap','ic','vw','vh','vmin','vmax','vi','vb','svw','svh','svi','svb','lvw','lvh','lvi','lvb','dvw','dvh','dvi','dvb','cqw','cqh','cqi','cqb','cqmin','cqmax','cm','mm','Q','in','pt','pc'];
+  const LENGTH_PERCENT_UNITS = ['px','%','em','rem','lh','rlh','ch','ex','cap','ic','vw','vh','vmin','vmax','vi','vb','svw','svh','svi','svb','lvw','lvh','lvi','lvb','dvw','dvh','dvi','dvb','cqw','cqh','cqi','cqb','cqmin','cqmax','cm','mm','Q','in','pt','pc'];
+  const ANGLE_UNITS = ['deg','rad','grad','turn'];
+  const TIME_UNITS = ['ms','s'];
+
+  // Propriétés dont la grammaire utile est un choix fermé de mots-clés.
+  // Elles sont rendues en <select>, jamais en pseudo-liste de suggestions.
+  const STRICT_ENUMS = {
+    'display':['block','inline','inline-block','flow-root','flex','inline-flex','grid','inline-grid','ruby','table','inline-table','table-row-group','table-header-group','table-footer-group','table-row','table-cell','table-column-group','table-column','table-caption','list-item','contents','none'],
+    'visibility':['visible','hidden','collapse'],
+    'overflow':['visible','hidden','clip','scroll','auto'],
+    'overflow-x':['visible','hidden','clip','scroll','auto'],
+    'overflow-y':['visible','hidden','clip','scroll','auto'],
+    'box-sizing':['content-box','border-box'],
+    'position':['static','relative','absolute','fixed','sticky'],
+    'float':['none','left','right','inline-start','inline-end'],
+    'clear':['none','left','right','both','inline-start','inline-end'],
+    'object-fit':['fill','contain','cover','none','scale-down'],
+    'flex-direction':['row','row-reverse','column','column-reverse'],
+    'flex-wrap':['nowrap','wrap','wrap-reverse'],
+    'justify-content':['normal','start','end','flex-start','flex-end','center','left','right','space-between','space-around','space-evenly','stretch'],
+    'align-items':['normal','stretch','start','end','flex-start','flex-end','center','baseline','first baseline','last baseline','self-start','self-end'],
+    'align-content':['normal','start','end','flex-start','flex-end','center','space-between','space-around','space-evenly','stretch','baseline','first baseline','last baseline'],
+    'align-self':['auto','normal','stretch','start','end','flex-start','flex-end','center','baseline','first baseline','last baseline','self-start','self-end'],
+    'justify-items':['normal','stretch','start','end','center','left','right','legacy'],
+    'justify-self':['auto','normal','stretch','start','end','center','left','right'],
+    'grid-auto-flow':['row','column','dense','row dense','column dense'],
+    'font-style':['normal','italic','oblique'],
+    'text-align':['start','end','left','right','center','justify','match-parent'],
+    'text-align-last':['auto','start','end','left','right','center','justify'],
+    'text-transform':['none','capitalize','uppercase','lowercase','full-width','full-size-kana'],
+    'white-space':['normal','nowrap','pre','pre-wrap','pre-line','break-spaces'],
+    'word-break':['normal','break-all','keep-all','break-word'],
+    'overflow-wrap':['normal','break-word','anywhere'],
+    'text-overflow':['clip','ellipsis'],
+    'direction':['ltr','rtl'],
+    'writing-mode':['horizontal-tb','vertical-rl','vertical-lr','sideways-rl','sideways-lr'],
+    'background-repeat':['repeat','repeat-x','repeat-y','no-repeat','space','round'],
+    'background-attachment':['scroll','fixed','local'],
+    'background-origin':['border-box','padding-box','content-box'],
+    'background-clip':['border-box','padding-box','content-box','text'],
+    'border-style':['none','hidden','dotted','dashed','solid','double','groove','ridge','inset','outset'],
+    'mix-blend-mode':['normal','multiply','screen','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity','plus-darker','plus-lighter'],
+    'isolation':['auto','isolate'],
+    'transform-style':['flat','preserve-3d'],
+    'animation-direction':['normal','reverse','alternate','alternate-reverse'],
+    'animation-fill-mode':['none','forwards','backwards','both'],
+    'animation-play-state':['running','paused'],
+    'list-style-position':['inside','outside'],
+    'border-collapse':['collapse','separate'],
+    'table-layout':['auto','fixed'],
+    'caption-side':['top','bottom','block-start','block-end','inline-start','inline-end'],
+    'empty-cells':['show','hide'],
+    'pointer-events':['auto','none','visiblePainted','visibleFill','visibleStroke','visible','painted','fill','stroke','bounding-box','all'],
+    'user-select':['auto','text','none','contain','all'],
+    'resize':['none','both','horizontal','vertical','block','inline'],
+    'scroll-behavior':['auto','smooth'],
+    'content-visibility':['visible','auto','hidden']
+  };
+  Object.assign(STRICT_ENUMS,{
+    'scrollbar-width':["auto", "thin", "none"],
+    'scrollbar-gutter':["auto", "stable", "stable both-edges"],
+    'field-sizing':["fixed", "content"],
+    'appearance':["none", "auto", "base-select", "textfield", "menulist-button"],
+    'text-wrap-mode':["wrap", "nowrap"],
+    'text-wrap-style':["auto", "balance", "pretty", "stable"],
+    'hyphens':["none", "manual", "auto"],
+    'box-decoration-break':["slice", "clone"],
+    'font-optical-sizing':["auto", "none"],
+    'font-kerning':["auto", "normal", "none"],
+    'font-synthesis':["none", "weight", "style", "small-caps", "weight style"],
+    'isolation':["auto", "isolate"],
+    'backface-visibility':["visible", "hidden"],
+    'text-decoration-style':["solid", "double", "dotted", "dashed", "wavy"],
+    'scroll-snap-stop':["normal", "always"],
+    'text-orientation':["mixed", "upright", "sideways"],
+    'container-type':["normal", "size", "inline-size", "scroll-state"],
+    'overscroll-behavior-x':["auto", "contain", "none"],
+    'overscroll-behavior-y':["auto", "contain", "none"],
+    'break-before':["auto", "avoid", "page", "column"],
+    'break-after':["auto", "avoid", "page", "column"],
+    'break-inside':["auto", "avoid", "avoid-page", "avoid-column"]
+  });
+  // Propriétés à choix guidé : un menu propose les valeurs usuelles, mais une
+  // option « Personnalisé… » garde toute la grammaire CSS accessible.
+  const CHOICE_CUSTOM = new Set([
+    'display','cursor','object-position','aspect-ratio','justify-content','align-items','align-content','align-self','justify-items','justify-self','white-space',
+    'font-family','font-style','font-stretch','text-decoration','text-shadow','text-overflow','vertical-align',
+    'background','background-image','background-size','background-position','background-repeat','background-attachment','background-origin','background-clip','background-blend-mode',
+    'border','border-top','border-right','border-bottom','border-left','outline','box-shadow','filter','backdrop-filter','clip-path','mask','mask-image',
+    'transform','transform-origin','translate','rotate','scale','transition','transition-property','transition-timing-function','animation','animation-name','animation-timing-function','animation-iteration-count',
+    'grid-template-columns','grid-template-rows','grid-template-areas','grid-auto-columns','grid-auto-rows','grid-column','grid-row','grid-area','place-items','place-content',
+    'list-style','list-style-type','list-style-image','touch-action','scroll-snap-type','scroll-snap-align','overscroll-behavior','contain'
+  ]);
+
+  // Suggestions non bloquantes : la propriété accepte aussi des syntaxes libres,
+  // plusieurs valeurs, fonctions CSS, var(), calc(), etc.
+  const SUGGESTIONS = {
+    'font-family':['system-ui','-apple-system','BlinkMacSystemFont','Arial','Helvetica','Verdana','Tahoma','Trebuchet MS','Georgia','Times New Roman','Courier New','monospace','serif','sans-serif','cursive','fantasy'],
+    'font-stretch':['normal','ultra-condensed','extra-condensed','condensed','semi-condensed','semi-expanded','expanded','extra-expanded','ultra-expanded'],
+    'vertical-align':['baseline','sub','super','text-top','text-bottom','middle','top','bottom'],
+    'background-size':['auto','cover','contain'],
+    'background-position':['center','top','right','bottom','left','top left','top right','bottom left','bottom right'],
+    'background-image':['none','linear-gradient(90deg, #000, #fff)','radial-gradient(circle, #000, #fff)','conic-gradient(from 0deg, #000, #fff)','url("")'],
+    'background-blend-mode':['normal','multiply','screen','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'],
+    'object-position':['center','top','right','bottom','left','50% 50%'],
+    'text-decoration':['none','underline','overline','line-through','underline dotted','underline dashed','underline wavy'],
+    'text-decoration-thickness':['auto','from-font'],
+    'text-shadow':['none'],
+    'box-shadow':['none'],
+    'filter':['none','blur(4px)','brightness(1)','contrast(1)','drop-shadow(0 2px 4px rgb(0 0 0 / .25))','grayscale(1)','hue-rotate(90deg)','invert(1)','opacity(.5)','saturate(1)','sepia(1)'],
+    'backdrop-filter':['none','blur(8px)','brightness(1)','contrast(1)','grayscale(1)','hue-rotate(90deg)','invert(1)','opacity(.5)','saturate(1)','sepia(1)'],
+    'clip-path':['none','inset(0)','circle(50%)','ellipse(50% 40%)','polygon(0 0, 100% 0, 100% 100%, 0 100%)'],
+    'mask':['none'],
+    'mask-image':['none','url("")','linear-gradient(#000, transparent)','radial-gradient(circle, #000, transparent)'],
+    'transform':['none','translate(0, 0)','translateX(0)','translateY(0)','translate3d(0, 0, 0)','scale(1)','scaleX(1)','scaleY(1)','scale3d(1, 1, 1)','rotate(0deg)','rotateX(0deg)','rotateY(0deg)','rotateZ(0deg)','skew(0deg)','matrix(1, 0, 0, 1, 0, 0)'],
+    'transform-origin':['center','top','right','bottom','left','top left','top right','bottom left','bottom right','50% 50%'],
+    'transition-property':['all','none','opacity','transform','color','background-color','width','height'],
+    'transition-timing-function':['ease','linear','ease-in','ease-out','ease-in-out','step-start','step-end','cubic-bezier(.4, 0, .2, 1)','steps(2, end)'],
+    'animation-timing-function':['ease','linear','ease-in','ease-out','ease-in-out','step-start','step-end','cubic-bezier(.4, 0, .2, 1)','steps(2, end)'],
+    'animation-iteration-count':['1','infinite'],
+    'list-style-type':['disc','circle','square','decimal','decimal-leading-zero','lower-roman','upper-roman','lower-alpha','upper-alpha','none'],
+    'list-style-image':['none','url("")'],
+    'touch-action':['auto','none','pan-x','pan-left','pan-right','pan-y','pan-up','pan-down','pinch-zoom','manipulation','pan-x pan-y'],
+    'scroll-snap-type':['none','x mandatory','x proximity','y mandatory','y proximity','block mandatory','inline mandatory','both mandatory'],
+    'scroll-snap-align':['none','start','end','center','start end','center center'],
+    'overscroll-behavior':['auto','contain','none'],
+    'contain':['none','strict','content','size','inline-size','layout','style','paint'],
+    'cursor':['auto','default','none','context-menu','help','pointer','progress','wait','cell','crosshair','text','vertical-text','alias','copy','move','no-drop','not-allowed','grab','grabbing','all-scroll','col-resize','row-resize','n-resize','e-resize','s-resize','w-resize','ne-resize','nw-resize','se-resize','sw-resize','ew-resize','ns-resize','nesw-resize','nwse-resize','zoom-in','zoom-out'],
+    'flex':['none','auto','initial','1','1 1 auto','0 1 auto'],
+    'grid-template-columns':['none','subgrid','1fr','repeat(2, 1fr)','repeat(3, 1fr)','repeat(auto-fit, minmax(0, 1fr))'],
+    'grid-template-rows':['none','subgrid','1fr','repeat(2, 1fr)','repeat(3, 1fr)'],
+    'grid-template-areas':['none'],
+    'grid-auto-columns':['auto','min-content','max-content','1fr'],
+    'grid-auto-rows':['auto','min-content','max-content','1fr'],
+    'grid-column':['auto','1 / 2','1 / -1','span 1','span 2'],
+    'grid-row':['auto','1 / 2','1 / -1','span 1','span 2'],
+    'grid-area':['auto'],
+    'place-content':['normal','center','start','end','stretch','space-between','space-around','space-evenly'],
+    'place-items':['normal','center','start','end','stretch'],
+    'background':['none'],
+    'border':['none'],
+    'border-top':['none'],
+    'border-right':['none'],
+    'border-bottom':['none'],
+    'border-left':['none'],
+    'outline':['none'],
+    'list-style':['none'],
+    'transition':['none','all 200ms ease'],
+    'animation':['none','fade 300ms ease','slide 250ms ease-out'],
+    'animation-name':['none'],
+    'aspect-ratio':['auto','1 / 1','4 / 3','16 / 9'],
+    'translate':['none','0 0','50% 0'],
+    'scale':['none','1','1 1'],
+    'rotate':['none','0deg','45deg','90deg'],
+    'caret-color':['auto','currentColor'],
+    'accent-color':['auto']
+  };
+
+  // Contrôles numériques réels. Les propriétés dimensionnelles sont séparées
+  // en nombre + unité ; les valeurs complexes restent accessibles via le bouton CSS.
+  const NUMERIC = {
+    'opacity':{step:.01,min:0,max:1,precision:2,unit:'',units:[''],keywords:[]},
+    'z-index':{step:1,precision:0,unit:'',units:[''],keywords:['auto']},
+    'order':{step:1,precision:0,unit:'',units:[''],keywords:[]},
+    'flex-grow':{step:.1,min:0,precision:2,unit:'',units:[''],keywords:[]},
+    'flex-shrink':{step:.1,min:0,precision:2,unit:'',units:[''],keywords:[]},
+    'font-weight':{step:100,min:1,max:1000,precision:0,unit:'',units:[''],keywords:['normal','bold','lighter','bolder']},
+    'animation-iteration-count':{step:1,min:0,precision:2,unit:'',units:[''],keywords:['infinite']},
+
+    'width':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','min-content','max-content','fit-content','stretch']},
+    'height':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','min-content','max-content','fit-content','stretch']},
+    'min-width':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','min-content','max-content','fit-content','stretch']},
+    'max-width':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['none','min-content','max-content','fit-content','stretch']},
+    'min-height':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','min-content','max-content','fit-content','stretch']},
+    'max-height':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['none','min-content','max-content','fit-content','stretch']},
+    'top':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'right':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'bottom':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'left':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'margin-top':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'margin-right':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'margin-bottom':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'margin-left':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'padding-top':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'padding-right':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'padding-bottom':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'padding-left':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'row-gap':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['normal']},
+    'column-gap':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['normal']},
+    'flex-basis':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','content','min-content','max-content','fit-content']},
+    'font-size':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['xx-small','x-small','small','medium','large','x-large','xx-large','xxx-large','smaller','larger']},
+    'line-height':{step:.1,min:0,precision:2,unit:'',units:['','px','%','em','rem'],keywords:['normal']},
+    'letter-spacing':{step:.1,precision:2,unit:'px',units:LENGTH_UNITS,keywords:['normal']},
+    'word-spacing':{step:.1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['normal']},
+    'text-decoration-thickness':{step:.5,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto','from-font']},
+    'text-indent':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'outline-offset':{step:1,precision:2,unit:'px',units:LENGTH_UNITS,keywords:[]},
+    'perspective':{step:1,min:0,precision:2,unit:'px',units:LENGTH_UNITS,keywords:['none']},
+    'translate':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['none']},
+    'rotate':{step:1,precision:2,unit:'deg',units:ANGLE_UNITS,keywords:['none']},
+    'scale':{step:.1,precision:3,unit:'',units:['','%'],keywords:['none']},
+    'inset':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'margin':{step:1,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'padding':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'gap':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['normal']},
+    'border-width':{step:1,min:0,precision:2,unit:'px',units:LENGTH_UNITS,keywords:['thin','medium','thick']},
+    'border-radius':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:[]},
+    'scroll-margin':{step:1,precision:2,unit:'px',units:LENGTH_UNITS,keywords:[]},
+    'scroll-padding':{step:1,min:0,precision:2,unit:'px',units:LENGTH_PERCENT_UNITS,keywords:['auto']},
+    'border-spacing':{step:1,min:0,precision:2,unit:'px',units:LENGTH_UNITS,keywords:[]},
+    'transition-duration':{step:50,min:0,precision:2,unit:'ms',units:TIME_UNITS,keywords:[]},
+    'transition-delay':{step:50,precision:2,unit:'ms',units:TIME_UNITS,keywords:[]},
+    'animation-duration':{step:50,min:0,precision:2,unit:'ms',units:TIME_UNITS,keywords:[]},
+    'animation-delay':{step:50,precision:2,unit:'ms',units:TIME_UNITS,keywords:[]}
+  };
+
+  const COLOR_PROPS = new Set(['color','background-color','text-decoration-color','border-color','caret-color','accent-color']);
+  const HTML_TAGS = ['a','abbr','address','article','aside','audio','b','blockquote','body','br','button','canvas','caption','code','col','colgroup','data','datalist','dd','del','details','dialog','div','dl','dt','em','fieldset','figcaption','figure','footer','form','h1','h2','h3','h4','h5','h6','head','header','hgroup','hr','html','i','iframe','img','input','ins','kbd','label','legend','li','link','main','map','mark','menu','meta','meter','nav','noscript','object','ol','optgroup','option','output','p','picture','pre','progress','q','s','samp','script','search','section','select','slot','small','source','span','strong','style','sub','summary','sup','table','tbody','td','template','textarea','tfoot','th','thead','time','title','tr','track','u','ul','var','video','wbr'];
+  const HTML_INPUT_TYPES = ['button','checkbox','color','date','datetime-local','email','file','hidden','image','month','number','password','radio','range','reset','search','submit','tel','text','time','url','week'];
+  const HTML_ROLES = ['alert','alertdialog','application','article','banner','button','cell','checkbox','columnheader','combobox','complementary','contentinfo','definition','dialog','directory','document','feed','figure','form','grid','gridcell','group','heading','img','link','list','listbox','listitem','log','main','marquee','math','menu','menubar','menuitem','menuitemcheckbox','menuitemradio','navigation','none','note','option','presentation','progressbar','radio','radiogroup','region','row','rowgroup','rowheader','scrollbar','search','searchbox','separator','slider','spinbutton','status','switch','tab','table','tablist','tabpanel','term','textbox','timer','toolbar','tooltip','tree','treegrid','treeitem'];
+
+  const GROUPS = {
+    'Favoris': [],
+    'Essentiel': [
+      ['display','Display'],['visibility','Visibility'],['opacity','Opacity'],['color','Couleur'],['background-color','Fond'],
+      ['width','Largeur'],['height','Hauteur'],['min-width','Min largeur'],['max-width','Max largeur'],['min-height','Min hauteur'],['max-height','Max hauteur'],
+      ['overflow','Overflow'],['overflow-x','Overflow X'],['overflow-y','Overflow Y'],['box-sizing','Box sizing'],['cursor','Curseur'],
+      ['all','All'],['contain-intrinsic-size','Contain intrinsic size'],['contain-intrinsic-width','Contain intrinsic width'],['contain-intrinsic-height','Contain intrinsic height'],['contain-intrinsic-block-size','Contain intrinsic block size'],['contain-intrinsic-inline-size','Contain intrinsic inline size'],['content-visibility','Content visibility'],['interpolate-size','Interpolate size'],['field-sizing','Field sizing'],['appearance','Appearance'],['color-scheme','Color scheme'],['forced-color-adjust','Forced color adjust'],['print-color-adjust','Print color adjust'],['zoom','Zoom']
+    ],
+    'Position': [
+      ['position','Position'],['top','Top'],['right','Right'],['bottom','Bottom'],['left','Left'],['inset','Inset'],['z-index','Z-index'],
+      ['float','Float'],['clear','Clear'],['object-fit','Object fit'],['object-position','Object position'],['aspect-ratio','Aspect ratio'],
+      ['inset-block','Inset block'],['inset-inline','Inset inline'],['inset-block-start','Inset block start'],['inset-block-end','Inset block end'],['inset-inline-start','Inset inline start'],['inset-inline-end','Inset inline end'],['anchor-name','Anchor name'],['anchor-scope','Anchor scope'],['position-anchor','Position anchor'],['position-area','Position area'],['position-try','Position try'],['position-try-fallbacks','Position try fallbacks'],['position-try-order','Position try order'],['position-visibility','Position visibility'],['justify-self','Justify self'],['align-self','Align self'],['place-self','Place self']
+    ],
+    'Espacement': [
+      ['margin','Margin'],['margin-top','Margin top'],['margin-right','Margin right'],['margin-bottom','Margin bottom'],['margin-left','Margin left'],
+      ['padding','Padding'],['padding-top','Padding top'],['padding-right','Padding right'],['padding-bottom','Padding bottom'],['padding-left','Padding left'],
+      ['margin-block','Margin block'],['margin-block-start','Margin block start'],['margin-block-end','Margin block end'],['margin-inline','Margin inline'],['margin-inline-start','Margin inline start'],['margin-inline-end','Margin inline end'],['padding-block','Padding block'],['padding-block-start','Padding block start'],['padding-block-end','Padding block end'],['padding-inline','Padding inline'],['padding-inline-start','Padding inline start'],['padding-inline-end','Padding inline end'],['scroll-margin-top','Scroll margin top'],['scroll-margin-right','Scroll margin right'],['scroll-margin-bottom','Scroll margin bottom'],['scroll-margin-left','Scroll margin left'],['scroll-padding-top','Scroll padding top'],['scroll-padding-right','Scroll padding right'],['scroll-padding-bottom','Scroll padding bottom'],['scroll-padding-left','Scroll padding left'],['scroll-margin-inline','Scroll margin inline'],['scroll-margin-block','Scroll margin block'],['scroll-padding-inline','Scroll padding inline'],['scroll-padding-block','Scroll padding block']
+    ],
+    'Flex': [
+      ['display','Display'],['flex-direction','Direction'],['flex-wrap','Wrap'],['gap','Gap'],['row-gap','Row gap'],['column-gap','Column gap'],
+      ['justify-content','Justify content'],['align-items','Align items'],['align-content','Align content'],['place-content','Place content'],
+      ['flex','Flex'],['flex-grow','Grow'],['flex-shrink','Shrink'],['flex-basis','Basis'],['order','Order'],['align-self','Align self'],
+      ['flex-flow','Flex flow'],['place-items','Place items'],['place-self','Place self'],['justify-items','Justify items'],['justify-self','Justify self']
+    ],
+    'Grid': [
+      ['display','Display'],['grid-template-columns','Template columns'],['grid-template-rows','Template rows'],['grid-template-areas','Template areas'],
+      ['grid-auto-flow','Auto flow'],['grid-auto-columns','Auto columns'],['grid-auto-rows','Auto rows'],['gap','Gap'],['column-gap','Column gap'],['row-gap','Row gap'],
+      ['justify-items','Justify items'],['align-items','Align items'],['place-items','Place items'],['justify-content','Justify content'],['align-content','Align content'],
+      ['grid-column','Grid column'],['grid-row','Grid row'],['grid-area','Grid area'],['justify-self','Justify self'],['align-self','Align self'],
+      ['grid','Grid'],['grid-template','Grid template'],['grid-column-start','Grid column start'],['grid-column-end','Grid column end'],['grid-row-start','Grid row start'],['grid-row-end','Grid row end'],['place-content','Place content']
+    ],
+    'Texte': [
+      ['font-family','Police'],['font-size','Taille'],['font-weight','Graisse'],['font-style','Style'],['font-stretch','Stretch'],['line-height','Interligne'],
+      ['letter-spacing','Espacement lettres'],['word-spacing','Espacement mots'],['text-align','Alignement'],['text-align-last','Dernière ligne'],
+      ['text-decoration','Décoration'],['text-decoration-color','Couleur décoration'],['text-decoration-thickness','Épaisseur décoration'],['text-transform','Transformation'],
+      ['text-indent','Indentation'],['text-shadow','Ombre texte'],['white-space','White space'],['word-break','Word break'],['overflow-wrap','Overflow wrap'],['text-overflow','Text overflow'],
+      ['vertical-align','Vertical align'],['direction','Direction texte'],['writing-mode','Writing mode'],
+      ['font','Font'],['font-kerning','Font kerning'],['font-feature-settings','Font feature settings'],['font-variation-settings','Font variation settings'],['font-optical-sizing','Font optical sizing'],['font-size-adjust','Font size adjust'],['font-synthesis','Font synthesis'],['font-synthesis-weight','Font synthesis weight'],['font-synthesis-style','Font synthesis style'],['font-synthesis-small-caps','Font synthesis small caps'],['font-variant','Font variant'],['font-variant-caps','Font variant caps'],['font-variant-numeric','Font variant numeric'],['font-variant-ligatures','Font variant ligatures'],['font-variant-east-asian','Font variant east asian'],['font-variant-alternates','Font variant alternates'],['font-palette','Font palette'],['font-language-override','Font language override'],['text-decoration-line','Text decoration line'],['text-decoration-style','Text decoration style'],['text-underline-offset','Text underline offset'],['text-underline-position','Text underline position'],['text-decoration-skip-ink','Text decoration skip ink'],['text-emphasis','Text emphasis'],['text-emphasis-color','Text emphasis color'],['text-emphasis-style','Text emphasis style'],['text-emphasis-position','Text emphasis position'],['text-wrap','Text wrap'],['text-wrap-mode','Text wrap mode'],['text-wrap-style','Text wrap style'],['text-box','Text box'],['text-box-trim','Text box trim'],['text-box-edge','Text box edge'],['text-spacing','Text spacing'],['text-spacing-trim','Text spacing trim'],['text-autospace','Text autospace'],['text-rendering','Text rendering'],['hyphens','Hyphens'],['hyphenate-character','Hyphenate character'],['hyphenate-limit-chars','Hyphenate limit chars'],['line-break','Line break'],['line-clamp','Line clamp'],['-webkit-line-clamp','Webkit line clamp'],['hanging-punctuation','Hanging punctuation'],['tab-size','Tab size'],['quotes','Quotes'],['unicode-bidi','Unicode bidi'],['overflow-clip-margin','Overflow clip margin'],['text-orientation','Text orientation'],['text-combine-upright','Text combine upright'],['word-wrap','Word wrap'],['initial-letter','Initial letter'],['baseline-shift','Baseline shift'],['ruby-align','Ruby align'],['ruby-position','Ruby position'],['math-depth','Math depth'],['math-style','Math style']
+    ],
+    'Fond': [
+      ['background','Background'],['background-color','Couleur'],['background-image','Image / gradient'],['background-size','Taille'],['background-position','Position'],
+      ['background-repeat','Répétition'],['background-attachment','Attachment'],['background-origin','Origin'],['background-clip','Clip'],['background-blend-mode','Blend mode'],
+      ['background-position-x','Background position X'],['background-position-y','Background position Y'],['border-image-source','Border image source'],['border-image-slice','Border image slice'],['image-rendering','Image rendering'],['image-orientation','Image orientation']
+    ],
+    'Bordure': [
+      ['border','Border'],['border-width','Épaisseur'],['border-style','Style'],['border-color','Couleur'],
+      ['border-top','Top'],['border-right','Right'],['border-bottom','Bottom'],['border-left','Left'],
+      ['border-radius','Radius'],['border-top-left-radius','Top-left radius'],['border-top-right-radius','Top-right radius'],['border-bottom-right-radius','Bottom-right radius'],['border-bottom-left-radius','Bottom-left radius'],
+      ['outline','Outline'],['outline-offset','Outline offset'],
+      ['border-top-width','Border top width'],['border-right-width','Border right width'],['border-bottom-width','Border bottom width'],['border-left-width','Border left width'],['border-top-style','Border top style'],['border-right-style','Border right style'],['border-bottom-style','Border bottom style'],['border-left-style','Border left style'],['border-top-color','Border top color'],['border-right-color','Border right color'],['border-bottom-color','Border bottom color'],['border-left-color','Border left color'],['border-block','Border block'],['border-block-width','Border block width'],['border-block-style','Border block style'],['border-block-color','Border block color'],['border-block-start','Border block start'],['border-block-end','Border block end'],['border-inline','Border inline'],['border-inline-width','Border inline width'],['border-inline-style','Border inline style'],['border-inline-color','Border inline color'],['border-inline-start','Border inline start'],['border-inline-end','Border inline end'],['border-start-start-radius','Border start start radius'],['border-start-end-radius','Border start end radius'],['border-end-start-radius','Border end start radius'],['border-end-end-radius','Border end end radius'],['border-image','Border image'],['border-image-source','Border image source'],['border-image-slice','Border image slice'],['border-image-width','Border image width'],['border-image-outset','Border image outset'],['border-image-repeat','Border image repeat'],['outline-style','Outline style'],['outline-width','Outline width'],['outline-color','Outline color'],['border-spacing','Border spacing'],['corner-shape','Corner shape']
+    ],
+    'Effets': [
+      ['opacity','Opacity'],['box-shadow','Box shadow'],['filter','Filter'],['backdrop-filter','Backdrop filter'],['mix-blend-mode','Blend mode'],['isolation','Isolation'],
+      ['clip-path','Clip path'],['mask','Mask'],['mask-image','Mask image'],['aspect-ratio','Aspect ratio'],
+      ['mask-mode','Mask mode'],['mask-repeat','Mask repeat'],['mask-size','Mask size'],['mask-position','Mask position'],['mask-origin','Mask origin'],['mask-clip','Mask clip'],['mask-composite','Mask composite'],['mask-type','Mask type'],['mask-border','Mask border'],['mask-border-source','Mask border source'],['mask-border-slice','Mask border slice'],['mask-border-width','Mask border width'],['mask-border-outset','Mask border outset'],['mask-border-repeat','Mask border repeat'],['clip','Clip'],['clip-rule','Clip rule'],['color-interpolation','Color interpolation'],['color-interpolation-filters','Color interpolation filters'],['flood-color','Flood color'],['flood-opacity','Flood opacity'],['lighting-color','Lighting color'],['shape-outside','Shape outside'],['shape-margin','Shape margin'],['shape-image-threshold','Shape image threshold'],['paint-order','Paint order'],['will-change','Will change'],['view-transition-name','View transition name'],['view-transition-class','View transition class'],['backface-visibility','Backface visibility']
+    ],
+    'Transform': [
+      ['transform','Transform'],['transform-origin','Origin'],['transform-style','Transform style'],['translate','Translate'],['rotate','Rotate'],['scale','Scale'],['perspective','Perspective'],
+      ['transition','Transition'],['transition-property','Transition property'],['transition-duration','Duration'],['transition-timing-function','Timing'],['transition-delay','Delay'],
+      ['animation','Animation'],['animation-name','Animation name'],['animation-duration','Animation duration'],['animation-timing-function','Animation timing'],['animation-delay','Animation delay'],['animation-iteration-count','Iterations'],['animation-direction','Direction'],['animation-fill-mode','Fill mode'],['animation-play-state','Play state'],
+      ['perspective-origin','Perspective origin'],['backface-visibility','Backface visibility'],['transform-box','Transform box'],['offset','Offset'],['offset-path','Offset path'],['offset-distance','Offset distance'],['offset-rotate','Offset rotate'],['offset-anchor','Offset anchor'],['offset-position','Offset position'],['transition-behavior','Transition behavior'],['animation-composition','Animation composition'],['animation-timeline','Animation timeline'],['animation-range','Animation range'],['animation-range-start','Animation range start'],['animation-range-end','Animation range end'],['scroll-timeline','Scroll timeline'],['scroll-timeline-name','Scroll timeline name'],['scroll-timeline-axis','Scroll timeline axis'],['view-timeline','View timeline'],['view-timeline-name','View timeline name'],['view-timeline-axis','View timeline axis'],['view-timeline-inset','View timeline inset'],['timeline-scope','Timeline scope'],['interpolate-size','Interpolate size']
+    ],
+    'Listes/Table': [
+      ['list-style','List style'],['list-style-type','List type'],['list-style-position','List position'],['list-style-image','List image'],
+      ['border-collapse','Border collapse'],['border-spacing','Border spacing'],['table-layout','Table layout'],['caption-side','Caption side'],['empty-cells','Empty cells'],
+      ['counter-reset','Counter reset'],['counter-increment','Counter increment'],['counter-set','Counter set'],['text-align-last','Text align last'],['break-before','Break before'],['break-after','Break after'],['break-inside','Break inside'],['page-break-before','Page break before'],['page-break-after','Page break after'],['page-break-inside','Page break inside'],['orphans','Orphans'],['widows','Widows'],['column-count','Column count'],['column-width','Column width'],['columns','Columns'],['column-gap','Column gap'],['column-fill','Column fill'],['column-rule','Column rule'],['column-rule-width','Column rule width'],['column-rule-style','Column rule style'],['column-rule-color','Column rule color'],['column-span','Column span']
+    ],
+    'Interaction': [
+      ['pointer-events','Pointer events'],['user-select','User select'],['resize','Resize'],['touch-action','Touch action'],['caret-color','Caret color'],['accent-color','Accent color'],
+      ['scroll-behavior','Scroll behavior'],['scroll-margin','Scroll margin'],['scroll-padding','Scroll padding'],['scroll-snap-type','Scroll snap type'],['scroll-snap-align','Scroll snap align'],
+      ['overscroll-behavior','Overscroll behavior'],['content-visibility','Content visibility'],['contain','Contain'],
+      ['scrollbar-width','Scrollbar width'],['scrollbar-color','Scrollbar color'],['scrollbar-gutter','Scrollbar gutter'],['overscroll-behavior-x','Overscroll behavior X'],['overscroll-behavior-y','Overscroll behavior Y'],['overscroll-behavior-inline','Overscroll behavior inline'],['overscroll-behavior-block','Overscroll behavior block'],['scroll-snap-stop','Scroll snap stop'],['scroll-margin-inline-start','Scroll margin inline start'],['scroll-margin-inline-end','Scroll margin inline end'],['scroll-margin-block-start','Scroll margin block start'],['scroll-margin-block-end','Scroll margin block end'],['scroll-padding-inline-start','Scroll padding inline start'],['scroll-padding-inline-end','Scroll padding inline end'],['scroll-padding-block-start','Scroll padding block start'],['scroll-padding-block-end','Scroll padding block end'],['scroll-timeline-name','Scroll timeline name'],['scroll-timeline-axis','Scroll timeline axis'],['cursor','Cursor'],['appearance','Appearance'],['field-sizing','Field sizing'],['caret-shape','Caret shape'],['print-color-adjust','Print color adjust'],['container','Container'],['container-type','Container type'],['container-name','Container name'],['contain-intrinsic-size','Contain intrinsic size'],['reading-flow','Reading flow'],['reading-order','Reading order']
+    ],
+    'HTML': [], 'Avancé': [], 'Modifs': []
+  };
+
+  const FLEX_CONTAINER_ONLY = new Set(['flex-direction','flex-wrap']);
+  const FLEX_ITEM_ONLY = new Set(['flex','flex-grow','flex-shrink','flex-basis','order']);
+  const GRID_CONTAINER_ONLY = new Set(['grid-template-columns','grid-template-rows','grid-template-areas','grid-auto-flow','grid-auto-columns','grid-auto-rows','justify-items','place-items']);
+  const GRID_ITEM_ONLY = new Set(['grid-column','grid-row','grid-area','justify-self']);
+  const FLEX_OR_GRID_CONTAINER = new Set(['gap','row-gap','column-gap','justify-content','align-items','align-content','place-content']);
+  const FLEX_OR_GRID_ITEM = new Set(['align-self']);
+  const REPLACED_ELEMENT_PROPS = new Set(['object-fit','object-position']);
+  const LIST_PROPS = new Set(['list-style','list-style-type','list-style-position','list-style-image']);
+  const TABLE_PROPS = new Set(['border-collapse','border-spacing','table-layout','caption-side','empty-cells']);
+  const POSITION_OFFSET_PROPS = new Set(['top','right','bottom','left','inset']);
+  const REPLACED_TAGS = new Set(['img','video','iframe','object','embed','canvas']);
+  const LIST_TAGS = new Set(['ul','ol','li','menu']);
+  const TABLE_TAGS = new Set(['table','caption','thead','tbody','tfoot','tr','td','th','col','colgroup']);
+
+  const FIELD_DESCRIPTIONS = {
+    'display':'Type de boîte et moteur de mise en page utilisé par l’élément.', 'cursor':'Curseur affiché au survol de l’élément.',
+    'inset':'Raccourci de top / right / bottom / left.', 'object-position':'Position du contenu remplacé dans sa boîte.', 'aspect-ratio':'Rapport largeur / hauteur préféré.',
+    'margin':'Marge extérieure. Une valeur simple est numérique ; ƒx permet 2 à 4 valeurs.', 'padding':'Marge intérieure. Une valeur simple est numérique ; ƒx permet 2 à 4 valeurs.',
+    'gap':'Espacement entre pistes ou éléments Flex/Grid. ƒx permet row-gap + column-gap.',
+    'align-items':'Alignement des enfants sur l’axe transversal.', 'justify-content':'Répartition des éléments sur l’axe principal.', 'align-content':'Répartition des lignes/pistes sur l’axe transversal.', 'align-self':'Alignement individuel de l’élément.',
+    'grid-template-columns':'Définition des colonnes Grid : fr, repeat(), minmax(), subgrid…', 'grid-template-rows':'Définition des lignes Grid.', 'grid-template-areas':'Noms et disposition des zones Grid.', 'grid-auto-columns':'Taille des colonnes Grid implicites.', 'grid-auto-rows':'Taille des lignes Grid implicites.', 'grid-column':'Position/étendue de l’élément dans les colonnes.', 'grid-row':'Position/étendue de l’élément dans les lignes.', 'grid-area':'Zone ou raccourci row/column.', 'place-items':'Raccourci align-items + justify-items.', 'justify-self':'Alignement individuel horizontal/logique.',
+    'font-family':'Pile de polices. Choisis un preset ou saisis librement une pile CSS.', 'font-style':'Style normal, italique ou oblique ; le mode personnalisé accepte un angle.', 'font-stretch':'Largeur de la fonte en mot-clé ou pourcentage.', 'text-decoration':'Soulignement, surlignement, barré et variantes.', 'text-transform':'Transformation visuelle de la casse.', 'text-shadow':'Une ou plusieurs ombres de texte.', 'white-space':'Gestion des espaces et retours à la ligne.', 'text-overflow':'Rendu du texte qui déborde : clip, ellipsis ou valeur personnalisée.', 'vertical-align':'Alignement vertical inline/table ; accepte aussi longueurs et pourcentages.',
+    'background':'Raccourci complet de fond CSS.', 'background-image':'Image, URL ou gradient CSS.', 'background-size':'Dimensionnement de l’image de fond.', 'background-origin':'Boîte de référence du fond.', 'background-attachment':'Comportement du fond au défilement.', 'background-repeat':'Répétition du fond.', 'background-position':'Position de l’image de fond.', 'background-clip':'Zone de découpe du fond.', 'background-blend-mode':'Mode de fusion entre couches de fond.',
+    'border':'Raccourci largeur + style + couleur.', 'border-style':'Style de trait de la bordure.', 'border-left':'Bordure gauche complète.', 'border-right':'Bordure droite complète.', 'border-top':'Bordure haute complète.', 'border-bottom':'Bordure basse complète.', 'outline':'Contour extérieur, sans influencer la mise en page.',
+    'box-shadow':'Une ou plusieurs ombres de boîte.', 'filter':'Chaîne de filtres graphiques CSS.', 'backdrop-filter':'Filtres appliqués à ce qui se trouve derrière l’élément.', 'clip-path':'Découpe géométrique de l’élément.', 'mask':'Raccourci de masque CSS.', 'mask-image':'Image ou gradient servant de masque.',
+    'transform':'Chaîne de transformations 2D/3D.', 'transition':'Raccourci complet des transitions.', 'transition-property':'Propriétés animées lors des transitions.', 'transition-timing-function':'Courbe d’accélération de la transition.', 'animation':'Raccourci complet d’animation.', 'animation-timing-function':'Courbe d’accélération de l’animation.', 'animation-direction':'Sens de lecture des cycles.', 'animation-fill-mode':'Styles conservés avant/après animation.', 'animation-play-state':'Animation en lecture ou en pause.',
+    'list-style':'Raccourci complet du marqueur de liste.', 'list-style-type':'Type de puce/numérotation ou counter-style personnalisé.', 'list-style-image':'Image utilisée comme marqueur.',
+    'touch-action':'Gestes tactiles autorisés au navigateur.', 'scroll-snap-type':'Axe et rigidité du scroll snapping.', 'scroll-snap-align':'Point d’alignement lors du snapping.', 'overscroll-behavior':'Propagation du dépassement de défilement.', 'contain':'Isolation des calculs layout/style/paint.',
+    'visibility':'Affichage visuel sans nécessairement retirer la place occupée.', 'opacity':'Opacité de 0 à 1.', 'width':'Largeur calculée de l’élément.', 'height':'Hauteur calculée de l’élément.'
+  };
+
+  // DEV.41: the visual chrome lives behind a real style boundary. The inspected
+  // document itself remains untouched for CSS computation and DOM mutations.
+  // Use a distinct custom tag rather than a DIV: rules such as html > div
+  // must not collapse the chrome before Shadow DOM even gets a chance to help.
+  const vwbUiHost=document.createElement('vwb-isolated-root');
+  vwbUiHost.id='__vwb_isolation_host';
+  vwbUiHost.classList.add('__vwb_booting');
+  // Preview frames start with chrome invisible until their parent confirms DM mode.
+  // The server flag also covers native navigations where Chromium resets window.name.
+  let dmBootPending=!NATIVE_DM&&CONFIG.previewHostHandshake===true&&window.parent!==window&&(window.name==='__vwb_preview_frame'||CONFIG.detachedAtBoot===true);
+  if(dmBootPending)vwbUiHost.classList.add('__vwb_dm_boot_guard');
+  // DEV.55: Shadow DOM alone protects selector matching, but not the rendering
+  // effects applied by html (* opacity/filter/transform/perspective). The native
+  // popover top layer renders the chrome above that ancestor compositing layer.
+  // It is non-modal and pointer-transparent: only VWB controls take clicks.
+  vwbUiHost.setAttribute('popover','manual');
+  vwbUiHost.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;box-sizing:border-box!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;transform:none!important;perspective:none!important;filter:none!important;-webkit-filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;mix-blend-mode:normal!important;direction:ltr!important;writing-mode:horizontal-tb!important;visibility:visible!important;opacity:1!important;pointer-events:none!important;overflow:visible!important;z-index:2147483647!important;';
+  if(dmBootPending){vwbUiHost.inert=true;vwbUiHost.style.setProperty('opacity','0','important');}
+  function dmFinishBoot(){if(!dmBootPending)return;dmBootPending=false;vwbUiHost.classList.remove('__vwb_dm_boot_guard');vwbUiHost.style.setProperty('opacity','1','important');vwbUiHost.inert=false;}
+  const vwbUiMount=vwbUiHost.attachShadow({mode:'open'});
+  const vwbShadowSheet=document.createElement('style');
+  vwbShadowSheet.id='__vwb_isolated_styles';
+  // Only the rules that target actual VWB controls are useful inside Shadow DOM.
+  // The original sheet intentionally remains in the document for editing marks.
+  vwbShadowSheet.textContent=VWB_SHADOW_STYLE;
+  vwbUiMount.appendChild(vwbShadowSheet);
+  document.documentElement.appendChild(vwbUiHost);
+  let vwbLastRootZoom=NaN;
+  // CSS zoom on <html> is a page-scale factor even for top-layer elements.
+  // Counter it ONLY on the VWB host, never on the inspected page itself.
+  function vwbSyncPageRootZoom(){
+    try{
+      const current=Number.parseFloat(getComputedStyle(document.documentElement).zoom);
+      const rootZoom=Number.isFinite(current)&&current>0?current:1;
+      if(Math.abs(rootZoom-vwbLastRootZoom)<0.00001)return;
+      vwbLastRootZoom=rootZoom;
+      vwbUiHost.style.setProperty('zoom',String(1/rootZoom),'important');
+    }catch(_){}
+  }
+  function vwbEnsureTopLayer(){
+    if(!vwbUiHost.isConnected)return;
+    try{
+      if(typeof vwbUiHost.showPopover==='function'&&!vwbUiHost.matches(':popover-open'))
+        vwbUiHost.showPopover();
+    }catch(_){} // A detached or not-yet-active document can retry on recovery.
+  }
+  vwbSyncPageRootZoom();
+  vwbEnsureTopLayer();
+  // DEV.56: the previous requestAnimationFrame hop could render one stale
+  // frame after an HTML/CSS edit: the page zoom had changed but the host still
+  // carried the inverse of the previous value (T064 flashing on Mac).
+  // MutationObservers run at the microtask checkpoint before the next paint;
+  // update the compensation *there*, not in a later animation frame.
+  function vwbSyncZoomBeforePaint(){vwbSyncPageRootZoom();}
+  const vwbZoomMutationObserver=new MutationObserver(vwbSyncZoomBeforePaint);
+  vwbZoomMutationObserver.observe(document.documentElement,{attributes:true,attributeFilter:['style','class']});
+  if(document.head)vwbZoomMutationObserver.observe(document.head,{subtree:true,childList:true,attributes:true,characterData:true});
+  // CSSOM insertRule/deleteRule, media-query changes and external stylesheet
+  // loads do not always cause a DOM mutation. ResizeObserver runs after style
+  // and layout have been recalculated, but still before rendering the frame.
+  // A change of zoom on <html> changes its content-box dimensions, so this
+  // can correct the host without patching the inspected site's native APIs.
+  if(typeof ResizeObserver==='function'){
+    const vwbRootZoomResizeObserver=new ResizeObserver(vwbSyncZoomBeforePaint);
+    vwbRootZoomResizeObserver.observe(document.documentElement);
+  }
+  document.addEventListener('load',function(e){
+    const t=e&&e.target;
+    if(t&&t.tagName==='LINK'&&String(t.rel||'').toLowerCase().split(/\s+/).includes('stylesheet'))vwbSyncPageRootZoom();
+  },true);
+  window.addEventListener('resize',vwbSyncZoomBeforePaint,{passive:true});
+  // Keep a low-frequency fallback for unusual CSSOM changes that affect the
+  // computed zoom but neither resize the root nor touch DOM style nodes.
+  setInterval(vwbSyncPageRootZoom,800);
+  const VWB_HOST_STATE_CLASSES=['__vwb_narrow_view','__vwb_alt_move','__vwb_alt_dragging','__vwb_category_pressing','__vwb_category_grabbing','__vwb_lasso_dragging','__vwb_menu_grabbing'];
+  function syncVwbHostState(){for(const cls of VWB_HOST_STATE_CLASSES)vwbUiHost.classList.toggle(cls,document.documentElement.classList.contains(cls));}
+  const vwbHostClassObserver=new MutationObserver(syncVwbHostState);
+  let vwbObservedDocumentRoot=document.documentElement;
+  vwbHostClassObserver.observe(vwbObservedDocumentRoot,{attributes:true,attributeFilter:['class']});
+  syncVwbHostState();
+  // document.getElementById cannot cross a shadow boundary.
+  function vwbGetById(id){return vwbUiMount.getElementById(id)||document.getElementById(id);}
+  function vwbUiHitAt(x,y){if(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmRemoteHover?.isConnected)return dmRemoteHover;return vwbUiMount.elementFromPoint?.(x,y);}
+  function vwbUiHovered(node){return !!node&&(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmRemoteHover?.isConnected?(node===dmRemoteHover||node.contains(dmRemoteHover)):node.matches(':hover'));}
+  function vwbEventTarget(e){const path=typeof e?.composedPath==='function'?e.composedPath():[];return path.find(n=>n&&n.nodeType===1)||e?.target||null;}
+  function vwbEventInside(e,el){return !!(el&&((typeof e?.composedPath==='function'&&e.composedPath().includes(el))||el.contains(e?.target)));}
+
+  const root = document.createElement('div');
+  root.id='__vwb_root';
+  // Empêcher toute frame montrant le panneau avant restauration de son état masqué.
+  if(SAVED_PANEL_HIDDEN)root.style.display='none';
+  root.innerHTML = '<div id="__vwb_shell">'+
+    '<div id="__vwb_resize_handle" title="Glisser pour redimensionner le menu"><span></span></div>'+
+    '<div id="__vwb_top"><div id="__vwb_brand"><span id="__vwb_brand_name"><svg id="__vwb_brand_logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1-2.4 2.1m-1.6-4.7-2.8 5.4"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4m13.6 0h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg><span class="__vwb_brand_label">Visual Web Builder</span></span> <span id="__vwb_brand_version">V'+String(CONFIG.extensionVersion||'0.7.8')+'</span><span id="__vwb_environment" tabindex="0"></span></div><div id="__vwb_family_row"><button id="__vwb_dom_search" class="icon" title="Rechercher un élément HTML (DOM)" aria-label="Rechercher un élément HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21M10.5 7v7M7 10.5h7"></path></svg></button><div id="__vwb_breadcrumbs" aria-label="Fil d’Ariane DOM"><span class="__vwb_canvas_label">Clique un élément</span></div></div><div id="__vwb_source"></div><div id="__vwb_loading" aria-live="polite"><span class="spin">/</span><span class="label">Chargement</span><span class="percent" aria-label="Progression par étapes">~ 0%</span><button class="cancel" type="button" aria-label="Annuler le chargement"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div id="__vwb_actions">'+
+    '<button id="__vwb_nav_back" class="icon __vwb_nav_btn" type="button" title="Page précédente" aria-label="Page précédente">←</button><button id="__vwb_nav_forward" class="icon __vwb_nav_btn" type="button" title="Page suivante" aria-label="Page suivante">→</button><button id="__vwb_nav_reload" class="icon __vwb_nav_btn" type="button" title="Recharger la page (Ctrl+R / Cmd+R)" aria-label="Recharger">↻</button><span class="__vwb_action_sep" aria-hidden="true"></span><div id="__vwb_search_control"><div id="__vwb_search_shell"><input id="__vwb_search_input" type="text" autocomplete="off" spellcheck="false" placeholder="Rechercher une option…" aria-label="Recherche VWB"><span id="__vwb_search_ghost" aria-hidden="true"></span><button id="__vwb_search_clear" type="button" title="Effacer la recherche">×</button></div><button id="__vwb_search_toggle" class="icon" title="Rechercher une option dans VWB" aria-label="Rechercher"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.25"></circle><path d="M12.5 12.5L17 17"></path></svg></button></div><button id="__vwb_undo" class="icon" title="Annuler">↶</button><button id="__vwb_redo" class="icon" title="Rétablir">↷</button><button id="__vwb_reveal" title="Voir le code HTML de l’élément sélectionné, sinon la dernière modification.">Source</button>'+(NATIVE_DM?'<button id="__vwb_dm_start" class="icon active" type="button" title="Rattacher VWB au site web" aria-label="Rattacher VWB au site web" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M21 3l-9 9M12 6v6h6"/></svg></button>':(!EXTERNAL_READONLY||PHP_PREVIEW)?'<button id="__vwb_dm_start" class="icon" type="button" title="Détacher VWB du site web" aria-label="Détacher VWB du site web"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M15 3h6v6M21 3l-9 9"/></svg></button>':'')+'<button id="__vwb_toggle" class="active">Édition ON</button><button id="__vwb_collapse">Réduire</button><button id="__vwb_opacity_toggle" class="icon" type="button" title="Opacité de VWB et des barres URL/Zoom" aria-label="Régler l’opacité de VWB" aria-expanded="false" aria-controls="__vwb_opacity_panel">◐</button><button id="__vwb_hide" title="Masquer le panneau VWB" aria-label="Masquer le panneau VWB">Masquer</button></div></div>'+
+    '<div id="__vwb_tabs"></div><div id="__vwb_drawer"><div id="__vwb_fields"></div></div>'+
+    '<div id="__vwb_statusbar" role="status" aria-live="polite"><span id="__vwb_notice_drag" aria-hidden="true">!</span><span id="__vwb_notice" hidden></span><span id="__vwb_notice_message"></span><span id="__vwb_notice_timer" aria-hidden="true"></span><button id="__vwb_notice_close" type="button" title="Fermer la notification" aria-label="Fermer la notification">×</button><i id="__vwb_notice_progress" aria-hidden="true"></i></div>'+
+    '<div id="__vwb_footer"><div class="__vwb_footer_controls"><label><span>État</span><select id="__vwb_pseudo"><option value="">Normal</option><option>:hover</option><option>:focus</option><option>:focus-visible</option><option>:active</option><option>:disabled</option><option>::before</option><option>::after</option></select></label><label><span>Breakpoint</span><select id="__vwb_media"><option value="">Tous</option><option value="(max-width: 480px)">≤480</option><option value="(max-width: 768px)">≤768</option><option value="(max-width: 1024px)">≤1024</option><option value="(min-width: 1025px)">≥1025</option></select></label></div></div></div>';
+  vwbUiMount.appendChild(root);
+  // Mode de sécurité : l'interface existante reste montée et conserve son état.
+  // L'écran explicatif est le seul élément interactif du shell en aperçu étroit.
+  const narrowGuard=document.createElement('section');
+  narrowGuard.id='__vwb_narrow_guard';
+  narrowGuard.setAttribute('role','status');
+  narrowGuard.setAttribute('aria-live','polite');
+  narrowGuard.innerHTML='<div class="vwb-guard-illustration" aria-hidden="true"><span></span><span></span><span></span></div><strong>Fenêtre de prévisualisation trop petite</strong><p>Visual Web Builder ne peut pas être utilisé confortablement dans cet espace.</p><p class="vwb-guard-direction">↔ Agrandissez la fenêtre de prévisualisation dans VS Code.</p>';
+  root.querySelector('#__vwb_shell').appendChild(narrowGuard);
+  ${VERSION_EASTER_EGG_SOURCE}
+  if(SAVED_COLLAPSED)root.classList.add('collapsed');
+  const domSearchPanel=document.createElement('section');domSearchPanel.id='__vwb_dom_search_panel';domSearchPanel.innerHTML='<div class="__vwb_dom_search_header"><strong>Explorer les éléments HTML</strong><span id="__vwb_dom_search_count"></span></div><input type="search" placeholder="Filtrer par balise, classe, ID ou texte…" aria-label="Filtrer les éléments HTML"><div id="__vwb_dom_search_results" role="listbox"></div>';
+  vwbUiMount.appendChild(domSearchPanel);
+  const domSearchInput=domSearchPanel.querySelector('input'),domSearchResults=domSearchPanel.querySelector('#__vwb_dom_search_results');
+  const smartTooltip=document.createElement('div');smartTooltip.id='__vwb_tooltip';vwbUiMount.appendChild(smartTooltip);
+  const actionTooltip=document.createElement('div');actionTooltip.id='__vwb_action_tip';actionTooltip.setAttribute('role','tooltip');vwbUiMount.appendChild(actionTooltip);
+  const loadingTooltip=document.createElement('div');loadingTooltip.id='__vwb_loading_tooltip';loadingTooltip.setAttribute('role','tooltip');vwbUiMount.appendChild(loadingTooltip);
+  const historyPopup=document.createElement('section');historyPopup.id='__vwb_history_popup';historyPopup.setAttribute('role','menu');historyPopup.setAttribute('aria-label','Historique des modifications');vwbUiMount.appendChild(historyPopup);
+  const hoverInfo=document.createElement('div');hoverInfo.id='__vwb_hover_info';hoverInfo.setAttribute('aria-hidden','true');vwbUiMount.appendChild(hoverInfo);
+  const vwbFab=document.createElement('button');vwbFab.id='__vwb_fab';vwbFab.type='button';vwbFab.setAttribute('aria-label','Afficher Visual Web Builder');vwbFab.setAttribute('aria-describedby','__vwb_fab_tooltip');vwbFab.innerHTML='<span class="dot"></span><span>VWB</span>';vwbUiMount.appendChild(vwbFab);
+  const vwbFabTooltip=document.createElement('div');vwbFabTooltip.id='__vwb_fab_tooltip';vwbFabTooltip.setAttribute('role','tooltip');vwbFabTooltip.textContent='Afficher Visual Web Builder';vwbUiMount.appendChild(vwbFabTooltip);
+  if(SAVED_PANEL_HIDDEN)vwbFab.style.display='flex';
+
+  // Smart Page Zoom V1 : CSS zoom sur BODY uniquement. Toutes les surfaces VWB
+  // sont ajoutées à documentElement, elles conservent donc leur taille native.
+  const ZOOM_KEY='__vwb_page_zoom_v1',ZOOM_COMPACT_KEY='__vwb_page_zoom_compact_v1';

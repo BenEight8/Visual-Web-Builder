@@ -1,0 +1,10 @@
+/* VWB DEV.55 — 9 tests d'isolation, à activer un seul à la fois. */
+/* T064 — html { zoom:1.4!important; } */
+/* T065 — html { transform:scale(.85)!important; } */
+/* T067 — html { perspective:400px!important; } */
+/* T078 — :hover { filter:hue-rotate(180deg)!important; } */
+/* T108 — * { transform:scale(.85)!important; } */
+/* T109 — * { filter:grayscale(1)!important; } */
+/* T110 — * { backdrop-filter:blur(12px)!important; } */
+/* T111 — * { mix-blend-mode:difference!important; } */
+/* T112 — * { opacity:.5!important; } */

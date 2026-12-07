@@ -1,0 +1,289 @@
+{
+  "name": "visual-web-builder-dev",
+  "displayName": "Visual Web Builder",
+  "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
+  "version": "1.1.4-dev.27",
+  "publisher": "local-ben",
+  "private": true,
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onCommand:visualWebBuilderDev.openPreview",
+    "onCommand:visualWebBuilderDev.stopPreview",
+    "onCommand:visualWebBuilderDev.reloadPreview",
+    "onCommand:visualWebBuilderDev.undo",
+    "onCommand:visualWebBuilderDev.redo",
+    "onCommand:visualWebBuilderDev.showLastChange",
+    "onCommand:visualWebBuilderDev.openSettings",
+    "onCommand:visualWebBuilderDev.openDevTools",
+    "onCommand:visualWebBuilderDev.openNativeDevTools",
+    "onWebviewPanel:visualWebBuilderDev.preview",
+    "onCommand:visualWebBuilderDev.detach",
+    "onCommand:visualWebBuilderDev.reattach",
+    "onCommand:visualWebBuilderDev.detachLegacy",
+    "onWebviewPanel:visualWebBuilderDev.detached"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "visualWebBuilderDev.openPreview",
+        "title": "Visual Web Builder: Ouvrir l’aperçu dans VS Code",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "visualWebBuilderDev.stopPreview",
+        "title": "Visual Web Builder: Arrêter l’aperçu"
+      },
+      {
+        "command": "visualWebBuilderDev.reloadPreview",
+        "title": "Visual Web Builder: Recharger uniquement l’aperçu (sans fermer DevTools)",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "visualWebBuilderDev.undo",
+        "title": "Visual Web Builder: Annuler la dernière modification"
+      },
+      {
+        "command": "visualWebBuilderDev.redo",
+        "title": "Visual Web Builder: Rétablir la modification"
+      },
+      {
+        "command": "visualWebBuilderDev.showLastChange",
+        "title": "Visual Web Builder: Afficher la dernière modification dans le code"
+      },
+      {
+        "command": "visualWebBuilderDev.openSettings",
+        "title": "Visual Web Builder: Réglages",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "visualWebBuilderDev.openDevTools",
+        "title": "Visual Web Builder: Afficher les DevTools Chromium natifs",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "visualWebBuilderDev.openNativeDevTools",
+        "title": "Visual Web Builder: Ouvrir / fermer les DevTools Chromium",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "visualWebBuilderDev.detach",
+        "title": "Visual Web Builder: Détacher le panneau (DM V3 expérimental)",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "visualWebBuilderDev.reattach",
+        "title": "Visual Web Builder: Rattacher le panneau",
+        "icon": "$(close)"
+      },
+      {
+        "command": "visualWebBuilderDev.detachLegacy",
+        "title": "Visual Web Builder: Détacher le panneau (DM V2 de secours)",
+        "icon": "$(open-preview)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "visualWebBuilderDev.openPreview",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "editorLangId == html || editorLangId == php"
+      },
+      {
+        "command": "visualWebBuilderDev.openNativeDevTools",
+        "key": "ctrl+alt+shift+d",
+        "mac": "cmd+alt+shift+d"
+      }
+    ],
+    "configuration": {
+      "title": "Visual Web Builder",
+      "properties": {
+        "visualWebBuilderDev.port": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Port local. 0 = automatique."
+        },
+        "visualWebBuilderDev.openPreviewBeside": {
+          "type": "boolean",
+          "default": false,
+          "description": "Si activé, ouvre automatiquement VWB dans un groupe à droite. Désactivé par défaut : l’aperçu s’ouvre dans le groupe actuel sans créer de second groupe d’éditeur."
+        },
+        "visualWebBuilderDev.panelWidth": {
+          "type": "number",
+          "default": 1480,
+          "minimum": 560,
+          "maximum": 3200,
+          "description": "Largeur maximale du panneau flottant Visual Web Builder, avec mise en page adaptative."
+        },
+        "visualWebBuilderDev.panelHeight": {
+          "type": "number",
+          "default": 400,
+          "minimum": 120,
+          "maximum": 900,
+          "description": "Hauteur initiale du tiroir du menu flottant."
+        },
+        "visualWebBuilderDev.panelOpacity": {
+          "type": "number",
+          "default": 0.96,
+          "minimum": 0.6,
+          "maximum": 1,
+          "description": "Opacité de fond du menu flottant."
+        },
+        "visualWebBuilderDev.showHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Affiche les descriptions sous les contrôles."
+        },
+        "visualWebBuilderDev.showSourceBadge": {
+          "type": "boolean",
+          "default": true,
+          "description": "Affiche le fichier et la ligne source dernièrement modifiés dans le tooltip de Source."
+        },
+        "visualWebBuilderDev.enableWheelAdjust": {
+          "type": "boolean",
+          "default": true,
+          "description": "Autorise la roulette à incrémenter/décrémenter les champs numériques focalisés."
+        },
+        "visualWebBuilderDev.tooltipDelay": {
+          "type": "number",
+          "default": 180,
+          "minimum": 0,
+          "maximum": 1500,
+          "description": "Délai en millisecondes avant l’infobulle d’une description tronquée."
+        },
+        "visualWebBuilderDev.cssCategoryHoldDelay": {
+          "type": "integer",
+          "default": 400,
+          "enum": [
+            50,
+            100,
+            150,
+            200,
+            250,
+            300,
+            350,
+            400,
+            450,
+            500,
+            550,
+            600,
+            650,
+            700,
+            750,
+            800,
+            850,
+            900,
+            950,
+            1000
+          ],
+          "markdownDescription": "Temps de **maintien de sécurité** (en ms) avant de lancer l’animation de saisie d’une catégorie CSS. Par défaut : 400 ms."
+        },
+        "visualWebBuilderDev.cssCategoryArmDuration": {
+          "type": "integer",
+          "default": 400,
+          "enum": [
+            50,
+            100,
+            150,
+            200,
+            250,
+            300,
+            350,
+            400,
+            450,
+            500,
+            550,
+            600,
+            650,
+            700,
+            750,
+            800,
+            850,
+            900,
+            950,
+            1000
+          ],
+          "markdownDescription": "Durée de **l’animation circulaire bleue** (en ms) après le maintien de sécurité, avant de pouvoir déplacer une catégorie CSS. Par défaut : 400 ms."
+        },
+        "visualWebBuilderDev.rememberPanelSize": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mémorise globalement la hauteur redimensionnée du menu flottant entre les pages, projets et redémarrages de VS Code."
+        },
+        "visualWebBuilderDev.textEditOnDoubleClick": {
+          "type": "boolean",
+          "default": true,
+          "description": "Active l’édition directe du texte au double-clic."
+        },
+        "visualWebBuilderDev.highlightSourceChanges": {
+          "type": "boolean",
+          "default": true,
+          "description": "Surligne dans VS Code la dernière zone modifiée depuis VWB."
+        },
+        "visualWebBuilderDev.clearDevToolsConsoleOnReload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Efface la console Chromium lors d’un rechargement de l’aperçu VWB (y compris iframe). Ne change pas la préférence Preserve log de Chromium."
+        },
+        "visualWebBuilderDev.phpExecutable": {
+          "type": "string",
+          "default": "php",
+          "description": "Exécutable PHP 8+ (PATH ou chemin absolu) pour le serveur de développement local.",
+          "scope": "machine"
+        },
+        "visualWebBuilderDev.phpDocumentRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Racine web PHP relative au workspace (ex. www/public). Vide : détecte le dossier public contenant le fichier, sinon utilise le workspace.",
+          "scope": "resource"
+        },
+        "visualWebBuilderDev.phpExistingServerUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Serveur HTTP local existant (ex. http://127.0.0.1:8000), avec phpDocumentRoot correspondant.",
+          "scope": "resource"
+        },
+        "visualWebBuilderDev.phpAutoDocker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Détecter un serveur web Docker Compose actif et son montage local.",
+          "scope": "resource"
+        },
+        "visualWebBuilderDev.macNativeHoverExit": {
+          "type": "boolean",
+          "default": true,
+          "description": "macOS local : vérifie la position du curseur pendant le survol pour détecter les sorties de la Webview perdues par Electron. Aucune coordonnée enregistrée ni transmise sur le réseau ; désactivable (recharger VWB après changement)."
+        }
+      }
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "visualWebBuilderDev.openNativeDevTools",
+          "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "visualWebBuilderDev.openPreview",
+          "when": "editorLangId == html || editorLangId == php",
+          "group": "navigation@90"
+        },
+        {
+          "command": "visualWebBuilderDev.openSettings",
+          "when": "editorLangId == html || editorLangId == php",
+          "group": "navigation@91"
+        }
+      ]
+    }
+  },
+  "license": "UNLICENSED"
+}

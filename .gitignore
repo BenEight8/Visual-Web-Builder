@@ -1,0 +1,30 @@
+# Local OS/editor state
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.code-workspace
+# Dependencies and local environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+# Credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+# Local output and distribution archives
+*.vsix
+*.zip
+*.log
+coverage/
+playwright-report/
+test-results/
+# Reproducible browser test output (legacy dev6/dev7 snapshots are fixtures)
+/tests/stable_runtime.generated.js
+/tests/stable_opacity_popup_preview.png

@@ -1,0 +1,1655 @@
+  function zoomStored(key,fallback){try{const value=localStorage.getItem(key);return value===null?fallback:value;}catch(_){return fallback;}}
+  const zoomStyle=document.createElement('style');zoomStyle.id='__vwb_page_zoom_style';document.documentElement.appendChild(zoomStyle);
+  // DEV.43 : état compact appliqué AVANT montage ; aucune image développée
+  // intermédiaire pendant un rechargement HTML/JS/CSS ou une restauration.
+  const initialZoomCompact=zoomStored(ZOOM_COMPACT_KEY,'0')==='1';
+  let zoomCompact=initialZoomCompact;
+  const zoomDock=document.createElement('div');zoomDock.id='__vwb_zoom_dock';zoomDock.setAttribute('role','group');zoomDock.setAttribute('aria-label','Zoom de la page web');
+  zoomDock.classList.toggle('compact',initialZoomCompact);
+  zoomDock.innerHTML='<div class="vwb-zoom-full"><button type="button" data-zoom="minus" title="Dézoomer (Ctrl/Cmd + -)" aria-label="Dézoomer">−</button><input type="range" min="20" max="400" step="5" value="100" aria-label="Niveau de zoom de la page"><button type="button" data-zoom="plus" title="Zoomer (Ctrl/Cmd + +)" aria-label="Zoomer">+</button><button type="button" data-zoom="reset" class="vwb-zoom-value" aria-label="Cliquer deux fois pour réinitialiser le zoom à 100 %" aria-pressed="false">100 %</button><button type="button" data-zoom="compact" title="Réduire la barre de zoom" aria-label="Réduire la barre de zoom">›</button></div><button type="button" class="vwb-zoom-compact" data-zoom="expand" title="Afficher la barre de zoom"><span>⌕</span><span class="pct">100 %</span></button>';
+  vwbUiMount.appendChild(zoomDock);
+  // Address bar. Display the real backend address while navigating through the VWB relay.
+  // external preview modes show the external destination rather than the proxy URL.
+  const urlDock=document.createElement('div');
+  urlDock.id='__vwb_url_dock';
+  urlDock.setAttribute('role','group');
+  urlDock.setAttribute('aria-label','Adresse de la page affichée');
+  urlDock.innerHTML='<div class="vwb-url-full"><button type="button" data-url="compact" title="Réduire la barre d’adresse" aria-label="Réduire la barre d’adresse">‹</button><input class="vwb-url-value" type="text" readonly aria-label="Adresse de la page, Entrée pour naviguer" spellcheck="false" autocomplete="off" autocapitalize="off"><button type="button" data-url="copy" title="Copier l’URL" aria-label="Copier l’URL">⧉</button></div><button type="button" class="vwb-url-compact" data-url="expand" title="Afficher l’URL de la page" aria-label="Afficher la barre d’adresse">↗</button>';
+  const urlGrip=document.createElement('div');urlGrip.className='vwb-url-resize';urlGrip.tabIndex=0;urlGrip.setAttribute('role','separator');urlGrip.setAttribute('aria-orientation','vertical');urlGrip.setAttribute('aria-label','Largeur de la barre URL · double-clic pour réinitialiser');urlDock.appendChild(urlGrip);
+  let urlCompact=zoomStored('__vwb_url_dock_compact_v1','0')==='1';
+  // L'état demandé par l'utilisateur reste distinct de l'état imposé
+  // par manque de place ; ne jamais écraser ses préférences enregistrées.
+  const DOCK_ZOOM_FULL_WIDTH=290,DOCK_ZOOM_COMPACT_WIDTH=70;
+  const DOCK_URL_FULL_WIDTH=460,DOCK_URL_MIN_WIDTH=350,DOCK_URL_COMPACT_WIDTH=43;
+  const DOCK_LAYOUT_GAP=10,DOCK_STACK_GAP=8;
+  const oldUrlWidth=Number(zoomStored('__vwb_url_width_v1','540'));
+  const normalizeUrlWidth=value=>Math.max(DOCK_URL_FULL_WIDTH,Math.min(10000,Math.round(Number(value)||DOCK_URL_FULL_WIDTH)));
+  let urlPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_width_v2',String(oldUrlWidth>540?oldUrlWidth:DOCK_URL_FULL_WIDTH)));
+  let urlTopPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_top_width_v1',String(urlPreferredWidth)));
+  let dockSafetyCompact=false,dockSafetyInitialized=false,dockStacked=false,dockSide=false,dockLayoutInitialized=false;
+  let urlTopAvailable=DOCK_URL_FULL_WIDTH,urlBottomAvailable=DOCK_URL_FULL_WIDTH;
+  function independentUrlTop(){return dockVertical.get(urlDock)!=='bottom';}
+  function syncUrlPreferredWidth(){const width=(independentUrlTop()?urlTopPreferredWidth:urlPreferredWidth)+'px';if(urlDock.style.getPropertyValue('--vwb-url-preferred')!==width)urlDock.style.setProperty('--vwb-url-preferred',width);}
+  function setUrlPreferredWidth(value){const top=independentUrlTop(),width=normalizeUrlWidth(value);if(top)urlTopPreferredWidth=width;else urlPreferredWidth=width;syncUrlPreferredWidth();try{localStorage.setItem(top?'__vwb_url_top_width_v1':'__vwb_url_width_v2',String(width));}catch(_){}}
+  urlDock.style.setProperty('--vwb-url-preferred',urlPreferredWidth+'px');
+  let urlDrag=null;
+  function urlResizeLimit(){return parseFloat(urlDock.style.getPropertyValue('--vwb-url-available'))||DOCK_URL_FULL_WIDTH;}
+  function resizeUrlBy(value){const max=urlResizeLimit();if(max>=DOCK_URL_FULL_WIDTH)setUrlPreferredWidth(Math.min(max,value));}
+  urlGrip.addEventListener('pointerdown',function(e){if(e.button!==0||effectiveUrlCompact()||dockMove||dockSwapMotion)return;e.preventDefault();e.stopPropagation();hideActionTooltip();urlDrag={id:e.pointerId,x:e.clientX,width:urlDock.getBoundingClientRect().width,direction:urlRightAnchored()?-1:1,top:independentUrlTop()};urlDock.classList.add('__vwb_url_dragging');if(!dmReplay)urlGrip.setPointerCapture(e.pointerId);});
+  urlGrip.addEventListener('pointermove',function(e){if(!urlDrag||urlDrag.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();if(urlDrag.top!==independentUrlTop()){endUrlDrag();return;}resizeUrlBy(urlDrag.width+(e.clientX-urlDrag.x)*urlDrag.direction);});
+  function endUrlDrag(){const drag=urlDrag;urlDrag=null;urlDock.classList.remove('__vwb_url_dragging');try{if(drag&&urlGrip.hasPointerCapture(drag.id))urlGrip.releasePointerCapture(drag.id);}catch(_){}}
+  window.addEventListener('blur',endUrlDrag);
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])urlGrip.addEventListener(event,endUrlDrag);
+  urlGrip.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();endUrlDrag();setUrlPreferredWidth(DOCK_URL_FULL_WIDTH);followZoomDock(320);});
+  urlGrip.addEventListener('keydown',function(e){if(!['ArrowLeft','ArrowRight','Home','Enter'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(effectiveUrlCompact()||dockMove)return;if(e.key==='Home'||e.key==='Enter')setUrlPreferredWidth(DOCK_URL_FULL_WIDTH);else resizeUrlBy(urlDock.getBoundingClientRect().width+(e.key==='ArrowRight'?20:-20)*(urlRightAnchored()?-1:1));});
+  const dockLayoutMotions=new WeakMap();
+  // DEV.44 — independent vertical preferences, only in the detached side layout.
+  const dockVerticalKey=dock=>dock===urlDock?'__vwb_url_side_position_v1':'__vwb_zoom_side_position_v1';
+  const dockVertical=new Map([urlDock,zoomDock].map(d=>{const saved=zoomStored(dockVerticalKey(d),'bottom');return [d,saved==='top'?(d===urlDock?'top-left':'top-right'):['top-left','top-right'].includes(saved)?saved:'bottom'];}));
+  if(dockVertical.get(urlDock)!=='bottom'&&dockVertical.get(urlDock)===dockVertical.get(zoomDock))dockVertical.set(zoomDock,'bottom');
+  const dockDefaultRects=new Map();const otherDock=d=>d===urlDock?zoomDock:urlDock;
+  function dockSlotFree(d,slot){return slot==='bottom'||dockVertical.get(otherDock(d))!==slot;}
+  // Occupied corners are only available as a permutation between two top docks.
+  function dockSlotSwap(d,slot){return slot!=='bottom'&&dockVertical.get(d)!=='bottom'&&dockVertical.get(d)!==slot&&dockVertical.get(otherDock(d))===slot;}
+  function dockSlotAllowed(d,slot){return ['top-left','top-right','bottom'].includes(slot)&&(dockSlotFree(d,slot)||(dockSlotSwap(d,slot)&&dockSwapPlan(d,slot).valid));}
+  function commitDockSlot(d,slot){const old=dockVertical.get(d);if(!slot||old===slot||!dockSlotAllowed(d,slot))return null;
+    const other=dockSlotSwap(d,slot)?otherDock(d):null;
+    if(other){fadeDockGrip(other);saveDockVertical(other,old);}
+    fadeDockGrip(d);saveDockVertical(d,slot);return other;
+  }
+  function urlRightAnchored(){return dockVertical.get(urlDock)==='top-right'||(!independentUrlTop()&&dockStacked);}
+  let dmHeaderZone=null,dmPanelZone=null;
+  // DEV.11: use the same lane solver for the live layout and a prospective
+  // permutation. The URL keeps its preferred width; Zoom gets its own actual
+  // compact/full width. The occupied corner is not a fixed-size drop zone.
+  function dockWantedWidth(d){return d===urlDock?(effectiveUrlCompact()?DOCK_URL_COMPACT_WIDTH:urlTopPreferredWidth):(effectiveZoomCompact()?DOCK_ZOOM_COMPACT_WIDTH:DOCK_ZOOM_FULL_WIDTH);}
+  function dockMinimumWidth(d){return d===urlDock?(effectiveUrlCompact()?DOCK_URL_COMPACT_WIDTH:230):dockWantedWidth(d);}
+  function dockViewport(){return Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));}
+  function rawTopDockLane(dock,slot,zone=dmHeaderZone){
+    const viewport=dockViewport(),base=Math.max(0,Math.floor((viewport-34)/2)),full=Math.max(0,viewport-24);
+    if(!NATIVE_DM||!zone)return {width:full,top:12,base};
+    const z=zone,available=Math.max(0,Math.floor(slot==='top-right'?viewport-z.right-24:z.left-24));
+    return available>=dockMinimumWidth(dock)?{width:Math.min(full,available),top:12,base}:{width:full,top:Math.max(12,z.bottom+10),base};
+  }
+  function topDockLane(dock,slot){
+    const lane=rawTopDockLane(dock,slot),other=otherDock(dock);let otherSlot=dockVertical.get(other);
+    if(otherSlot===slot&&slot!=='bottom')otherSlot=dockVertical.get(dock); // hypothetical swap
+    if(slot==='bottom'||otherSlot==='bottom'||slot===otherSlot)return {width:Math.min(lane.base,lane.width),top:lane.top};
+    const otherLane=rawTopDockLane(other,otherSlot),shared=Math.abs(lane.top-otherLane.top)<Math.max(dock.offsetHeight||42,other.offsetHeight||42)+16;
+    if(!shared)return {width:lane.width,top:lane.top};
+    const total=Math.max(0,dockViewport()-24-DOCK_LAYOUT_GAP);
+    // Reserve room for both controls, allocating surplus to the variable URL.
+    const zLane=dock===zoomDock?lane:otherLane,uLane=dock===urlDock?lane:otherLane;
+    const zWidth=Math.min(zLane.width,dockWantedWidth(zoomDock),Math.max(0,total-Math.min(uLane.width,dockMinimumWidth(urlDock))));
+    const uWidth=Math.min(uLane.width,Math.max(0,total-zWidth));
+    return {width:dock===urlDock?uWidth:zWidth,top:lane.top};
+  }
+  function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
+  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:z.panelBottom}:dmHeaderZone;positionZoomDock();});
+  function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
+  function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
+  function dockSwapPlan(d,slot){
+    const target=dockSlotRect(d,slot),other=otherDock(d),displaced=dockSlotRect(other,dockVertical.get(d));
+    const fits=(r,bar)=>r&&r.width>=dockMinimumWidth(bar)-.5&&r.left>=0&&r.left+r.width<=dockViewport()+.5&&r.top>=0&&r.top+r.height+16<=innerHeight;
+    const header=NATIVE_DM&&dmHeaderZone?{left:dmHeaderZone.left,top:0,width:dmHeaderZone.right-dmHeaderZone.left,height:dmHeaderZone.bottom}:null;
+    const valid=!!(fits(target,d)&&fits(displaced,other)&&!dockRectsIntersect(target,displaced,DOCK_LAYOUT_GAP)&&(!header||(!dockRectsIntersect(target,header,5)&&!dockRectsIntersect(displaced,header,5))));
+    return {target,displaced,valid};
+  }
+  const dockGripTimers=new WeakMap();
+  function clearDockGripFade(d){const timers=dockGripTimers.get(d);if(timers)for(const timer of timers)clearTimeout(timer);dockGripTimers.delete(d);d.classList.remove('__vwb_dock_grip_fade','__vwb_dock_grip_old_top','__vwb_dock_grip_old_bottom');}
+  // DEV.12: only fade after a committed placement. Keep the old attachment
+  // edge until fully transparent, then switch edges while invisible.
+  function fadeDockGrip(d){clearDockGripFade(d);d.classList.add('__vwb_dock_grip_fade',dockVertical.get(d)==='bottom'?'__vwb_dock_grip_old_bottom':'__vwb_dock_grip_old_top');const flip=setTimeout(()=>d.classList.remove('__vwb_dock_grip_old_top','__vwb_dock_grip_old_bottom'),180);const end=setTimeout(()=>clearDockGripFade(d),320);dockGripTimers.set(d,[flip,end]);}
+
+  const dockGrips=new Map();let dockMove=null,dockSwapMotion=null;
+  const dockSwapCue=document.createElement('div');dockSwapCue.id='__vwb_dock_swap_cue';dockSwapCue.setAttribute('aria-hidden','true');dockSwapCue.textContent='⇄  Échanger les barres';dockSwapCue.hidden=true;vwbUiMount.appendChild(dockSwapCue);
+  const dockSwapGuide=document.createElementNS('http://www.w3.org/2000/svg','svg');dockSwapGuide.id='__vwb_dock_swap_guide';dockSwapGuide.setAttribute('aria-hidden','true');dockSwapGuide.setAttribute('hidden','');
+  const dockSwapPath=document.createElementNS('http://www.w3.org/2000/svg','path');dockSwapGuide.appendChild(dockSwapPath);vwbUiMount.appendChild(dockSwapGuide);
+  const dockDropTargets=['top-left','top-right','bottom','bottom-other'].map(side=>{const el=document.createElement('div');el.className='__vwb_dock_drop_target';el.dataset.side=side;el.setAttribute('aria-hidden','true');el.hidden=true;vwbUiMount.appendChild(el);return el;});
+  function sideDockTop(dock,side,rect){
+    // Mirror the real lower edge clearance now that top grips open downward.
+    const height=dock.offsetHeight||42,max=Math.max(7,innerHeight-height-7);
+    const inset=Math.max(7,Math.round(rect?innerHeight-rect.bottom:12));
+    return Math.min(max,side==='top'?inset:Math.max(7,innerHeight-inset-height));
+  }
+  function dockPanelRect(){return root.isConnected&&root.style.display!=='none'&&!STATE.hidden?root.getBoundingClientRect():null;}
+  function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}}
+  function animateDockFrom(dock,before){
+    dockLayoutMotions.get(dock)?.cancel();const after=dock.getBoundingClientRect();const dx=before.left-after.left,dy=before.top-after.top;
+    if(Math.abs(dx)+Math.abs(dy)<1||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
+    const motion=dock.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],{duration:280,easing:'cubic-bezier(.22,.8,.25,1)'});dockLayoutMotions.set(dock,motion);
+  }
+  // DEV.14: identical rectangular hit testing for free and occupied slots.
+  // The pointer only moves the bar; the bar itself determines the drop.
+  const DOCK_APPROACH_RANGE=300,DOCK_SNAP_X=35,DOCK_SNAP_Y=48,DOCK_BLOCKED_RANGE=24;
+  function dockContact(moving,target){
+    const gx=Math.max(0,target.left-moving.left-moving.width,moving.left-target.left-target.width);
+    const gy=Math.max(0,target.top-moving.top-moving.height,moving.top-target.top-target.height);
+    const distance=Math.hypot(Math.max(0,gx-DOCK_SNAP_X),Math.max(0,gy-DOCK_SNAP_Y));
+    return {distance,valid:distance===0,proximity:Math.max(0,1-distance/DOCK_APPROACH_RANGE)};
+  }
+  function dockMoveApproach(drag){
+    const moving=drag.dock.getBoundingClientRect(),origin=drag.origin;
+    const mx=moving.left+moving.width/2,my=moving.top+moving.height/2;
+    const ox=origin.left+origin.width/2,oy=origin.top+origin.height/2;
+    const source=dockVertical.get(drag.dock);
+    // The lower corners are reserved for their respective bars. In the
+    // side-by-side layout the opposite corner remains forbidden even empty.
+    const other=otherDock(drag.dock),otherBottom=dockSide?dockDefaultRects.get(other):null;
+    const candidates=['top-left','top-right','bottom',...(otherBottom?['bottom-other']:[])].map(side=>{
+      const wrongBottom=side==='bottom-other';
+      const occupied=wrongBottom?dockVertical.get(other)==='bottom':!dockSlotFree(drag.dock,side),swap=!wrongBottom&&dockSlotSwap(drag.dock,side),plan=swap?dockSwapPlan(drag.dock,side):null;
+      // A forbidden occupied corner still participates in hit testing, but
+      // can never become a valid destination. Use its actual rectangle.
+      const blocked=wrongBottom||occupied&&(!swap||!plan.valid);
+      const hit=occupied?other.getBoundingClientRect():wrongBottom?otherBottom:dockSlotRect(drag.dock,side);
+      const r=blocked?hit:plan?plan.target:hit;if(!r||!hit)return null;
+      const cx=hit.left+hit.width/2,cy=hit.top+hit.height/2;
+      const dx=cx-ox,dy=cy-oy,len=Math.hypot(dx,dy);
+      // A tiny initial movement must not swap two adjacent wide bars. The
+      // same directional guard applies to all non-origin destinations.
+      const progress=len>0?((mx-ox)*dx+(my-oy)*dy)/len:0;
+      const intended=side===source||progress>=Math.min(24,len*.25);
+      const contact=dockContact(moving,hit);
+      // DEV.25: an invalid corner is a local warning, never a general
+      // warning for moving through open space. Require real approach to
+      // the occupied bar and only a short halo beyond the contact zone.
+      if(!intended||blocked&&(contact.distance>DOCK_BLOCKED_RANGE||Math.abs(mx-cx)>(moving.width+hit.width)*.25+DOCK_SNAP_X||Math.hypot(mx-cx,my-cy)>=len))return null;
+      return {side,swap,blocked,occupied,contactReady:contact.valid,valid:!blocked&&contact.valid,proximity:contact.proximity,distance:contact.distance,centerDistance:Math.hypot(mx-cx,my-cy),rect:r};
+    }).filter(t=>t&&t.proximity>0).sort((a,b)=>a.distance-b.distance||a.centerDistance-b.centerDistance);
+    // When two zones are close, prefer the destination that the moving
+    // rectangle is actually aligned with. A wide bar brushing the edge of
+    // an unrelated slot must not hide a nearer, still approaching target.
+    const alternatives=candidates.filter(t=>t.side!==source);
+    const score=t=>t.distance+t.centerDistance*1.5;
+    alternatives.sort((a,b)=>score(a)-score(b));
+    const ready=alternatives.filter(t=>t.contactReady)[0],nearest=alternatives[0];
+    if(ready&&(!nearest||score(ready)<=score(nearest)+18))return ready;
+    if(nearest)return nearest;
+    const fallback=candidates[0];
+    if(fallback?.valid)return fallback;
+    // Moving outside the drop zones is neutral. Release still cancels.
+    return null;
+  }
+  function dockMoveDestination(e,drag){placeDraggedDock(drag,e.clientX,e.clientY);const a=dockMoveApproach(drag);return a?.valid?a.side:null;}
+  // Use physical left/top while dragging, regardless of the saved left/right
+  // anchor. Changing width on a right-anchored element used to move its centre
+  // a second time. Keep the grabbed point on the actual grip under the pointer.
+  function placeDraggedDock(drag,x,y){
+    const d=drag.dock,r=d.getBoundingClientRect(),g=drag.grip.getBoundingClientRect();
+    d.style.setProperty('left',(r.left+x-drag.grabX-g.left-g.width/2)+'px','important');
+    d.style.setProperty('right','auto','important');
+    d.style.setProperty('top',(r.top+y-drag.grabY-g.top-g.height/2)+'px','important');
+  }
+  function updateDraggedDock(e,drag,approach){
+    const target=approach&&!approach.blocked&&(approach.rect||dockSlotRect(drag.dock,approach.side));
+    const width=drag.dock===urlDock&&!effectiveUrlCompact()&&target?drag.width+(target.width-drag.width)*approach.proximity:drag.width;
+    if(drag.dock===urlDock&&!effectiveUrlCompact())drag.dock.style.setProperty('--vwb-url-drag-width',width+'px');
+    drag.lastX=e.clientX;drag.lastY=e.clientY;placeDraggedDock(drag,e.clientX,e.clientY);
+  }
+  function clearDockSwapCue(){dockSwapCue.hidden=true;dockSwapCue.classList.remove('active','blocked');dockSwapGuide.classList.remove('blocked');dockSwapGuide.setAttribute('hidden','');for(const d of [urlDock,zoomDock])d.classList.remove('__vwb_dock_swap_target','__vwb_dock_blocked_target');}
+  // DEV.15: choose a straight centre-to-centre guide for simple routes.
+  // Progressively bend shallow diagonals, retaining the exterior arch
+  // when the bars share the same horizontal lane.
+  function dockSwapGuidePath(moving,target){
+    const mx=moving.left+moving.width/2,tx=target.left+target.width/2;
+    const gapAbove=moving.top-target.bottom,gapBelow=target.top-moving.bottom;
+    const point=(x,y)=>x+' '+y;
+    if(gapAbove>8||gapBelow>8){
+      const up=gapAbove>8,dir=up?-1:1;
+      const ay=(up?moving.top:moving.bottom)+dir*3,by=(up?target.bottom:target.top)-dir*3;
+      const dx=tx-mx,dy=by-ay,span=Math.abs(dy);
+      const limit=Math.max(12,span*1.35);
+      if(Math.abs(dx)<=limit)return 'M '+point(mx,ay)+' L '+point(tx,by);
+      // At the threshold the cubic starts collinear, avoiding a sudden bend.
+      const blend=Math.min(1,(Math.abs(dx)-limit)/Math.max(32,span*.65));
+      const reach=span*.52;
+      const c1x=mx+dx/3*(1-blend),c2x=tx-dx/3*(1-blend);
+      const c1y=ay+dy/3*(1-blend)+dir*reach*blend;
+      const c2y=by-dy/3*(1-blend)-dir*reach*blend;
+      return 'M '+point(mx,ay)+' C '+point(c1x,c1y)+' '+point(c2x,c2y)+' '+point(tx,by);
+    }
+    // Horizontally adjacent (or nearly touching) bars use a smooth arch
+    // outside both controls. Centre anchors stay stable as widths change.
+    const bottom=Math.max(moving.bottom,target.bottom),top=Math.min(moving.top,target.top);
+    const useBottom=innerHeight-bottom>=Math.min(65,top)||top<18;
+    const dir=useBottom?1:-1,ay=(useBottom?moving.bottom:moving.top)+dir*3,by=(useBottom?target.bottom:target.top)+dir*3;
+    const room=useBottom?innerHeight-bottom:top;
+    const rise=Math.max(4,Math.min(65,room-7,18+Math.abs(tx-mx)*.18));
+    const lane=(useBottom?bottom:top)+dir*rise;
+    return 'M '+point(mx,ay)+' C '+point(mx,lane)+' '+point(tx,lane)+' '+point(tx,by);
+  }
+  function updateDockSwapCue(drag,approach){
+    const blocked=approach?.blocked===true,swap=!!approach?.side&&dockSlotSwap(drag.dock,approach.side)&&dockSwapPlan(drag.dock,approach.side).valid;
+    const free=!blocked&&!!approach?.side&&approach.side!==dockVertical.get(drag.dock)&&dockSlotFree(drag.dock,approach.side);
+    if(!blocked&&!swap&&!free){clearDockSwapCue();return;}
+    const occupied=otherDock(drag.dock),hasTarget=!!approach.side;
+    const moving=drag.dock.getBoundingClientRect(),target=free||blocked&&!approach.occupied?approach.rect:occupied.getBoundingClientRect(),grip=drag.grip.getBoundingClientRect();
+    if(!target){clearDockSwapCue();return;}
+    // Free slots are predicted rectangles (not DOMRects); provide both edges
+    // so the original adaptive guide can use the same geometry for all cases.
+    const r={left:target.left,top:target.top,width:target.width,height:target.height,right:target.left+target.width,bottom:target.top+target.height};
+    const ready=blocked?approach.contactReady===true:approach.valid===true;
+    occupied.classList.toggle('__vwb_dock_swap_target',swap&&ready);
+    occupied.classList.toggle('__vwb_dock_blocked_target',blocked&&approach.occupied&&ready);
+    dockSwapCue.hidden=false;
+    dockSwapCue.classList.toggle('active',ready);
+    dockSwapCue.classList.toggle('blocked',blocked);
+    dockSwapGuide.classList.toggle('blocked',blocked);
+    const text=blocked?'⊘  Placement impossible':free?(ready?'Placer la barre ici':'Placer la barre · Rapprocher'):(ready?'⇄  Échanger les barres':'⇄  Échanger les barres · Rapprocher');if(dockSwapCue.textContent!==text)dockSwapCue.textContent=text;
+    const w=dockSwapCue.offsetWidth,h=dockSwapCue.offsetHeight,clampX=x=>Math.max(6,Math.min(innerWidth-w-6,x));
+    const nearX=Math.max(moving.left,Math.min(moving.right,r.left+r.width/2));
+    const x=clampX(nearX-w/2),top=Math.min(moving.top,grip.top)-h-8;
+    const blockers=[moving,occupied.getBoundingClientRect(),grip];if(NATIVE_DM&&dmHeaderZone)blockers.push({left:dmHeaderZone.left,top:0,width:dmHeaderZone.right-dmHeaderZone.left,height:dmHeaderZone.bottom});
+    const fits=(left,top)=>left>=0&&top>=4&&left+w<=innerWidth&&top+h<=innerHeight-4&&!blockers.some(b=>dockRectsIntersect({left,top,width:w,height:h},b,3));
+    // Above the moving bar, biased towards the occupied bar. In the topmost
+    // lane there may be no room: use a nearby side or the lower edge instead.
+    const positions=[[x,top],[clampX(moving.left),top],[clampX(moving.right-w),top],
+      [clampX(moving.left-w-8),Math.max(4,moving.top)],[clampX(moving.right+8),Math.max(4,moving.top)],
+      [x,Math.max(moving.bottom,r.bottom,grip.bottom)+8]];
+    const pos=positions.find(([left,top])=>fits(left,top));
+    if(pos){dockSwapCue.style.left=pos[0]+'px';dockSwapCue.style.top=pos[1]+'px';}else dockSwapCue.hidden=true;
+    if(ready||!hasTarget){dockSwapGuide.setAttribute('hidden','');return;}
+    const path=dockSwapGuidePath(moving,r);
+    if(path){dockSwapPath.setAttribute('d',path);dockSwapGuide.removeAttribute('hidden');}else dockSwapGuide.setAttribute('hidden','');
+  }
+  function showDockDropTargets(drag,approach){
+    const active=approach?.valid===true;drag.dock.classList.toggle('__vwb_dock_drop_ready',active);drag.dock.classList.toggle('__vwb_dock_drop_blocked',approach?.blocked===true);
+    for(const el of dockDropTargets){const slot=el.dataset.side,wrongBottom=slot==='bottom-other';
+      if(wrongBottom){
+        const r=approach?.side===slot&&approach.blocked&&!approach.occupied?approach.rect:null;
+        el.hidden=!r;if(r){el.classList.add('blocked');el.classList.toggle('active',approach.contactReady);Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}continue;
+      }
+      const r=dockSlotRect(drag.dock,slot);if(!r||!dockSlotAllowed(drag.dock,slot)){el.hidden=true;continue;}
+      const chosen=slot===approach?.side,near=chosen&&approach.proximity>0&&!active,swap=dockSlotSwap(drag.dock,slot);
+      el.hidden=false;el.classList.toggle('active',chosen&&active);el.classList.toggle('near',near);el.classList.toggle('swap',swap);el.style.setProperty('--vwb-drop-proximity',near?approach.proximity.toFixed(3):'0');
+      Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+    }
+    updateDockSwapCue(drag,approach);
+  }
+  // Measure the actual final lanes without the CSS width transition, then
+  // interpolate both physical rectangles. The displaced bar takes a lower
+  // route instead of fading or teleporting across the header.
+  function stopDockSwap(){
+    const motion=dockSwapMotion;if(!motion)return;dockSwapMotion=null;cancelAnimationFrame(motion.frame);
+    for(const d of [urlDock,zoomDock]){for(const key of ['width','max-width','left','right','top'])d.style.removeProperty(key);}
+    positionZoomDock();for(const d of [urlDock,zoomDock]){void d.offsetWidth;d.classList.remove('__vwb_dock_swapping');}
+  }
+  function animateDockPair(dock,before,other,otherBefore){
+    for(const d of [dock,other]){dockLayoutMotions.get(d)?.cancel();d.classList.add('__vwb_dock_swapping');}
+    positionZoomDock();
+    const after=dock.getBoundingClientRect(),otherAfter=other.getBoundingClientRect();
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting')){for(const d of [dock,other])d.classList.remove('__vwb_dock_swapping');return;}
+    const lane=Math.max(before.bottom,after.bottom,otherBefore.bottom,otherAfter.bottom,dmHeaderZone?.bottom||0)+20;
+    const safeLane=Math.min(Math.max(8,innerHeight-otherAfter.height-8),lane);
+    const motion={frame:0};dockSwapMotion=motion;
+    const start=performance.now(),duration=400;
+    const ease=t=>1-Math.pow(1-Math.max(0,Math.min(1,t)),3);
+    const mix=(a,b,t)=>a+(b-a)*t;
+    function draw(d,x,y,w){
+      d.style.setProperty('left',x+'px','important');d.style.setProperty('right','auto','important');d.style.setProperty('top',y+'px','important');
+      d.style.setProperty('width',w+'px','important');d.style.setProperty('max-width',w+'px','important');
+    }
+    function step(now){if(dockSwapMotion!==motion)return;const t=Math.max(0,Math.min(1,(now-start)/duration));
+      const p=ease((t-.18)/.82),q=ease((t-.22)/.56);
+      const otherY=t<.22?mix(otherBefore.top,safeLane,ease(t/.22)):t<.78?safeLane:mix(safeLane,otherAfter.top,ease((t-.78)/.22));
+      draw(dock,mix(before.left,after.left,p),mix(before.top,after.top,p),mix(before.width,after.width,p));
+      draw(other,mix(otherBefore.left,otherAfter.left,q),otherY,mix(otherBefore.width,otherAfter.width,q));
+      if(t<1)motion.frame=requestAnimationFrame(step);else stopDockSwap();
+    }
+    step(start);
+  }
+  function finishDockMove(side,animate=true){
+    if(!dockMove)return;const drag=dockMove;const before=drag.dock.getBoundingClientRect(),otherBefore=otherDock(drag.dock).getBoundingClientRect();dockMove=null;
+    const changed=side&&side!==dockVertical.get(drag.dock)&&dockSlotAllowed(drag.dock,side);const swapped=changed?commitDockSlot(drag.dock,side):null;if(!changed)clearDockGripFade(drag.dock);clearDockSwapCue();
+    drag.dock.style.removeProperty('translate');drag.dock.style.removeProperty('--vwb-url-drag-width');drag.dock.classList.remove('__vwb_dock_moving','__vwb_dock_drop_ready','__vwb_dock_drop_blocked');for(const el of dockDropTargets){el.hidden=true;el.classList.remove('near','active','swap');el.style.removeProperty('--vwb-drop-proximity');}
+    try{if(drag.grip.hasPointerCapture(drag.id))drag.grip.releasePointerCapture(drag.id);}catch(_){}
+    if(drag.pointerFocus&&vwbUiMount.activeElement===drag.grip)drag.grip.blur();drag.grip.classList.remove('__vwb_pointer_grip');
+    if(animate){if(swapped)animateDockPair(drag.dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(drag.dock,before);}followZoomDock(swapped?450:320);}
+  }
+  function setupDockMoveGrip(dock){
+    const grip=document.createElement('div');grip.className='vwb-dock-move-grip';grip.setAttribute('role','button');grip.setAttribute('aria-label',(dock===urlDock?'Barre URL':'Barre Zoom')+' : déplacer en haut à gauche, en haut à droite ou à sa place (flèches)');grip.tabIndex=-1;
+    grip.innerHTML='<svg viewBox="0 0 42 15" width="42" height="15" aria-hidden="true"><path d="M1 15 Q4 15 6 12 L12 3 Q13 1 16 1 H26 Q29 1 30 3 L36 12 Q38 15 41 15 Z" fill="#202936" stroke="#536780" stroke-width="1"/><path d="M17 5.5 H25 M17 9.5 H25" stroke="#a8bcd5" stroke-width="1.4" stroke-linecap="round"/></svg>';
+    dock.appendChild(grip);dockGrips.set(dock,grip);
+    grip.addEventListener('pointerdown',e=>{
+      if(e.button!==0||dockMove||urlDrag||dockSwapMotion)return;e.preventDefault();e.stopPropagation();clearDockGripFade(dock);hideActionTooltip();hideVwbDockTip();if(urlEditing)endAddressEdit();
+      const pointerFocus=!dmReplay&&vwbUiMount.activeElement!==grip;
+      grip.classList.add('__vwb_pointer_grip');
+      if(pointerFocus)grip.focus({preventScroll:true});
+      const before=dock.getBoundingClientRect(),g=grip.getBoundingClientRect();dockLayoutMotions.get(dock)?.cancel();
+      dockMove={dock,grip,id:e.pointerId,pointerFocus,width:before.width,origin:before,grabX:e.clientX-g.left-g.width/2,grabY:e.clientY-g.top-g.height/2,lastX:e.clientX,lastY:e.clientY};
+      dock.classList.add('__vwb_dock_moving');dock.style.removeProperty('translate');
+      if(dock===urlDock&&!effectiveUrlCompact())dock.style.setProperty('--vwb-url-drag-width',before.width+'px');
+      dock.style.setProperty('left',before.left+'px','important');dock.style.setProperty('right','auto','important');dock.style.setProperty('top',before.top+'px','important');placeDraggedDock(dockMove,e.clientX,e.clientY);
+      try{if(!dmReplay)grip.setPointerCapture(e.pointerId);}catch(_){finishDockMove(null);return;}showDockDropTargets(dockMove,{side:dockVertical.get(dock),valid:true,proximity:1});
+    });
+    grip.addEventListener('pointermove',e=>{const d=dockMove;if(!d||d.grip!==grip||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();placeDraggedDock(d,e.clientX,e.clientY);const approach=dockMoveApproach(d);updateDraggedDock(e,d,approach);showDockDropTargets(d,dockMoveApproach(d));});
+    grip.addEventListener('pointerup',e=>{const d=dockMove;if(!d||d.grip!==grip||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();finishDockMove(dockMoveDestination(e,d));});
+    for(const ev of ['pointercancel','lostpointercapture'])grip.addEventListener(ev,e=>{if(dockMove?.grip===grip&&dockMove.id===e.pointerId)finishDockMove(null);});
+    grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;e.preventDefault();e.stopPropagation();if(dockSwapMotion)return;const before=dock.getBoundingClientRect();if(urlDrag)endUrlDrag();let slot=e.key==='ArrowLeft'?'top-left':e.key==='ArrowRight'?'top-right':e.key==='ArrowDown'?'bottom':e.key==='ArrowUp'?(dock===urlDock?'top-left':'top-right'):dockVertical.get(dock)!=='bottom'?'bottom':(dock===urlDock?'top-left':'top-right');if(!dockSlotAllowed(dock,slot))return;const otherBefore=otherDock(dock).getBoundingClientRect(),swapped=commitDockSlot(dock,slot);if(swapped)animateDockPair(dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(dock,before);}followZoomDock(swapped?450:320);});
+  }
+  setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);
+  window.addEventListener('blur',()=>finishDockMove(null));
+  window.addEventListener('resize',()=>{finishDockMove(null);stopDockSwap();});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&dockMove){e.preventDefault();e.stopImmediatePropagation();finishDockMove(null);}},true);
+  // DEV.20 : suivre le pointeur sans inertie pendant le redimensionnement
+  // manuel du panneau, mais animer les changements de mode et de largeur.
+  let dockMeasuredViewport=-1,dockMeasuredUsable=-1,dockSnapTimer=0;
+  function clearResponsiveDockSnap(){
+    clearTimeout(dockSnapTimer);dockSnapTimer=0;
+    zoomDock.classList.remove('__vwb_layout_snap');urlDock.classList.remove('__vwb_layout_snap');
+  }
+  function snapResponsiveDockGeometry(){
+    zoomDock.classList.add('__vwb_layout_snap');
+    urlDock.classList.add('__vwb_layout_snap');
+    clearTimeout(dockSnapTimer);
+    dockSnapTimer=setTimeout(function(){
+      zoomDock.classList.remove('__vwb_layout_snap');
+      urlDock.classList.remove('__vwb_layout_snap');
+    },110);
+  }
+  const dockSafetyTimers=new WeakMap();
+  function effectiveZoomCompact(){return zoomCompact||dockSafetyCompact;}
+  function effectiveUrlCompact(){return urlCompact||dockSafetyCompact;}
+  function flashDockSafetyDenied(button){
+    if(!button)return;
+    button.classList.remove('vwb-dock-expand-denied');
+    void button.offsetWidth; // nouvelle animation même après plusieurs clics rapprochés
+    button.classList.add('vwb-dock-expand-denied');
+    clearTimeout(button.__vwbDeniedTimer);
+    button.__vwbDeniedTimer=setTimeout(function(){button.classList.remove('vwb-dock-expand-denied');},620);
+  }
+  function cancelDockSafetyAnimation(dock){
+    clearTimeout(dockSafetyTimers.get(dock));
+    dockSafetyTimers.delete(dock);
+    dock.classList.remove('__vwb_safety_enter','__vwb_safety_exit');
+  }
+  function animateDockSafety(dock,entering){
+    cancelDockSafetyAnimation(dock);
+    if(vwbUiHost.classList.contains('__vwb_booting')||dock.classList.contains('reattaching')||dock.classList.contains('detaching'))return;
+    void dock.offsetWidth;
+    dock.classList.add(entering?'__vwb_safety_enter':'__vwb_safety_exit');
+    dockSafetyTimers.set(dock,setTimeout(function(){dock.classList.remove('__vwb_safety_enter','__vwb_safety_exit');},340));
+  }
+  urlDock.classList.toggle('compact',effectiveUrlCompact());
+  vwbUiMount.appendChild(urlDock);
+  const urlInput=urlDock.querySelector('.vwb-url-value');
+  // Use one real rendered ellipsis surface, rather than approximating the native input's hidden text box.
+  const urlValueWrap=document.createElement('span');urlValueWrap.className='vwb-url-value-wrap';urlInput.before(urlValueWrap);urlValueWrap.appendChild(urlInput);
+  const urlDisplay=document.createElement('span');urlDisplay.className='vwb-url-display';urlDisplay.setAttribute('aria-hidden','true');urlValueWrap.appendChild(urlDisplay);
+  function syncUrlDisplay(){if(urlDisplay.textContent!==urlInput.value)urlDisplay.textContent=urlInput.value;}
+
+  let urlHoverNeedsMovement=false,urlExpansionX=0,urlExpansionY=0;
+  let urlEditing=false,addressBusy=false,addressPages=null,addressSuggestionIndex=-1,addressSuggestionItems=[];
+  urlInput.setAttribute('role','combobox');urlInput.setAttribute('aria-autocomplete','list');urlInput.setAttribute('aria-controls','__vwb_address_suggestions');urlInput.setAttribute('aria-expanded','false');
+  const addressSuggestions=document.createElement('div');addressSuggestions.id='__vwb_address_suggestions';addressSuggestions.setAttribute('role','listbox');addressSuggestions.hidden=true;vwbUiMount.appendChild(addressSuggestions);
+  function closeAddressSuggestions(){urlInput.setAttribute('aria-expanded','false');addressSuggestions.hidden=true;addressSuggestionIndex=-1;addressSuggestionItems=[];urlInput.removeAttribute('aria-activedescendant');}
+  function endAddressEdit(){urlEditing=false;urlInput.readOnly=true;urlInput.value=currentPreviewAddress();urlInput.scrollLeft=0;syncUrlDisplay();urlDock.classList.remove('vwb-address-editing');closeAddressSuggestions();hideActionTooltip();}
+  function startAddressEdit(){if(NATIVE_DM&&!nativeState?.available)return;if(effectiveUrlCompact()||addressBusy)return;hideActionTooltip();urlEditing=true;urlInput.readOnly=false;urlDock.classList.add('vwb-address-editing');urlInput.focus({preventScroll:true});urlInput.select();if(!NATIVE_DM&&addressPages===null&&(!EXTERNAL_READONLY||PHP_PREVIEW)){addressPages=[];postJson('/__vwb/navigation-pages',{}).then(r=>{if(r?.ok&&Array.isArray(r.pages)){addressPages=r.pages;if(urlEditing)renderAddressSuggestions();}});}}
+  function renderAddressSuggestions(){
+    if(!urlEditing){closeAddressSuggestions();return;}
+    const q=urlInput.value.trim().toLowerCase();const candidates=[];
+    for(const entry of NAV.items.slice().reverse()){if(entry.kind==='local'&&typeof entry.url==='string')candidates.push({url:entry.url,label:entry.label||entry.url});}
+    for(const path of addressPages||[])candidates.push({url:path,label:path});
+    const seen=new Set();addressSuggestionItems=candidates.filter(x=>x.url!==navUrl()&&!seen.has(x.url)&&seen.add(x.url)&&(!q||x.url.toLowerCase().includes(q)||x.label.toLowerCase().includes(q))).slice(0,7);
+    addressSuggestionIndex=-1;addressSuggestions.replaceChildren();
+    if(!addressSuggestionItems.length){closeAddressSuggestions();return;}
+    for(let i=0;i<addressSuggestionItems.length;i++){const item=addressSuggestionItems[i],button=document.createElement('button');button.type='button';button.id='__vwb_address_option_'+i;button.setAttribute('role','option');button.setAttribute('aria-selected','false');const title=document.createElement('strong');title.textContent=item.label;const path=document.createElement('small');path.textContent=item.url;button.append(title,path);button.addEventListener('pointerdown',e=>e.preventDefault());button.addEventListener('click',()=>submitAddress(item.url));addressSuggestions.appendChild(button);}
+    addressSuggestions.hidden=false;positionAddressSuggestions();urlInput.setAttribute('aria-expanded','true');
+  }
+  function positionAddressSuggestions(){
+    if(addressSuggestions.hidden)return;const r=urlDock.getBoundingClientRect(),width=Math.min(innerWidth-12,Math.max(200,r.width));
+    addressSuggestions.style.width=width+'px';addressSuggestions.style.left=Math.max(6,Math.min(innerWidth-width-6,r.left))+'px';
+    const below=r.top<Math.min(240,innerHeight/2);addressSuggestions.style.top=below?(r.bottom+7)+'px':'auto';addressSuggestions.style.bottom=below?'auto':Math.max(6,innerHeight-r.top+7)+'px';addressSuggestions.style.setProperty('--vwb-address-max-height',Math.max(40,Math.min(230,below?innerHeight-r.bottom-13:r.top-13))+'px');
+  }
+  function addressDestination(raw){
+    raw=String(raw||'').trim();if(!raw||raw.length>4096||/[\\u0000-\\u001f\\u007f\\\\]/.test(raw))throw Error('Adresse vide ou invalide.');
+    const relay=new URL(location.href),shown=new URL(currentPreviewAddress());
+    if(/^(?:localhost|(?:[0-9]{1,3}\\.){3}[0-9]{1,3}|\\[[0-9a-f:]+\\])(?::\\d+)?(?:[/?#]|$)/i.test(raw))raw='http://'+raw;
+    let target;
+    // Explicit relative paths and known file extensions take priority over domains.
+    const explicitRelative=/^(?:[./?#]|~)/.test(raw);
+    const fileSuffix=/\\.(?:html?|php[0-9]?|phtml|css|m?js|ts|jsx|tsx|json|xml|svg|png|jpe?g|gif|webp|ico|avif|txt|md|pdf|map|woff2?|ttf|otf|zip|sql|env|ini|log|bak|inc|phps|phar|ya?ml|pem|key)(?:[?#]|$)/i;
+    const bareDomain=/^(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.)+(?:[\\p{L}]{2,63}|xn--[a-z0-9-]+)(?::\\d+)?(?:[/?#]|$)/iu;
+    if(!explicitRelative&&bareDomain.test(raw)&&(!fileSuffix.test(raw.split(/[/?#]/)[0])||/^www\\./i.test(raw)))raw='https://'+raw;
+    else if(!explicitRelative&&/\\s/.test(raw)&&!fileSuffix.test(raw)&&!raw.includes('/')&&!/^[a-z][a-z0-9+.-]*:/i.test(raw))raw='https://www.google.com/search?q='+encodeURIComponent(raw);
+    if(raw.startsWith('#'))target=new URL(raw,relay);
+    else if(shown.protocol==='file:'&&!/^[a-z][a-z0-9+.-]*:/i.test(raw)&&!raw.startsWith('//'))target=new URL(raw,new URL(CONFIG.localPagePath||relay.pathname,relay));
+    else target=new URL(raw,shown);
+    if(target.username||target.password)throw Error('Identifiants dans une URL interdits.');
+    if(target.protocol==='file:'){
+      if(!CONFIG.localFileUrl||shown.protocol!=='file:'||target.host!==shown.host)throw Error('Fichier hors du projet : ouvre-le dans VS Code.');
+      const currentPath=decodeURIComponent(shown.pathname),routePath=decodeURIComponent(CONFIG.localPagePath||relay.pathname),requested=decodeURIComponent(target.pathname);
+      if(!currentPath.endsWith(routePath))throw Error('Racine du fichier non identifiable.');
+      const prefix=currentPath.slice(0,currentPath.length-routePath.length);
+      if(!requested.startsWith(prefix+'/'))throw Error('Fichier hors du projet : ouvre-le dans VS Code.');
+      target=new URL(requested.slice(prefix.length).split('/').map(encodeURIComponent).join('/')+target.search+target.hash,relay);
+    }
+    if(!/^https?:$/.test(target.protocol))throw Error('Protocole interdit : seules les adresses HTTP(S) et les pages du projet sont acceptées.');
+    if(CONFIG.phpPublicOrigin){const upstream=new URL(CONFIG.phpPublicOrigin);if(target.origin===upstream.origin||(target.protocol===upstream.protocol&&target.hostname==='localhost'&&target.port===upstream.port))target=new URL(target.pathname+target.search+target.hash,relay);}
+    if(target.protocol===relay.protocol&&target.hostname==='localhost'&&relay.hostname==='127.0.0.1'&&target.port===relay.port)target=new URL(target.pathname+target.search+target.hash,relay);
+    if(target.origin!==relay.origin)return {external:true,url:target.href};
+    let decoded=target.pathname;for(let i=0;i<3;i++){const next=decodeURIComponent(decoded);if(next===decoded)break;decoded=next;}
+    if(decoded.startsWith('//')||decoded.split('/').some(s=>s.startsWith('.')||s.startsWith('__vwb')||/[\\\\\\u0000-\\u001f]/.test(s)))throw Error('Chemin interne ou privé interdit.');
+    if([...target.searchParams.keys()].some(k=>k.startsWith('__vwb')))throw Error('Paramètre interne réservé.');
+    if(!PHP_PREVIEW&&!/\\.html?$/i.test(decoded)&&decoded!=='/')throw Error('Ouvre une page HTML du projet. Pour PHP, démarre un aperçu PHP dans VS Code.');
+    if(PHP_PREVIEW&&/\\.(?:env|inc|phps|phtml|phar|sql|bak|log|ini|json|ya?ml|zip|pem|key)(?:\\.|$)/i.test(decoded))throw Error('Ce chemin ne désigne pas une page PHP publique.');
+    return {external:false,url:target.href};
+  }
+  async function submitAddress(raw,historyIndex=null){
+    if(NATIVE_DM){const value=String(raw||'').trim();if(value&&value.length<=2048&&nativeSend('address',{value})){endAddressEdit();urlInput.blur();}return;}
+    if(addressBusy)return;
+    let target;try{target=addressDestination(raw);}catch(error){lastNoticeText='';lastNoticeAt=0;notice.textContent='⚠ Adresse refusée : '+error.message;return;}
+    endAddressEdit();urlInput.blur();
+    if(target.external){openExternalNavDialog(target.url,true);return;}
+    if(target.url===location.href)return;
+    if(new URL(target.url).pathname===location.pathname&&new URL(target.url).search===location.search){const u=new URL(target.url);if(Number.isInteger(historyIndex))setPendingNav(historyIndex,u.pathname+u.search+u.hash);location.hash=u.hash;return;}
+    if(backgroundRefreshInProgress){notice.textContent='⚠ Une actualisation est en cours. Réessaie dans un instant.';return;}
+    if(!PHP_PREVIEW){addressBusy=true;const check=await postJson('/__vwb/navigation-check',{path:new URL(target.url).pathname});addressBusy=false;if(!check?.ok){notice.textContent='⚠ Page introuvable ou inaccessible : '+(check?.error||'vérifie l’adresse.');return;}}
+    if(STATE.textEditing||STATE.dragging||STATE.resizing||STATE.phpCssBusy){notice.textContent='⚠ Termine la modification en cours avant de naviguer.';return;}
+    try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}
+    if(Number.isInteger(historyIndex)){const u=new URL(target.url);setPendingNav(historyIndex,u.pathname+u.search+u.hash);}
+    backgroundRefreshInProgress=true;setVwbLoading(true,'Navigation',10,'quiet');
+    try{window.parent.postMessage({__vwbHost:'address-navigate',url:target.url,restoreKeyboardFocus:true},'*');}catch(_){backgroundRefreshInProgress=false;endLoading('Échec',false);}
+  }
+  urlInput.addEventListener('pointerdown',e=>{if(!urlEditing&&e.button===0){e.preventDefault();startAddressEdit();}});
+  urlInput.addEventListener('click',()=>{if(!urlEditing)startAddressEdit();});
+  urlInput.addEventListener('focus',()=>{if(!urlEditing&&!copyPending)startAddressEdit();});
+  urlInput.addEventListener('blur',()=>{if(urlEditing)endAddressEdit();});
+  window.addEventListener('blur',()=>{if(urlEditing)endAddressEdit();});
+  urlInput.addEventListener('input',renderAddressSuggestions);
+  urlInput.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();endAddressEdit();urlInput.blur();return;}
+    if(e.key==='Enter'){e.preventDefault();e.stopPropagation();submitAddress(addressSuggestionIndex>=0?addressSuggestionItems[addressSuggestionIndex].url:urlInput.value);return;}
+    if(!addressSuggestions.hidden&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();e.stopPropagation();addressSuggestionIndex=addressSuggestionIndex<0?(e.key==='ArrowDown'?0:addressSuggestionItems.length-1):(addressSuggestionIndex+(e.key==='ArrowDown'?1:-1)+addressSuggestionItems.length)%addressSuggestionItems.length;Array.from(addressSuggestions.children).forEach((el,i)=>el.setAttribute('aria-selected',String(i===addressSuggestionIndex)));urlInput.setAttribute('aria-activedescendant','__vwb_address_option_'+addressSuggestionIndex);}
+  });
+  document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='l'&&!STATE.textEditing&&!STATE.hidden&&!vwbKeyboardModalOpen()){e.preventDefault();e.stopImmediatePropagation();if(effectiveUrlCompact()&&!dockSafetyCompact){urlCompact=false;syncAddressBar();followZoomDock(330);}startAddressEdit();}},true);
+
+  function currentPreviewAddress(){
+    if(NATIVE_DM)return nativeState?.address||'Connexion à l’aperçu…';
+    let href=location.href;
+    try{const clean=new URL(href);if(clean.searchParams.has('__vwb_retry')||clean.searchParams.has('__vwb_soft')){clean.searchParams.delete('__vwb_retry');clean.searchParams.delete('__vwb_soft');href=clean.href;}}catch(_){}
+    try{
+      const u=new URL(href);
+      if((u.pathname==='/__vwb/external'||u.pathname==='/__vwb/external-browser')){
+        return u.searchParams.get('url')||String(CONFIG.externalSourceUrl||'')||href;
+      }
+    }catch(_){}
+    // Afficher le fichier réel seulement dans l'aperçu local VWB.
+    if(CONFIG.localFileUrl){try{const address=new URL(href);if(address.hostname==='127.0.0.1'||address.hostname==='localhost')return CONFIG.localFileUrl+address.search+address.hash;}catch(_){}}
+    if(CONFIG.phpPublicOrigin){try{const u=new URL(href);return CONFIG.phpPublicOrigin+u.pathname+u.search+u.hash;}catch(_){}}
+    return href;
+  }
+  function syncAddressBar(){
+    const address=currentPreviewAddress();
+    if(!urlEditing&&urlInput.value!==address){urlInput.value=address;syncUrlDisplay();requestAnimationFrame(validateUrlTooltip);}
+    urlInput.removeAttribute('title');
+    urlDock.removeAttribute('title');
+    urlDock.classList.toggle('compact',effectiveUrlCompact());
+    if((effectiveUrlCompact()||STATE.hidden)&&urlEditing)endAddressEdit();
+  }
+  urlDock.addEventListener('click',async function(e){
+    const btn=e.target.closest('button[data-url]');if(!btn)return;
+    e.preventDefault();e.stopPropagation();
+    if(btn.dataset.url==='compact'||btn.dataset.url==='expand'){
+      if(btn.dataset.url==='expand'&&dockSafetyCompact){flashDockSafetyDenied(btn);return;}
+      clearResponsiveDockSnap();if(urlEditing)endAddressEdit();urlCompact=btn.dataset.url==='compact';
+      hideVwbDockTip();
+      // Préserver la position du tooltip de l'ANCIEN bouton avant que
+      // display:none et la largeur animée ne changent sa géométrie.
+      const retainedTip=prepareDockToggleTooltip(btn);
+      // Ne jamais interpréter un élément qui glisse SOUS un curseur immobile comme un survol réel.
+      urlHoverNeedsMovement=true;urlExpansionX=e.clientX;urlExpansionY=e.clientY;
+      try{localStorage.setItem('__vwb_url_dock_compact_v1',urlCompact?'1':'0');}catch(_){}
+      syncAddressBar();followZoomDock(330);
+      pinDockToggleTooltip(urlDock,urlDock.querySelector('[data-url="'+(effectiveUrlCompact()?'expand':'compact')+'"]'),retainedTip);
+    }else if(btn.dataset.url==='copy'){
+      suppressCopyHover();
+      if(copyPending)return;
+      const value=currentPreviewAddress();
+      const canAdvance=!dockTipSticky&&performance.now()>=copyFadeUntil;
+      copyPending=true;
+      let copied=false;
+      try{await navigator.clipboard.writeText(value);copied=true;}
+      catch(_){
+        // Le focus technique de la copie ne doit pas déclencher le tooltip.
+        const previousFocus=urlInput.getRootNode().activeElement;
+        const start=urlInput.selectionStart,end=urlInput.selectionEnd,direction=urlInput.selectionDirection,scroll=urlInput.scrollLeft;
+        try{urlInput.value=value;urlInput.focus({preventScroll:true});urlInput.select();copied=document.execCommand('copy')===true;}
+        catch(__){}finally{
+          try{urlInput.setSelectionRange(start,end,direction);urlInput.scrollLeft=scroll;
+            if(previousFocus!==urlInput){if(previousFocus&&previousFocus.isConnected)previousFocus.focus({preventScroll:true});else urlInput.blur();}
+          }catch(__){}
+        }
+      }
+      finally{copyPending=false;}
+      if(copied){
+        const now=performance.now();
+        if(value!==copyLastUrl||now-copyLastSuccess>=COPY_RESET_MS)copyLevel=0;
+        if(canAdvance||copyLevel===0)copyLevel=Math.min(COPY_MESSAGES.length,copyLevel+1);
+        copyLastUrl=value;copyLastSuccess=now;
+      }
+      if(!effectiveUrlCompact()){
+        suppressCopyHover();
+        showVwbDockTip(urlDock,copied?COPY_MESSAGES[copyLevel-1][0]:'Impossible de copier l’URL',copied?(copyLevel>9?2050:copyLevel>3?1750:1350):1500,copied?COPY_MESSAGES[copyLevel-1][1]:'error',copied?copyLevel:0);
+      }
+    }
+  });
+  // Quatre dispositions : alignées sur le panneau, côtés inférieurs libres,
+  // empilées, ou compactes de sécurité. Conserver les préférences manuelles
+  // et une hystérésis pour éviter les changements en boucle.
+  function updateDockResponsiveState(left,right){
+    const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
+    const decision=(${vwbDockLayoutDecision.toString()})(viewport,left,right,zoomCompact,urlCompact,dockSafetyCompact,dockStacked,dockSide,dockLayoutInitialized);
+    const {usable,side:nextSide,safety:nextSafety}=decision;
+    const layoutResized=dockMeasuredViewport>=0&&(
+      Math.abs(dockMeasuredViewport-viewport)>.5||Math.abs(dockMeasuredUsable-usable)>.5);
+    dockMeasuredViewport=viewport;dockMeasuredUsable=usable;
+    if(!dockSafetyInitialized||nextSafety!==dockSafetyCompact){
+      const animate=dockSafetyInitialized&&nextSafety!==dockSafetyCompact;
+      dockSafetyCompact=nextSafety;
+      dockSafetyInitialized=true;
+      zoomDock.classList.toggle('compact',effectiveZoomCompact());
+      urlDock.classList.toggle('compact',effectiveUrlCompact());
+      zoomDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
+      urlDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
+      if(animate){animateDockSafety(zoomDock,nextSafety);animateDockSafety(urlDock,nextSafety);}
+    }
+    // Le seuil côte à côte tient compte de l'état réellement désiré : une
+    // barre compactée MANUELLEMENT libère de la place pour l'autre.
+    const {zoomWidth,stacked:nextStacked}=decision;
+    const changedPlacement=dockLayoutInitialized&&(dockStacked!==nextStacked||dockSide!==nextSide);
+    const safetyChanged=dockLayoutInitialized&&(zoomDock.classList.contains('__vwb_safety_enter')||zoomDock.classList.contains('__vwb_safety_exit'));
+    dockStacked=nextStacked;dockSide=nextSide;
+    if(urlDrag&&urlDrag.top!==independentUrlTop())endUrlDrag();
+    dockLayoutInitialized=true;
+    // No blanket snap on layout changes: it suppressed the actual motion.
+    // During manual resize, the docks still follow the pointer directly.
+    if(changedPlacement||safetyChanged)clearResponsiveDockSnap();
+    else if(layoutResized&&root.classList.contains('__vwb_width_dragging'))snapResponsiveDockGeometry();
+    
+    for(const dock of [zoomDock,urlDock]){dock.classList.add('__vwb_side_dock');dockGrips.get(dock).tabIndex=0;dock.classList.toggle('__vwb_dock_top',dockVertical.get(dock)!=='bottom');}
+    zoomDock.classList.toggle('__vwb_stacked',dockStacked);
+    urlDock.classList.toggle('__vwb_stacked',dockStacked);
+    return {viewport,usable,zoomWidth,left,right,changedPlacement};
+  }
+  function positionAddressDock(layout){
+    if(!layout)return;
+    const topZoom=dockDefaultRects.get(zoomDock)?.top;
+    const zoomTop=Number.isFinite(topZoom)?topZoom:12;
+    const defaultTop=dockSide?sideDockTop(urlDock,'bottom',dockPanelRect()):dockStacked?Math.max(6,Math.round(zoomTop-42-DOCK_STACK_GAP)):zoomTop;
+    // En disposition empilée, aligner les DEUX barres sur le même bord droit.
+    // Les versions compactes doivent également être réellement l'une AU-DESSUS
+    // de l'autre, pas URL tout à gauche et Zoom tout à droite.
+    // Top URL gets its own horizontal budget, while reserving the right
+    // dock's lane even if Zoom is currently at the bottom. No collision
+    // or preference loss when the other dock changes position.
+    urlBottomAvailable=Math.max(DOCK_URL_COMPACT_WIDTH,layout.left-24);
+    urlTopAvailable=topDockBudget(urlDock,dockVertical.get(urlDock));
+    syncUrlPreferredWidth();
+    const defaultAvailable=dockSide?urlBottomAvailable:dockStacked
+      ?(effectiveUrlCompact()?DOCK_URL_COMPACT_WIDTH:Math.max(DOCK_URL_MIN_WIDTH,layout.usable))
+      :Math.max(DOCK_URL_COMPACT_WIDTH,layout.usable-layout.zoomWidth-DOCK_LAYOUT_GAP);
+    // En pile, ancrage PHYSIQUE du bord droit : la largeur peut changer
+    // sans déplacer le bouton situé à droite. En ligne, conserver le bord gauche.
+    const defaultWidth=Math.min(effectiveUrlCompact()?DOCK_URL_COMPACT_WIDTH:urlPreferredWidth,defaultAvailable);
+    dockDefaultRects.set(urlDock,{left:dockSide?12:dockStacked?layout.viewport-layout.right-defaultWidth:Math.max(6,layout.left),top:defaultTop,width:defaultWidth,height:urlDock.offsetHeight||42});
+    const slot=dockVertical.get(urlDock),top=slot!=='bottom',nextTop=top?topDockLane(urlDock,slot).top:defaultTop,urlAvailable=top?urlTopAvailable:defaultAvailable;
+    const nextLeft=top?(slot==='top-left'?'12px':'auto'):dockSide?'12px':dockStacked?'auto':Math.max(6,layout.left)+'px';
+    const nextRight=top?(slot==='top-right'?'12px':'auto'):dockStacked?layout.right+'px':'auto';
+    urlDock.classList.toggle('__vwb_stacked',urlRightAnchored());
+    const nextTopCss=nextTop+'px',nextSpace=Math.floor(urlAvailable)+'px';
+    if(dockMove?.dock!==urlDock){
+    if(urlDock.style.getPropertyValue('left')!==nextLeft)
+      urlDock.style.setProperty('left',nextLeft,'important');
+    if(urlDock.style.getPropertyValue('right')!==nextRight)
+      urlDock.style.setProperty('right',nextRight,'important');
+    if(urlDock.style.top!==nextTopCss||urlDock.style.getPropertyPriority('top'))urlDock.style.setProperty('top',nextTopCss);
+    }
+    urlDock.classList.toggle('__vwb_loading_below',nextTop<36);
+    if(urlDock.style.getPropertyValue('--vwb-url-available')!==nextSpace)
+      urlDock.style.setProperty('--vwb-url-available',nextSpace);
+  }
+  // Les deux barres partagent désormais le gestionnaire de survol principal.
+  // Ce noeud reste exclusivement réservé à la confirmation temporaire de copie.
+  const dockTip=document.createElement('div');dockTip.id='__vwb_dock_tip';dockTip.setAttribute('role','status');dockTip.setAttribute('aria-live','polite');vwbUiMount.appendChild(dockTip);
+  const urlCopyButton=urlDock.querySelector('[data-url="copy"]');
+  const COPY_RESET_MS=4000;
+  const COPY_MESSAGES=[
+    ['URL copiée dans le presse-papiers','normal'],
+    ['Encore copiée. Au cas où.','mint'],
+    ['Triple copie ! On est sûrs, maintenant ?','cyan'],
+    ['Le presse-papiers commence à chauffer…','amber'],
+    ['COPIE TURBO — VWB passe en surmultipliée !','orange'],
+    ['Le Ctrl+C vient de déposer sa démission.','violet'],
+    ['Alerte : surcharge de copies intergalactiques !','cosmic'],
+    ['✦ Succès secret : Maître absolu du presse-papiers ✦','legend'],
+    ['∞ Le presse-papiers est devenu immortel.','legend'],
+    ['⚡ Le bouton a débloqué le mode overclock.','electric'],
+    ['La NASA demande à récupérer son URL.','orbit'],
+    ['Copie quantique : elle existe partout à la fois.','quantum'],
+    ['Le serveur PHP vient de demander une pause.','terminal'],
+    ['✦ Anomalie chromatique détectée ✦','prism'],
+    ['Le presse-papiers a désormais son propre presse-papiers.','rose'],
+    ['404 — La fin de cette série est introuvable.','terminal'],
+    ['Transmission reçue depuis une autre dimension.','orbit'],
+    ['Énergie de copie : 9000 %. Ça devient inquiétant.','electric'],
+    ['Le bouton te copie maintenant, lui aussi.','glitch'],
+    ['✧ VWB a ouvert un portail. Ne touche à rien. ✧','quantum'],
+    ['Les lois du CSS ne s’appliquent plus ici.','prism'],
+    ['Le multivers entier vient de recevoir ton URL.','supernova'],
+    ['L’univers demande : vraiment une dernière fois ?','orbit'],
+    ['☄ Dernière copie avant la fin des temps.','supernova'],
+    ['✦ SUCCÈS ULTIME · L’URL était déjà copiée. ✦','finale']
+  ];
+  let dockTipHideTimer=0,dockTipAnchor=null,dockTipSticky=false,copyFadeUntil=0;
+  let copyPending=false,copyHoverLatch=false,copyLevel=0,copyLastSuccess=-Infinity,copyLastUrl='';
+  let urlPointerX=NaN,urlPointerY=NaN;
+  function rememberUrlPointer(e){if(e.pointerType!=='touch'){urlPointerX=e.clientX;urlPointerY=e.clientY;}}
+  document.addEventListener('pointermove',rememberUrlPointer,true);
+  document.addEventListener('pointerover',rememberUrlPointer,true);
+  document.addEventListener('pointerdown',rememberUrlPointer,true);
+  function urlInputActuallyHovered(){
+    if(!Number.isFinite(urlPointerX)||!urlInput.isConnected)return false;
+    const r=urlInput.getBoundingClientRect();
+    if(urlPointerX<r.left||urlPointerX>r.right||urlPointerY<r.top||urlPointerY>r.bottom)return false;
+    const owner=urlInput.getRootNode();
+    return typeof owner.elementFromPoint==='function'?owner.elementFromPoint(urlPointerX,urlPointerY)===urlInput:urlInput.matches(':hover');
+  }
+  function copyFeedbackActive(){return copyPending||dockTipSticky||performance.now()<copyFadeUntil;}
+  function copyHoverBlocked(target){
+    if(target===urlCopyButton)return copyHoverLatch||copyFeedbackActive();
+    if(target===urlInput)return urlEditing||copyFeedbackActive()||urlHoverNeedsMovement||!urlInputActuallyHovered();
+    return false;
+  }
+  function suppressCopyHover(){
+    copyHoverLatch=true;
+    if(actionTipTarget===urlCopyButton||actionTipTarget===urlInput||(!actionTipTarget&&(actionTooltip.textContent==='Copier l’URL de la page'||actionTooltip.textContent===currentPreviewAddress()))){
+      actionTooltip.classList.add('__vwb_copy_tip_silent');hideActionTooltip();
+    }
+  }
+  // Suppress before focusin on pointer clicks; only actual pointer movement
+  // outside the copy button (or keyboard focus leaving it) rearms hover.
+  urlCopyButton.addEventListener('pointerdown',suppressCopyHover,true);
+  document.addEventListener('pointermove',function(e){
+    if(!copyHoverLatch||e.pointerType==='touch')return;
+    const r=urlCopyButton.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)copyHoverLatch=false;
+  },true);
+  urlCopyButton.addEventListener('focusout',function(){if(!urlCopyButton.matches(':hover'))copyHoverLatch=false;});
+  function hideVwbDockTip(){
+    clearTimeout(dockTipHideTimer);dockTipHideTimer=0;dockTipAnchor=null;dockTipSticky=false;
+    if(dockTip.classList.contains('show'))copyFadeUntil=performance.now()+180;
+    dockTip.classList.remove('show');
+  }
+  function showVwbDockTip(el,message,duration,tone,level){
+    if(!el||!el.isConnected)return;
+    clearTimeout(dockTipHideTimer);dockTipAnchor=el;dockTipSticky=!!duration;
+    const changed=dockTip.textContent!==message||!dockTip.classList.contains('show');
+    if(changed){
+      const text=document.createElement('span');text.className='vwb-copy-message';text.textContent=String(message||'');
+      dockTip.replaceChildren(text);dockTip.dataset.copyTone=tone||'normal';dockTip.dataset.copyLevel=String(level||0);
+    }
+
+    const r=el.getBoundingClientRect();
+    const maxWidth=Math.min(460,innerWidth-24);
+    dockTip.style.maxWidth=maxWidth+'px';
+    const w=Math.min(maxWidth,dockTip.offsetWidth||260),h=dockTip.offsetHeight||33;
+    dockTip.style.left=Math.round(Math.max(8,Math.min(innerWidth-w-8,r.left+(r.width-w)/2)))+'px';
+    dockTip.style.top=Math.round(Math.max(7,Math.min(innerHeight-h-7,r.top-h-7>=7?r.top-h-7:r.bottom+7)))+'px';
+    dockTip.classList.add('show');
+    if(duration)dockTipHideTimer=setTimeout(hideVwbDockTip,duration);
+  }
+  function urlIsTruncated(){
+    if(urlEditing||effectiveUrlCompact()||!urlDisplay.isConnected||!urlDisplay.clientWidth)return false;
+    syncUrlDisplay();
+    const range=document.createRange();range.selectNodeContents(urlDisplay);
+    // Same text, same font and same box that actually paints the ellipsis.
+    return range.getBoundingClientRect().width>urlDisplay.getBoundingClientRect().width;
+  }
+  function validateUrlTooltip(){if(urlEditing)return;if(actionTipTarget===urlInput&&!urlIsTruncated())hideActionTooltip();else if(urlInput.matches(':hover')&&urlIsTruncated()&&!urlHoverNeedsMovement&&!copyHoverBlocked(urlInput)&&actionTipTarget!==urlInput)activateActionTooltip(urlInput,0);}
+  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(validateUrlTooltip);observer.observe(urlInput);}
+  function dockTipLabel(target){
+    // pointermove peut survoler le vide du dock après un reflow.
+    if(!target || target.nodeType!==1)return '';
+    if(copyHoverBlocked(target))return '';
+    if(target.id==='__vwb_nav_back'||target.id==='__vwb_nav_forward')return target.getAttribute('title')||target.getAttribute('data-vwb-action-tip')||'';
+    if(target.id==='__vwb_nav_reload')return target.getAttribute('aria-label')||'Actualiser la page';
+    if(target===urlGrip)return 'Glisser pour agrandir la barre URL · double-clic pour réinitialiser';
+    if(target===urlInput)return urlIsTruncated()?currentPreviewAddress():'';
+    if(target===zoomRange)return ''; // Inutile : le bouton pourcentage possède déjà son tooltip.
+    if(target===zoomResetButton)return 'Zoom actuel : '+pageZoom+' %';
+    if(target.closest('#__vwb_url_dock')){
+      const id=target.dataset.url;
+      if(id==='expand'&&dockSafetyCompact)return 'Espace insuffisant';
+      return ({copy:'Copier l’URL de la page',compact:'Réduire la barre d’adresse',expand:'Afficher la barre d’adresse'})[id]||'';
+    }
+    const id=target.dataset.zoom;
+    if(id==='expand'&&dockSafetyCompact)return 'Espace insuffisant';
+    return ({minus:pageZoom<=20?'Zoom minimal atteint · impossible de dézoomer':'Réduire le zoom de '+(pageZoom-zoomButtonStep(-1))+' %',plus:pageZoom>=400?'Zoom maximal atteint · impossible de zoomer':'Augmenter le zoom de '+(zoomButtonStep(1)-pageZoom)+' %',compact:'Réduire la barre de zoom',expand:'Afficher la barre de zoom',reset:'Zoom actuel : '+pageZoom+' %'})[id]||'';
+  }
+  [urlDock,zoomDock].forEach(function(dock){
+    dock.addEventListener('pointerover',function(e){
+      const target=e.target.closest('button,input');if(!target||!dock.contains(target))return;
+      // Le reflow d'un dock sous une souris immobile n'est pas un nouveau hover.
+      if(dockToggleTooltipPinned(dock))return;
+      if(dock===urlDock&&urlHoverNeedsMovement&&target===urlInput)return;
+      const label=dockTipLabel(target);if(!label)return;
+      // Même moteur de hover / transition que les boutons VWB ; sans délai
+      // artificiel pour les barres URL et zoom.
+      activateActionTooltip(target,0);
+    });
+    dock.addEventListener('pointermove',function(e){
+      if(dockToggleTooltipPinned(dock)){
+        const target=e.target&&e.target.nodeType===1?e.target.closest('button,input'):null;
+        if(!releaseDockToggleTipForMovement(dock,target,e.clientX,e.clientY))return;
+        // Ne jamais déclencher de tooltip avec une cible absente ou sortie du dock.
+        if(!target||!dock.contains(target)){hideActionTooltip();return;}
+        const next=dockTipLabel(target);
+        if(next)activateActionTooltip(target,0);
+        else hideActionTooltip();
+      }
+      if(dock===urlDock&&actionTipTarget===urlInput&&!urlIsTruncated())hideActionTooltip();
+      if(dock===urlDock&&!urlHoverNeedsMovement&&e.target===urlInput&&actionTipTarget!==urlInput&&!copyHoverBlocked(urlInput)&&dockTipLabel(urlInput))activateActionTooltip(urlInput,0);
+      if(!urlHoverNeedsMovement||dock!==urlDock)return;
+      if(Math.hypot(e.clientX-urlExpansionX,e.clientY-urlExpansionY)<2)return;
+      urlHoverNeedsMovement=false;
+      const target=e.target.closest('button,input');
+      // Un nouvel input réellement survolé est valide ; un bouton déjà actif
+      // ne doit pas relancer son fade pour chaque pixel parcouru.
+      if(target&&urlDock.contains(target)&&actionTipTarget!==target){
+        const label=dockTipLabel(target);if(label)activateActionTooltip(target,0);
+      }
+    });
+    dock.addEventListener('pointerout',function(e){
+      // pointerout peut être émis simplement car l'ancien bouton est masqué.
+      if(dockToggleTooltipPinned(dock))return;
+      const target=e.target.closest('button,input');if(!target||!dock.contains(target))return;
+      if(e.relatedTarget&&target.contains(e.relatedTarget))return;
+      if(actionTipTarget===target)hideActionTooltip();
+    });
+    // Navigation clavier : le focus reçoit la même bulle animée que le survol.
+    dock.addEventListener('focusin',function(e){
+      const target=e.target.closest&&e.target.closest('button,input');
+      if(!target||!dock.contains(target)||target===urlInput||!dockTipLabel(target))return;
+      activateActionTooltip(target,0);
+    });
+    dock.addEventListener('focusout',function(e){
+      if(dockToggleTooltipPinned(dock))return;
+      const target=e.target.closest&&e.target.closest('button,input');
+      if(target&&target===actionTipTarget&&!target.matches(':hover'))hideActionTooltip();
+    });
+    dock.addEventListener('pointerleave',function(){
+      if(dockToggleTooltipPinned(dock)){
+        clearDockToggleTooltipPin();
+        hideActionTooltip();
+      }
+    });
+    dock.querySelectorAll('button[title],input[title]').forEach(function(btn){btn.removeAttribute('title');});
+  });
+  syncAddressBar();
+  // Handles history.replaceState in external-browser mode without network traffic.
+  setInterval(function(){if(!urlInput.isConnected)return;syncAddressBar();},1000);
+
+  const zoomRange=zoomDock.querySelector('input[type=range]');
+  let pageZoom=Math.max(20,Math.min(400,Math.round((Number(zoomStored(ZOOM_KEY,'100'))||100)/5)*5));
+  // Geometry correction for Chromium/WebView zoom implementations where
+  // getBoundingClientRect on elements INSIDE body is reported in pre-zoom
+  // coordinates, but fixed VWB overlays OUTSIDE body use viewport pixels.
+  // On engines where getBoundingClientRect already includes CSS zoom (normal
+  // Chromium behavior), do NOT multiply by zoom again.
+  function pageOverlayRect(el){
+    const r=el.getBoundingClientRect();
+    if(pageZoom===100||!document.body||!(el===document.body||document.body.contains(el)))return r;
+    const body=document.body;
+    const logical=body.offsetWidth;
+    if(!(logical>8))return r;
+    const bodyRect=body.getBoundingClientRect();
+    const measuredZoom=bodyRect.width/logical;
+    const requestedZoom=pageZoom/100;
+    const bodyTransform=getComputedStyle(body).transform;
+    // Only compensate the demonstrated unscaled-rect variant; transformed
+    // author bodies and engines that already report zoomed pixels are left
+    // unchanged. Use a tolerance for fractional layout rounding.
+    if((bodyTransform&&bodyTransform!=='none')||Math.abs(measuredZoom-1)>0.04||Math.abs(requestedZoom-1)<0.005)return r;
+    const k=requestedZoom;
+    const left=r.left*k,top=r.top*k,width=r.width*k,height=r.height*k;
+    return {left,top,width,height,right:left+width,bottom:top+height,x:left,y:top};
+  }
+
+  const zoomResetButton=zoomDock.querySelector('[data-zoom=reset]');
+  const ZOOM_RESET_ARM_MS=2000;
+  // Toujours afficher le niveau de zoom dans le tooltip, quelle que soit la valeur.
+  // Un double-clic à 100 % active le contour rouge. Les clics suivants
+  // prolongent son affichage sans réinitialiser son opacité.
+  let zoomResetDeniedTimer=0;
+  function clearZoomResetDenied(){
+    clearTimeout(zoomResetDeniedTimer);zoomResetDeniedTimer=0;
+    zoomResetButton.classList.remove('vwb-zoom-reset-denied');
+  }
+  function flashZoomResetDenied(){
+    clearTimeout(zoomResetDeniedTimer);
+    // Ne jamais retirer/réajouter la classe : la transition continue depuis
+    // l'opacité actuelle, y compris si un nouveau clic intervient au fondu.
+    zoomResetButton.classList.add('vwb-zoom-reset-denied');
+    zoomResetDeniedTimer=setTimeout(clearZoomResetDenied,600);
+  }
+  let zoomResetArmed=false,zoomResetTimer=0;
+  function disarmZoomReset(){
+    clearTimeout(zoomResetTimer);zoomResetTimer=0;zoomResetArmed=false;
+    zoomResetButton.classList.remove('reset-armed');
+    zoomResetButton.setAttribute('aria-pressed','false');
+    zoomResetButton.removeAttribute('title');
+  }
+  function clickZoomReset(clickCount){
+    if(pageZoom===100){
+      disarmZoomReset();
+      // Un simple clic ne change rien. Double-clic : signal visuel uniquement.
+      if(clickCount>=2)flashZoomResetDenied();
+      return;
+    }
+    clearZoomResetDenied();
+    if(zoomResetArmed){disarmZoomReset();applyPageZoom(100);return;}
+    zoomResetArmed=true;
+    zoomResetButton.classList.add('reset-armed');
+    zoomResetButton.setAttribute('aria-pressed','true');
+    zoomResetButton.removeAttribute('title');
+    zoomResetTimer=setTimeout(disarmZoomReset,ZOOM_RESET_ARM_MS);
+  }
+  // Un clic ailleurs annule immédiatement l'armement, sans fermer la barre.
+  document.addEventListener('pointerdown',function(e){
+    if(zoomResetArmed&&!vwbEventInside(e,zoomResetButton))disarmZoomReset();
+  },true);
+  document.addEventListener('keydown',function(e){if(zoomResetArmed&&e.key==='Escape')disarmZoomReset();},true);
+  function zoomClamp(n){return Math.max(20,Math.min(400,Math.round(n/5)*5));}
+  // Buttons/shortcuts always land on a 10% boundary, including after
+  // the 5% wheel, slider or a legacy saved 25% zoom value.
+  function zoomButtonStep(direction){
+    const epsilon=.00001;
+    const boundary=direction>0?Math.floor((pageZoom+epsilon)/10)*10+10:Math.ceil((pageZoom-epsilon)/10)*10-10;
+    return zoomClamp(boundary);
+  }
+  const zoomNumberDisplays=[zoomResetButton,zoomDock.querySelector('.pct')].map(function(container){
+    const digits=document.createElement('span');digits.className='vwb-opacity-digits';digits.setAttribute('aria-hidden','true');
+    const slots=Array.from({length:3},(_,i)=>{const el=document.createElement('span');el.className='vwb-opacity-digit'+(i===0?' vwb-zoom-leading':'');digits.appendChild(el);return el;});
+    const sign=document.createElement('span');sign.className='vwb-opacity-percent-sign';sign.textContent='%';sign.setAttribute('aria-hidden','true');
+    const accessible=document.createElement('span');accessible.className='vwb-zoom-sr';
+    if(container===zoomResetButton){
+      // Independent, non-interactive visual layer: button focus/press must not
+      // reflow or rebaseline the odometer. The accessible name stays on the button.
+      const label=document.createElement('span');label.className='vwb-zoom-reset-label';label.setAttribute('aria-hidden','true');label.append(digits,sign);
+      container.replaceChildren(label,accessible);
+    }else container.replaceChildren(digits,sign,accessible);
+    return {slots,accessible,value:null};
+  });
+  function syncZoomNumbers(value){
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for(const display of zoomNumberDisplays){
+      const previous=display.value;if(previous===value)continue;display.value=value;display.accessible.textContent=value+' %';
+      const before=String(previous??value).padStart(3,' '),after=String(value).padStart(3,' '),motion=value>previous?'up':'down';
+      display.slots.forEach((slot,i)=>{
+        // Animate the leading slot width on 2/3-digit changes. The centered
+        // group slides naturally while the other digits keep their odometer.
+        slot.classList.toggle('vwb-zoom-empty',after[i]===' ');
+        if(previous!==null&&before[i]===after[i])return;
+        const make=(char,cls)=>{const el=document.createElement('span');el.className=cls;el.textContent=char===' '?'\u00a0':char;return el;};
+        const still=()=>slot.replaceChildren(make(after[i],'vwb-opacity-digit-still'));
+        if(previous===null||reduced){still();return;}
+        const outgoing=make(before[i],'vwb-opacity-digit-roll exit '+motion),incoming=make(after[i],'vwb-opacity-digit-roll enter '+motion);
+        slot.style.setProperty('--vwb-roll-delay',(2-i)*34+'ms');slot.replaceChildren(outgoing,incoming);
+        incoming.addEventListener('animationend',()=>{if(slot.contains(incoming))still();},{once:true});
+        setTimeout(()=>{if(slot.contains(incoming))still();},240);
+      });
+    }
+  }
+  function syncZoomUi(){
+    zoomRange.value=String(pageZoom);
+    syncZoomNumbers(pageZoom);
+    zoomDock.querySelector('[data-zoom=expand]').setAttribute('aria-label','Afficher la barre de zoom · '+pageZoom+' %');
+    zoomDock.classList.toggle('compact',effectiveZoomCompact());
+    // Use the actual rendered compact button width; no empty left gutter.
+    zoomDock.style.setProperty('--vwb-zoom-compact-width','70px');
+    // aria-disabled keeps the buttons hoverable, unlike native disabled: the
+    // explanatory tooltip must remain visible at both zoom limits.
+    zoomDock.querySelector('[data-zoom=minus]').setAttribute('aria-disabled',String(pageZoom<=20));
+    zoomDock.querySelector('[data-zoom=plus]').setAttribute('aria-disabled',String(pageZoom>=400));
+    // Le reset ne devient JAMAIS grisé/inactif à 100 % ; seul son texte varie.
+    zoomResetButton.removeAttribute('aria-disabled');
+    zoomResetButton.classList.remove('vwb-zoom-reset-inactive');
+    zoomResetButton.setAttribute('aria-label','Zoom actuel : '+pageZoom+' %. Cliquer deux fois pour réinitialiser à 100 %.');
+    // Live text replacement WITHOUT hideActionTooltip or actionTipAppear.
+    queueMicrotask(function(){if(actionTipTarget&&zoomDock.contains(actionTipTarget)&&actionTooltip.classList.contains('show')){const next=dockTipLabel(actionTipTarget);if(next&&actionTooltip.textContent!==next){actionTooltip.textContent=next;positionActionTooltip(actionTipTarget);}}});
+  }
+  // Le zoom agrandit le document sans agrandir l'espace de défilement à sa
+  // fin. Avec le panneau VWB fixe, les derniers éléments peuvent rester
+  // inaccessibles sous la barre même lorsque le scroll est au maximum.
+  // La réserve temporaire reste HORS du body zoomé, donc en pixels viewport.
+  // Elle n'affecte aucun fichier HTML/CSS de l'utilisateur et disparaît à 100 %.
+  function syncPageZoomStyles(){
+    if(NATIVE_DM)return;
+    const active=pageZoom!==100;
+    const panelVisible=root.isConnected&&root.style.display!=='none'&&!STATE.hidden&&!vwbUiHost.classList.contains('__vwb_dm_detached')&&!document.documentElement.classList.contains('__vwb_narrow_view');
+    // Garder le dernier élément HTML sélectionnable AU-DESSUS des barres flottantes
+    // et du panneau, même à 100 % lorsqu'il est entièrement déployé.
+    const dockHeight=Math.max(zoomDock.offsetHeight||42,urlDock.offsetHeight||42);
+    const clearance=panelVisible?Math.max(0,Math.ceil(root.getBoundingClientRect().height)+dockHeight+42):0;
+    const css=(active?'body{zoom:'+pageZoom+'% !important;}':'')+
+      (clearance?'html::after{content:""!important;display:block!important;height:'+clearance+'px!important;width:0!important;max-width:0!important;margin:0!important;padding:0!important;border:0!important;background:none!important;visibility:hidden!important;pointer-events:none!important;}':'');
+    if(zoomStyle.textContent!==css)zoomStyle.textContent=css;
+  }
+  function applyPageZoom(next,anchor){
+    next=zoomClamp(next);
+    if(NATIVE_DM){
+      if(!nativeState?.available||next===pageZoom)return;
+      pageZoom=next;nativePendingZoom={value:next,until:Date.now()+2500};syncZoomUi();
+      nativeZoomQueued=next;
+      if(!nativeZoomDragging){flushNativeZoom(true);return;}
+      // Coalesce only events in the same rendering frame, not an 80 ms window.
+      if(!nativeZoomFrame&&!nativeZoomTimer)nativeZoomFrame=requestAnimationFrame(()=>{nativeZoomFrame=0;flushNativeZoom(!nativeZoomDragging);});
+      return;
+    }
+    if(next===pageZoom)return;
+    const previous=pageZoom;
+    const ax=anchor&&Number.isFinite(anchor.x)?anchor.x:innerWidth/2;
+    const ay=anchor&&Number.isFinite(anchor.y)?anchor.y:innerHeight/2;
+    const oldX=scrollX,oldY=scrollY;
+    // Le zoom recompose la page, tandis que les cadres VWB restent en pixels
+    // de viewport. Une ancienne cible de survol et le cycle enfant/parent ne
+    // doivent jamais survivre à ce changement de géométrie.
+    STATE.clickCycle=null;
+    clearHover();hideHoverInfo();
+    pageZoom=next;
+    clearZoomResetDenied();
+    // Rien n'est enregistré dans les fichiers de l'utilisateur : style temporaire.
+    syncPageZoomStyles();
+    try{localStorage.setItem(ZOOM_KEY,String(next));}catch(_){}
+    syncZoomUi();
+    const ratio=next/previous;
+    requestAnimationFrame(function(){
+      window.scrollTo({left:Math.max(0,(oldX+ax)*ratio-ax),top:Math.max(0,(oldY+ay)*ratio-ay),behavior:'instant'});
+      updateBox();scheduleOpacityAvatar();
+      requestAnimationFrame(()=>{updateBox();scheduleOpacityAvatar();});
+    });
+  }
+  function positionZoomDock(){
+    if(dockSwapMotion)return;
+    const visible=root.isConnected&&root.style.display!=='none'&&!STATE.hidden;
+    let rect=visible?root.getBoundingClientRect():null;
+    const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
+    const left=rect?Math.max(8,Math.round(rect.left)):12;
+    const right=rect?Math.max(8,Math.round(viewport-rect.right)):12;
+    const previousRects=dockLayoutInitialized?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
+    const layout=updateDockResponsiveState(left,right);
+    if(NATIVE_DM&&rect){
+      // A single geometry budget: top header + occupied top docks + default
+      // dock rows. Side docks don't consume vertical panel space.
+      let floor=Math.max(8,(dmPanelZone?.bottom||0)+20);
+      for(const dock of [urlDock,zoomDock]){const slot=dockVertical.get(dock);if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18);}
+      if(!dockSide){const bottom=[urlDock,zoomDock].filter(d=>dockVertical.get(d)==='bottom').length; if(bottom)floor+=dockStacked?100:52;}
+      const chrome=Math.max(0,root.offsetHeight-sharedDrawer.offsetHeight),shellLimit=Math.max(0,innerHeight-floor-10),drawerLimit=Math.max(0,shellLimit-chrome);
+      for(const [key,val] of [['--vwb-dm-shell-limit',shellLimit],['--vwb-dm-drawer-limit',drawerLimit]]){const css=Math.floor(val)+'px';if(root.style.getPropertyValue(key)!==css)root.style.setProperty(key,css);}
+      rect=root.getBoundingClientRect();
+    }
+    const baseTop=dockSide&&rect?Math.round(rect.bottom-zoomDock.offsetHeight):rect?Math.round(rect.top-zoomDock.offsetHeight-10):Math.round(innerHeight-zoomDock.offsetHeight-62);
+    // Réserver une vraie rangée supérieure pour l'URL dans le mode empilé.
+    // Sans cela, à faible hauteur le max(7px) superposerait les deux docks.
+    const stackedFloor=dockStacked?7+42+DOCK_STACK_GAP:7;
+    const defaultTop=dockSide?sideDockTop(zoomDock,'bottom',rect):Math.max(stackedFloor,baseTop),defaultRight=dockSide?12:right,zoomWidth=effectiveZoomCompact()?DOCK_ZOOM_COMPACT_WIDTH:DOCK_ZOOM_FULL_WIDTH;
+    dockDefaultRects.set(zoomDock,{left:viewport-defaultRight-zoomWidth,top:defaultTop,width:zoomWidth,height:zoomDock.offsetHeight||42});
+    const slot=dockVertical.get(zoomDock),top=slot!=='bottom',zoomTop=top?topDockLane(zoomDock,slot).top:defaultTop;
+    const nextRight=slot==='top-left'?'auto':(top?12:defaultRight)+'px',nextTop=zoomTop+'px';
+    const nextLeft=slot==='top-left'?'12px':'auto';if(dockMove?.dock!==zoomDock&&(zoomDock.style.left!==nextLeft||zoomDock.style.getPropertyPriority('left')))zoomDock.style.setProperty('left',nextLeft);
+    const maxWidth=top?topDockBudget(zoomDock,slot)+'px':'';if(zoomDock.style.getPropertyValue('--vwb-top-dock-max')!==maxWidth){if(maxWidth)zoomDock.style.setProperty('--vwb-top-dock-max',maxWidth);else zoomDock.style.removeProperty('--vwb-top-dock-max');}
+    if(dockMove?.dock!==zoomDock){
+    if(zoomDock.style.right!==nextRight||zoomDock.style.getPropertyPriority('right'))zoomDock.style.setProperty('right',nextRight);
+    if(zoomDock.style.top!==nextTop||zoomDock.style.getPropertyPriority('top'))zoomDock.style.setProperty('top',nextTop);
+    }
+    positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag));}positionAddressSuggestions();
+    // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
+    // CSS width transitions handle both manual and automatic compact states.
+    if(!NATIVE_DM&&!urlDock.classList.contains('__vwb_dock_swapping')&&layout.changedPlacement&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      [zoomDock,urlDock].forEach((dock,i)=>{
+        if(dockMove?.dock!==dock)animateDockFrom(dock,previousRects[i]);
+      });
+    }
+    syncPageZoomStyles();
+  }
+  let zoomFollowUntil=0,zoomFollowFrame=0;
+  let zoomReattachTimer=0;
+  function smoothZoomDetach(){
+    cancelDockSafetyAnimation(zoomDock);cancelDockSafetyAnimation(urlDock);
+    clearTimeout(zoomReattachTimer);zoomDock.classList.remove('reattaching');zoomDock.classList.add('detaching');urlDock.classList.remove('reattaching');urlDock.classList.add('detaching');
+    // Toujours démarrer depuis la position visible pour éviter une téléportation.
+    positionZoomDock();followZoomDock(450);
+    zoomReattachTimer=setTimeout(function(){zoomDock.classList.remove('detaching');urlDock.classList.remove('detaching');positionZoomDock();},470);
+  }
+  function smoothZoomReattach(){
+    cancelDockSafetyAnimation(zoomDock);cancelDockSafetyAnimation(urlDock);
+    clearTimeout(zoomReattachTimer);
+    zoomDock.classList.remove('detaching');zoomDock.classList.add('reattaching');urlDock.classList.remove('detaching');urlDock.classList.add('reattaching');
+    // The fixed dock follows the real geometry of the animated VWB root.
+    followZoomDock(720);
+    zoomReattachTimer=setTimeout(function(){zoomDock.classList.remove('reattaching');urlDock.classList.remove('reattaching');positionZoomDock();},730);
+  }
+  function followZoomDock(ms){
+    zoomFollowUntil=Math.max(zoomFollowUntil,performance.now()+(ms||500));
+    if(zoomFollowFrame)return;
+    const step=function(){zoomFollowFrame=0;positionZoomDock();
+      // Suivre les géométries réelles des deux docks pendant leurs 250 ms de
+      // transition. Le tooltip épinglé garde le même axe que le survol suivant.
+      if(dockToggleTipPin&&dockToggleTipPin.target&&dockToggleTipPin.target.isConnected){
+        const dr=dockToggleTipPin.dock.getBoundingClientRect();
+        const edgeX=dockToggleTipPin.dock===zoomDock?dr.right:dr.left;
+        if(Math.abs(dr.top-dockToggleTipPin.dockTop)>2 || Math.abs(edgeX-dockToggleTipPin.edgeX)>2){
+          positionActionTooltip(dockToggleTipPin.target,true);
+          dockToggleTipPin.dockTop=dr.top;dockToggleTipPin.edgeX=edgeX;
+        }
+      }
+      if(performance.now()<zoomFollowUntil)zoomFollowFrame=requestAnimationFrame(step);
+    };
+    zoomFollowFrame=requestAnimationFrame(step);
+  }
+  if(typeof ResizeObserver==='function'){
+    const zoomResizeObserver=new ResizeObserver(function(){positionZoomDock();});
+    zoomResizeObserver.observe(root);
+  }
+  addEventListener('resize',positionZoomDock,{passive:true});
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',positionZoomDock,{passive:true});
+  root.querySelector('#__vwb_resize_handle').addEventListener('pointerdown',function(){followZoomDock(1600);},true);
+  root.querySelector('#__vwb_resize_handle').addEventListener('pointermove',function(){if(STATE.menuResizing)followZoomDock(300);},true);
+  root.querySelector('#__vwb_resize_handle').addEventListener('pointerup',function(){followZoomDock(700);},true);
+  root.querySelector('#__vwb_collapse').addEventListener('click',function(){followZoomDock(660);});
+  root.querySelector('#__vwb_hide').addEventListener('click',function(){followZoomDock(720);});
+  vwbFab.addEventListener('pointerup',function(){followZoomDock(750);});
+  // Mouse activation must not trigger native focus scrolling or a pressed
+  // label offset. Keyboard Tab/Space/Enter still use the real button.
+  zoomResetButton.addEventListener('mousedown',function(e){if(e.button===0){e.preventDefault();zoomResetButton.focus({preventScroll:true});}});
+  zoomDock.addEventListener('click',function(e){
+    const btn=e.target.closest('button[data-zoom]');if(!btn)return;
+    e.preventDefault();e.stopPropagation();
+    const isDockToggle=btn.dataset.zoom==='compact'||btn.dataset.zoom==='expand';
+    // Pin the tooltip BEFORE zoom-induced layout/scroll changes. A synthetic
+    // pointerout caused by reflow must not make the tooltip fade out.
+    if(btn.dataset.zoom==='expand'&&dockSafetyCompact){flashDockSafetyDenied(btn);return;}
+    if(isDockToggle)clearResponsiveDockSnap();
+    const retainedTip=(isDockToggle||(btn.matches(':hover')&&(btn!==zoomResetButton||(actionTipTarget===btn&&actionTooltip.classList.contains('show')))))?prepareDockToggleTooltip(btn):null;
+    if(!isDockToggle&&retainedTip)pinDockToggleTooltip(zoomDock,btn,retainedTip);
+    switch(btn.dataset.zoom){
+      case 'minus':disarmZoomReset();applyPageZoom(zoomButtonStep(-1));break;
+      case 'plus':disarmZoomReset();applyPageZoom(zoomButtonStep(1));break;
+      case 'reset':{
+        const previousZoom=pageZoom;clickZoomReset(e.detail);
+        // Arming/denial only changes paint. No dock layout/scroll follow for
+        // a click that does not change the actual zoom value.
+        if(pageZoom===previousZoom)return;
+        break;
+      }
+      case 'compact':disarmZoomReset();zoomCompact=true;break;
+      case 'expand':disarmZoomReset();zoomCompact=false;break;
+    }
+    try{localStorage.setItem(ZOOM_COMPACT_KEY,zoomCompact?'1':'0');}catch(_){}
+    syncZoomUi();followZoomDock(310);
+    if(!isDockToggle&&retainedTip){
+      // Update in place; preserve the same visible bubble and original position.
+      const next=dockTipLabel(btn);
+      if(actionTooltip.textContent!==next)actionTooltip.textContent=next;
+      actionTipTarget=btn;
+      actionTooltip.classList.add('show');
+    }
+    if(isDockToggle)pinDockToggleTooltip(zoomDock,zoomDock.querySelector('[data-zoom="'+(effectiveZoomCompact()?'expand':'compact')+'"]'),retainedTip);
+  });
+  function flushNativeZoom(final=!nativeZoomDragging){
+    clearTimeout(nativeZoomTimer);nativeZoomTimer=0;if(nativeZoomFrame){cancelAnimationFrame(nativeZoomFrame);nativeZoomFrame=0;}
+    if(nativeZoomQueued===null)return;
+    const value=nativeZoomQueued;
+    if(nativeSend('zoom',{value,intermediate:!final})){nativeZoomQueued=null;nativePendingZoom={value,until:Date.now()+2500};}
+    else if(nativeState?.available&&Date.now()<(nativePendingZoom?.until||0)){nativeZoomTimer=setTimeout(()=>flushNativeZoom(!nativeZoomDragging),32);}
+    else{nativeZoomQueued=null;nativePendingZoom=null;if(nativeState?.zoom){pageZoom=nativeState.zoom;syncZoomUi();}}
+  }
+  if(NATIVE_DM){
+    zoomRange.addEventListener('pointerdown',()=>{nativeZoomDragging=true;});
+    const finish=()=>{if(!nativeZoomDragging)return;nativeZoomDragging=false;if(nativeZoomQueued!==null||nativePendingZoom){nativeZoomQueued=pageZoom;flushNativeZoom(true);}};
+    window.addEventListener('pointerup',finish,true);window.addEventListener('pointercancel',finish,true);window.addEventListener('blur',finish);zoomRange.addEventListener('change',finish);
+  }
+  zoomRange.addEventListener('input',function(e){disarmZoomReset();applyPageZoom(Number(e.target.value));});
+  function zoomShortcut(e){
+    if(e.defaultPrevented||e.isComposing||!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey)return;
+    // Un champ en cours de saisie (page ou VWB) garde son clavier natif.
+    if(vwbKeyboardTextTarget(e)||vwbKeyboardInUi(e)||vwbKeyboardModalOpen())return;
+    const k=String(e.key||'');let next=null;
+    if(k==='+'||k==='='||k==='Add'||e.code==='NumpadAdd')next=zoomButtonStep(1);
+    else if(k==='-'||k==='_'||k==='Subtract'||e.code==='NumpadSubtract')next=zoomButtonStep(-1);
+    else if(k==='0'||e.code==='Numpad0')next=100;
+    if(next===null)return;
+    e.preventDefault();e.stopImmediatePropagation();disarmZoomReset();applyPageZoom(next);
+  }
+  document.addEventListener('keydown',zoomShortcut,true);
+  // Ctrl/Cmd + molette : palier de 10 %, accumulation des petits mouvements
+  // (trackpad compris) et cadence limitée pour éviter les zooms trop brusques.
+  const ZOOM_WHEEL_THRESHOLD=95,ZOOM_WHEEL_COOLDOWN=105;
+  let zoomWheelAccum=0,zoomWheelLast=0,zoomWheelAppliedAt=-Infinity;
+  document.addEventListener('wheel',function(e){
+    if(!(e.ctrlKey||e.metaKey)||e.altKey)return;
+    if(isBuilder(e.target))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const now=performance.now();
+    const raw=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+    if(!Number.isFinite(raw)||raw===0)return;
+    if(now-zoomWheelLast>350 || (zoomWheelAccum!==0&&Math.sign(zoomWheelAccum)!==Math.sign(raw)))zoomWheelAccum=0;
+    zoomWheelLast=now;
+    zoomWheelAccum+=raw;
+    if(Math.abs(zoomWheelAccum)<ZOOM_WHEEL_THRESHOLD || now-zoomWheelAppliedAt<ZOOM_WHEEL_COOLDOWN)return;
+    const sign=Math.sign(zoomWheelAccum);
+    zoomWheelAccum-=sign*ZOOM_WHEEL_THRESHOLD;
+    zoomWheelAccum=Math.max(-ZOOM_WHEEL_THRESHOLD,Math.min(ZOOM_WHEEL_THRESHOLD,zoomWheelAccum));
+    zoomWheelAppliedAt=now;
+    disarmZoomReset();
+    applyPageZoom(pageZoom-sign*10,{x:e.clientX,y:e.clientY});
+  },{capture:true,passive:false});
+  syncPageZoomStyles();
+  syncZoomUi();requestAnimationFrame(positionZoomDock);
+  // DEV.14: Protect when either axis of the VS Code preview becomes unusable.
+  // Independent hysteresis prevents oscillation when hovering a resize boundary.
+  const NARROW_ENTER_PX=650,NARROW_EXIT_PX=710;
+  const SHORT_ENTER_PX=400,SHORT_EXIT_PX=460;
+  let narrowWidthActive=false,shortHeightActive=false,narrowViewActive=false;
+  let guardExitTimer=0;
+  const guardTitle=narrowGuard.querySelector('strong');
+  const guardDirection=narrowGuard.querySelector('.vwb-guard-direction');
+  function updateNarrowView(){
+    const width=Math.min(innerWidth,document.documentElement.clientWidth||innerWidth);
+    const height=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight);
+    narrowWidthActive=narrowWidthActive?width<NARROW_EXIT_PX:width<NARROW_ENTER_PX;
+    shortHeightActive=shortHeightActive?height<SHORT_EXIT_PX:height<SHORT_ENTER_PX;
+    const next=narrowWidthActive||shortHeightActive;
+    // Keep the message accurate when a second axis becomes constrained.
+    guardTitle.textContent=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
+    guardDirection.textContent=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    if(next===narrowViewActive)return;
+    narrowViewActive=next;
+    clearTimeout(guardExitTimer);root.classList.remove('__vwb_guard_exiting');
+    // Ne jamais retarder l'entrée en sécurité. En sortie, une surcouche
+    // évanescente masque le saut de disposition sans bloquer les interactions.
+    if(!next&&!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)){
+      root.classList.add('__vwb_guard_exiting');
+      guardExitTimer=setTimeout(function(){root.classList.remove('__vwb_guard_exiting');guardExitTimer=0;},220);
+    }
+    root.classList.toggle('__vwb_narrow',next);
+    document.documentElement.classList.toggle('__vwb_narrow_view',next);
+    if(next){
+      hideActionTooltip();hideVwbDockTip();
+      const active=document.activeElement;
+      if(active&&root.contains(active)&&active!==narrowGuard)try{active.blur();}catch(_){}
+    }
+    // Do not modify editor mode, selected element, active tab, history or height.
+    requestAnimationFrame(positionZoomDock);
+  }
+  addEventListener('resize',updateNarrowView,{passive:true});
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',updateNarrowView,{passive:true});
+  requestAnimationFrame(updateNarrowView);
+
+  const searchPanel=document.createElement('div');searchPanel.id='__vwb_search_panel';searchPanel.setAttribute('role','dialog');searchPanel.setAttribute('aria-label','Recherche Visual Web Builder');searchPanel.innerHTML='<div class="search-head"><span class="search-title">Recherche VWB</span><span class="search-summary"></span></div><div id="__vwb_search_filters"></div><div id="__vwb_search_list"></div>';vwbUiMount.appendChild(searchPanel);
+  const crumbMenu=document.createElement('div');crumbMenu.id='__vwb_crumb_menu';vwbUiMount.appendChild(crumbMenu);
+
+  // Les deux surfaces sont dans documentElement pour rester devant la page et hors du panneau bas.
+  const pageMenu=document.createElement('div');pageMenu.id='__vwb_page_menu';pageMenu.setAttribute('role','menu');pageMenu.setAttribute('aria-label','Actions sur la page');vwbUiMount.appendChild(pageMenu);
+  const childExplorer=document.createElement('div');childExplorer.id='__vwb_children_panel';childExplorer.setAttribute('role','dialog');childExplorer.setAttribute('aria-label','Explorateur des enfants DOM');childExplorer.innerHTML='<div class="head"><span class="title">Enfants</span><span class="meta"></span><button type="button" title="Fermer">×</button></div><div id="__vwb_children_tree"></div>';vwbUiMount.appendChild(childExplorer);
+  const confirmDialog=document.createElement('div');confirmDialog.id='__vwb_confirm';confirmDialog.setAttribute('role','dialog');confirmDialog.setAttribute('aria-modal','true');confirmDialog.setAttribute('aria-hidden','true');confirmDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">!</div><div><div class="title">Supprimer cet élément ?</div><div class="message"></div></div></div><div class="meta"></div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" class="danger" data-action="confirm">Supprimer le parent et ses enfants</button></div></div>';vwbUiMount.appendChild(confirmDialog);
+  const externalNavDialog=document.createElement('div');externalNavDialog.id='__vwb_external_nav';externalNavDialog.setAttribute('role','dialog');externalNavDialog.setAttribute('aria-modal','true');externalNavDialog.setAttribute('aria-hidden','true');externalNavDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">↗</div><div><div class="title">Navigation externe</div><div class="message">Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.</div></div></div><div class="url"></div><div class="hint"><b>Inspecteur</b> : snapshot statique sélectionnable. <b>Navigateur</b> : page interactive dans un bac à sable, VWB reste toujours visible mais n’édite rien.</div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" data-action="browser">Navigateur système</button><button type="button" data-action="native" class="primary">Navigateur VS Code</button><div class="native-error" role="status" hidden></div><button type="button" data-action="browse">Naviguer ici</button><button type="button" class="primary" data-action="inspect">Inspecter</button></div></div>';vwbUiMount.appendChild(externalNavDialog);
+
+  const groupBefore=document.createElement('div');groupBefore.id='__vwb_group_before';vwbUiMount.appendChild(groupBefore);
+  const beforeBox=document.createElement('div');beforeBox.id='__vwb_before_box';beforeBox.innerHTML='<span class="tag">AVANT</span>';vwbUiMount.appendChild(beforeBox);
+  const hoverBox=document.createElement('div');hoverBox.id='__vwb_hover_box';vwbUiMount.appendChild(hoverBox);
+  const previewBox=document.createElement('div');previewBox.id='__vwb_preview_box';vwbUiMount.appendChild(previewBox);
+  const box = document.createElement('div'); box.id='__vwb_box'; box.innerHTML='<i class="edge top" data-corner="t" aria-label="Redimensionner depuis le bord haut"></i><i class="edge right" data-corner="r" aria-label="Redimensionner depuis le bord droit"></i><i class="edge bottom" data-corner="b" aria-label="Redimensionner depuis le bord bas"></i><i class="edge left" data-corner="l" aria-label="Redimensionner depuis le bord gauche"></i><i class="h tl" data-corner="tl" title="Coin haut gauche"></i><i class="h t" data-corner="t" title="Milieu du bord haut"></i><i class="h tr" data-corner="tr" title="Coin haut droit"></i><i class="h r" data-corner="r" title="Milieu du bord droit"></i><i class="h br" data-corner="br" title="Coin bas droit"></i><i class="h b" data-corner="b" title="Milieu du bord bas"></i><i class="h bl" data-corner="bl" title="Coin bas gauche"></i><i class="h l" data-corner="l" title="Milieu du bord gauche"></i>'; vwbUiMount.appendChild(box);
+  const marquee=document.createElement('div');marquee.id='__vwb_marquee';marquee.innerHTML='<span class="__vwb_marquee_label" aria-live="off"></span>';vwbUiMount.appendChild(marquee);
+  const lassoPreview=document.createElement('div');lassoPreview.id='__vwb_lasso_preview';vwbUiMount.appendChild(lassoPreview);
+  const multiBoxes=document.createElement('div');multiBoxes.id='__vwb_multi_boxes';vwbUiMount.appendChild(multiBoxes);
+  const gestureHint=document.createElement('div');gestureHint.id='__vwb_gesture_hint';gestureHint.innerHTML='<span class="keys"></span><span class="detail"></span>';vwbUiMount.appendChild(gestureHint);
+  const liveStyle = document.createElement('style'); liveStyle.id='__vwb_live_preview'; document.documentElement.appendChild(liveStyle);
+  const textbar = document.createElement('div');
+  textbar.id='__vwb_textbar';
+  textbar.innerHTML='<span id="__vwb_text_drag" class="drag" title="Déplacer la barre de texte · double-clic : recentrer">⋮⋮</span><button data-cmd="bold" title="Gras">B</button><button data-cmd="italic" title="Italique"><i>I</i></button><button data-cmd="underline" title="Souligné"><u>U</u></button><button data-cmd="strikeThrough" title="Barré"><s>S</s></button><button data-cmd="code" title="Code">&lt;/&gt;</button><button data-cmd="link" title="Lien">Lien</button><span class="sep"></span><button id="__vwb_text_save">✓ Enregistrer</button><button id="__vwb_text_cancel">Annuler</button>';
+  vwbUiMount.appendChild(textbar);
+  const linkShield=document.createElement('div');
+  linkShield.id='__vwb_link_shield';
+  linkShield.setAttribute('aria-hidden','true');
+  vwbUiMount.appendChild(linkShield);
+  const linkPanel=document.createElement('div');
+  linkPanel.id='__vwb_link_panel';
+  linkPanel.innerHTML='<div class="title">Lien</div><div class="help">Choisis le texte visible et sa destination. Si le texte est vide, VWB utilisera automatiquement « lien ».</div><label class="field"><span>Texte affiché</span><input id="__vwb_link_text" type="text" placeholder="lien"></label><label class="field"><span>URL de destination</span><input id="__vwb_link_url" type="text" inputmode="url" placeholder="https://exemple.com"></label><div class="row"><label><input id="__vwb_link_blank" type="checkbox"> Ouvrir dans un nouvel onglet</label></div><div id="__vwb_link_error" class="error" role="alert"></div><div class="row actions"><button id="__vwb_link_remove" type="button" class="danger">Retirer le lien</button><button id="__vwb_link_cancel" type="button">Annuler</button><button id="__vwb_link_apply" type="button" class="primary">Appliquer</button></div>';
+  vwbUiMount.appendChild(linkPanel);
+  const smartMenu=document.createElement('div');
+  smartMenu.id='__vwb_smart_menu';
+  smartMenu.setAttribute('role','listbox');
+  vwbUiMount.appendChild(smartMenu);
+  vwbUiMount.appendChild(pageMenu);
+
+  const tabs = root.querySelector('#__vwb_tabs');
+  const fields = root.querySelector('#__vwb_fields');
+  const breadcrumbs = root.querySelector('#__vwb_breadcrumbs');
+  const panelWidthDefault=Math.max(560,Number(CONFIG.panelWidth)||1480);
+  let panelPreferredWidth=panelWidthDefault;
+  try{const saved=Number(localStorage.getItem('__vwb_panel_width_v1'));if(Number.isFinite(saved)&&saved>=520)panelPreferredWidth=Math.max(560,saved);}catch(_){}
+  root.style.setProperty('--vwb-panel-width',panelPreferredWidth+'px');
+  root.style.setProperty('--vwb-panel-height',Math.max(86,Number(CONFIG.panelHeight)||400)+'px');
+  root.style.setProperty('--vwb-panel-opacity',String(Math.max(.6,Math.min(1,Number(CONFIG.panelOpacity)||.96))));
+  // V1.1.1 STABLE : opacite libre de 10 a 100 %, avec sept reperes visuels.
+  // La valeur exacte est affichee directement dans le panneau ; les reperes
+  // servent de guide visuel et n'imposent plus de valeur. Le range accepte
+  // egalement les fleches du clavier lorsqu'il est focalise.
+  const UI_OPACITY_KEY='__vwb_ui_opacity_v1',HOVER_OPACITY_KEY='__vwb_ui_opacity_hover_v1';
+  const OPACITY_MIN=10, OPACITY_MAX=100;
+  const OPACITY_MARKS=[10,25,40,55,70,85,100];
+  const opacityToggle=root.querySelector('#__vwb_opacity_toggle');
+  const opacityPanel=document.createElement('section');
+  opacityPanel.id='__vwb_opacity_panel';
+  opacityPanel.setAttribute('role','group');
+  opacityPanel.setAttribute('aria-label','Opacité des interfaces VWB');
+  opacityPanel.innerHTML='<div class="vwb-opacity-head"><strong>Opacité des interfaces</strong><strong id="__vwb_opacity_value" aria-hidden="true">100 %</strong></div>'+
+    '<input id="__vwb_opacity_range" type="range" min="10" max="100" step="1" value="100" aria-label="Opacité de VWB, réglable de 10 à 100 % par pas de 1 %">'+
+    '<div class="vwb-opacity-marks" aria-hidden="true">'+
+      '<button type="button" class="edge-start" data-value="10" style="left:0%" aria-label="Régler l’opacité à 10 %">10</button>'+
+      '<button type="button" data-value="25" style="left:16.6667%" aria-label="Régler l’opacité à 25 %">25</button>'+
+      '<button type="button" data-value="40" style="left:33.3333%" aria-label="Régler l’opacité à 40 %">40</button>'+
+      '<button type="button" data-value="55" style="left:50%" aria-label="Régler l’opacité à 55 %">55</button>'+
+      '<button type="button" data-value="70" style="left:66.6667%" aria-label="Régler l’opacité à 70 %">70</button>'+
+      '<button type="button" data-value="85" style="left:83.3333%" aria-label="Régler l’opacité à 85 %">85</button>'+
+      '<button type="button" class="edge-end" data-value="100" style="left:100%" aria-label="Régler l’opacité à 100 %">100%</button>'+
+    '</div><label class="vwb-opacity-hover-option"><span>100 % au survol<small>Uniquement l’interface survolée</small></span><input id="__vwb_opacity_hover" type="checkbox" role="switch" aria-label="Opacité à 100 % au survol"></label>';
+  vwbUiMount.appendChild(opacityPanel);
+  const opacityRange=opacityPanel.querySelector('#__vwb_opacity_range');
+  const opacityValue=opacityPanel.querySelector('#__vwb_opacity_value');
+  const opacityMarks=opacityPanel.querySelectorAll('.vwb-opacity-marks button');
+  // Un indicateur visuel indépendant du range natif permet un glissement animé
+  // lors des clics, sans ajouter d'inertie pendant un vrai déplacement souris.
+  const opacityTrack=document.createElement('div');opacityTrack.className='vwb-opacity-track';
+  opacityRange.parentNode.insertBefore(opacityTrack,opacityRange);
+  opacityTrack.appendChild(opacityRange);
+  const opacityTrackFill=document.createElement('div');opacityTrackFill.className='vwb-opacity-fill';
+  const opacityTrackThumb=document.createElement('div');opacityTrackThumb.className='vwb-opacity-thumb';
+  opacityTrack.insertBefore(opacityTrackFill,opacityRange);
+  opacityTrack.insertBefore(opacityTrackThumb,opacityRange);
+  let opacityJumpTimer=0,opacityDragActive=false,opacityStartX=null,opacityIsJump=false;
+  function setOpacityDragState(active){
+    opacityDragActive=!!active;
+    opacityTrack.classList.toggle('dragging',opacityDragActive);
+    [root,zoomDock,urlDock].forEach(function(el){el.classList.toggle('vwb-opacity-dragging',opacityDragActive);});
+  }
+  function beginOpacityJump(){
+    if(opacityJumpTimer){clearTimeout(opacityJumpTimer);opacityJumpTimer=0;}
+    opacityTrack.classList.add('vwb-opacity-jump');
+    opacityJumpTimer=setTimeout(function(){opacityTrack.classList.remove('vwb-opacity-jump');opacityJumpTimer=0;},250);
+  }
+  function updateOpacityMarkGeometry(){
+    const width=opacityTrack.clientWidth;
+    if(width<18)return;
+    const inset=9;
+    opacityMarks.forEach(function(mark){
+      const n=Number(mark.dataset.value);
+      mark.style.left=(inset+(width-inset*2)*(n-10)/90)+'px';
+    });
+  }
+  // Le vrai bouton est dans un panneau rendu transparent. Un témoin visuel
+  // extérieur à ce calque reste 100 % opaque (sans masquer les clics natifs).
+  const opacityAvatar=document.createElement('div');
+  opacityAvatar.id='__vwb_opacity_avatar';opacityAvatar.textContent='◐';
+  opacityAvatar.setAttribute('aria-hidden','true');
+  // Le témoin à 100 % doit être au-dessus du panneau transparent, mais
+  // SOUS les fiches d'inspection, tooltips et autres surfaces VWB.
+  // Tous sont dans le même ShadowRoot ; leur ordre DOM gouverne les calques
+  // ayant le même z-index maximum.
+  if(root.parentNode===vwbUiMount)vwbUiMount.insertBefore(opacityAvatar,root.nextSibling);
+  else vwbUiMount.insertBefore(opacityAvatar,hoverInfo);
+  let opacityAvatarRaf=0;
+  function positionOpacityAvatar(){
+    opacityAvatarRaf=0;
+    const r=opacityToggle.getBoundingClientRect();
+    const visible=r.width>0&&r.height>0&&!STATE.hidden&&getComputedStyle(root).display!=='none';
+    opacityAvatar.style.display=visible?'flex':'none';
+    if(!visible)return;
+    opacityAvatar.style.left=Math.round(r.left*100)/100+'px';opacityAvatar.style.top=Math.round(r.top*100)/100+'px';
+    opacityAvatar.style.width=Math.round(r.width*100)/100+'px';opacityAvatar.style.height=Math.round(r.height*100)/100+'px';
+    const cs=getComputedStyle(opacityToggle),scale=r.width/(opacityToggle.offsetWidth||r.width||1);
+    opacityAvatar.style.setProperty('--vwb-avatar-bg',cs.backgroundColor);opacityAvatar.style.setProperty('--vwb-avatar-border',cs.borderColor);opacityAvatar.style.setProperty('--vwb-avatar-scale',String(scale));
+    const clip=opacityToggle.closest('#__vwb_actions').getBoundingClientRect();
+    opacityAvatar.style.clipPath='inset('+Math.max(0,clip.top-r.top)+'px '+Math.max(0,r.right-clip.right)+'px '+Math.max(0,r.bottom-clip.bottom)+'px '+Math.max(0,clip.left-r.left)+'px)';
+  }
+  function scheduleOpacityAvatar(){if(!opacityAvatarRaf)opacityAvatarRaf=requestAnimationFrame(positionOpacityAvatar);}
+  // Le menu se déplace lors d'une réduction ou d'un redéploiement. Un seul
+  // ResizeObserver ne voit pas toujours les frames d'une transition CSS.
+  let opacityAvatarMotionFrame=0,opacityAvatarMotionEnd=0;
+  function followOpacityAvatarDuringTransition(duration){
+    opacityAvatarMotionEnd=Math.max(opacityAvatarMotionEnd,performance.now()+(duration||520));
+    if(opacityAvatarMotionFrame)return;
+    function tick(){
+      opacityAvatarMotionFrame=0;positionOpacityAvatar();
+      if(performance.now()<opacityAvatarMotionEnd)opacityAvatarMotionFrame=requestAnimationFrame(tick);
+    }
+    opacityAvatarMotionFrame=requestAnimationFrame(tick);
+  }
+  for(const name of ['pointerenter','pointerleave','focus','blur'])opacityToggle.addEventListener(name,scheduleOpacityAvatar);
+  root.querySelector('#__vwb_actions').addEventListener('scroll',scheduleOpacityAvatar,{passive:true});
+  root.addEventListener('transitionrun',function(){followOpacityAvatarDuringTransition(500);});
+  root.addEventListener('transitionend',scheduleOpacityAvatar);
+  root.querySelector('#__vwb_collapse').addEventListener('click',function(){followOpacityAvatarDuringTransition(640);},true);
+  const normalizeOpacity=function(value){
+    const n=Number(value);
+    return Number.isFinite(n)?Math.max(OPACITY_MIN,Math.min(OPACITY_MAX,Math.round(n))):100;
+  };
+  function readOpacity(){
+    try{
+      const stored=localStorage.getItem(UI_OPACITY_KEY);
+      if(stored!==null)return normalizeOpacity(stored);
+    }catch(_){}
+    return 100;
+  }
+  let uiOpacityPercent=readOpacity();
+  const opacityHoverToggle=opacityPanel.querySelector('#__vwb_opacity_hover');
+  let opacityHoverEnabled=zoomStored(HOVER_OPACITY_KEY,'0')==='1';
+  const opacityHovered=new Set();
+  opacityHoverToggle.checked=opacityHoverEnabled;
+  function effectiveInterfaceOpacity(el){return opacityHoverEnabled&&opacityHovered.has(el)?1:uiOpacityPercent/100;}
+  function syncInterfaceOpacity(){
+    for(const el of [root,zoomDock,urlDock]){
+      const alpha=String(effectiveInterfaceOpacity(el));
+      if(el.style.opacity!==alpha)el.style.opacity=alpha;
+      if(el!==root&&el.style.getPropertyValue('--vwb-dock-opacity')!==alpha)el.style.setProperty('--vwb-dock-opacity',alpha);
+    }
+    const envAlpha=String(effectiveInterfaceOpacity(root));
+    if(actionTooltip.style.getPropertyValue('--vwb-env-opacity')!==envAlpha)actionTooltip.style.setProperty('--vwb-env-opacity',envAlpha);
+  }
+  // DEV.49: logical interface ownership, independent of DOM parentage.
+  // Floating menus live in the ShadowRoot, not inside their originating dock.
+  let opacityPoint=null,opacityPointerLock=null,opacityFrame=0,opacityWindowActive=true,opacityLastSent='';
+  const opacityRootPopups=['__vwb_developer_pin','__vwb_search_panel','__vwb_dom_search_panel','__vwb_children_panel','__vwb_crumb_menu','__vwb_category_menu','__vwb_page_menu','__vwb_confirm','__vwb_smart_menu','__vwb_link_panel','__vwb_textbar','__vwb_opacity_panel','__vwb_statusbar','__vwb_fab','__vwb_opacity_avatar'];
+  function opacityOwner(node){
+    if(!node)return null;
+    if(urlDock.contains(node)||addressSuggestions.contains(node))return urlDock;
+    if(zoomDock.contains(node))return zoomDock;
+    if(node.closest?.('#__vwb_history_popup'))return typeof historyPopupKind!=='undefined'&&String(historyPopupKind).startsWith('nav-')?urlDock:root;
+    if(node.closest?.('#__vwb_external_nav'))return urlDock;
+    if(root.contains(node)||opacityRootPopups.some(id=>vwbUiMount.getElementById(id)?.contains(node)))return root;
+    return null;
+  }
+  function opacityHit(){
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmRemoteHover?.isConnected)return opacityOwner(dmRemoteHover);
+    if(!opacityPoint)return null;
+    const {x,y}=opacityPoint;
+    if(x<0||y<0||x>=innerWidth||y>=innerHeight)return null;
+    return opacityOwner(vwbUiMount.elementFromPoint?.(x,y));
+  }
+  function refreshOpacityOwners(){
+    opacityFrame=0;opacityHovered.clear();
+    if((opacityWindowActive||vwbUiHost.classList.contains('__vwb_dm_mirror'))&&!document.hidden){
+      const hit=opacityHit();if(hit)opacityHovered.add(hit);
+      if(opacityPointerLock)opacityHovered.add(opacityPointerLock.owner);
+      // A popup is an ongoing interaction; do not dim across its gap or
+      // while typing. The opacity adjustment popup itself remains hover-only.
+      for(const id of [...opacityRootPopups,'__vwb_history_popup','__vwb_external_nav']){
+        if(id==='__vwb_opacity_panel')continue;
+        const el=vwbUiMount.getElementById(id);
+        if(el?.classList.contains('open')){const owner=opacityOwner(el);if(owner)opacityHovered.add(owner);}
+      }
+      if(urlEditing)opacityHovered.add(urlDock);
+      if(STATE.menuResizing||root.classList.contains('__vwb_width_dragging')||opacityDragActive)opacityHovered.add(root);
+      if(dockMove)opacityHovered.add(dockMove.dock);
+      if(urlDrag)opacityHovered.add(urlDock);
+    }
+    syncInterfaceOpacity();
+  }
+  function queueOpacityOwners(){if(!opacityFrame)opacityFrame=requestAnimationFrame(refreshOpacityOwners);}
+  function publishOpacityPoint(){
+    if(!opacityHoverEnabled||window.parent===window)return;
+    const sig=JSON.stringify(opacityPoint);if(sig===opacityLastSent)return;opacityLastSent=sig;
+    try{window.parent.postMessage({__vwbHost:'opacity-hover-point',point:opacityPoint},'*');}catch(_){}
+  }
+  function noteOpacityPointer(e){
+    if(e.pointerType==='touch'||!e.isTrusted)return;
+    opacityWindowActive=true;opacityPoint={x:e.clientX,y:e.clientY};publishOpacityPoint();queueOpacityOwners();
+  }
+  for(const name of ['pointermove','pointerover'])document.addEventListener(name,noteOpacityPointer,{capture:true,passive:true});
+  document.addEventListener('pointerdown',e=>{noteOpacityPointer(e);const owner=opacityOwner(vwbEventTarget(e));if(owner&&e.button===0)opacityPointerLock={id:e.pointerId,owner};queueOpacityOwners();},true);
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{if(opacityPointerLock?.id===e.pointerId)opacityPointerLock=null;if(name==='pointerup')noteOpacityPointer(e);queueOpacityOwners();},true);
+  // A native document replacement may emit pointerout without actual mouse
+  // motion. Only the host decides whether to discard the handoff coordinates.
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget){opacityPoint=null;queueOpacityOwners();}},true);
+  function clearOpacityHover(){opacityWindowActive=false;opacityPoint=null;opacityPointerLock=null;opacityLastSent='';queueOpacityOwners();}
+  window.addEventListener('blur',clearOpacityHover);
+  window.addEventListener('focus',()=>{opacityWindowActive=true;queueOpacityOwners();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearOpacityHover();else{opacityWindowActive=true;queueOpacityOwners();}});
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent||!e.data)return;
+    if(e.data.__vwbHostCommand==='clear-page-hover'){clearOpacityHover();return;}
+    if(e.data.__vwbHostCommand!=='restore-opacity-hover')return;
+    const p=e.data.point;if(!p||![p.x,p.y].every(Number.isFinite)||document.hidden)return;
+    opacityWindowActive=true;opacityPoint={x:p.x,y:p.y};refreshOpacityOwners();
+  });
+  for(const name of ['focusin','focusout','keydown'])document.addEventListener(name,queueOpacityOwners,true);
+  window.addEventListener('resize',queueOpacityOwners,{passive:true});
+  // Observe only top-level VWB surfaces, not site mutations or the entire DOM.
+  function initOpacityOwnership(){
+    const nodes=[root,zoomDock,urlDock,...opacityRootPopups.map(id=>vwbUiMount.getElementById(id)),historyPopup,externalNavDialog,addressSuggestions].filter(Boolean);
+    const observer=new MutationObserver(queueOpacityOwners);
+    for(const node of new Set(nodes))observer.observe(node,{attributes:true,attributeFilter:['class','hidden','aria-expanded']});
+    if(typeof ResizeObserver==='function'){const sizes=new ResizeObserver(queueOpacityOwners);for(const node of [root,zoomDock,urlDock])sizes.observe(node);}
+    for(const node of [root,zoomDock,urlDock])node.addEventListener('transitionend',queueOpacityOwners);
+    queueOpacityOwners();
+  }
+  opacityHoverToggle.addEventListener('change',()=>{
+    opacityHoverEnabled=opacityHoverToggle.checked;
+    try{localStorage.setItem(HOVER_OPACITY_KEY,opacityHoverEnabled?'1':'0');}catch(_){}
+    if(opacityHoverEnabled)publishOpacityPoint();else{opacityLastSent='';if(window.parent!==window)try{window.parent.postMessage({__vwbHost:'opacity-hover-point',point:null},'*');}catch(_){}}
+    refreshOpacityOwners();
+  });
+  // Chaque colonne (centaines / dizaines / unités) défile séparément.
+  // En cas de retenue/emprunt (50 → 49, 99 → 100, 100 → 99), l'unité
+  // part la première, puis la dizaine et enfin la centaine. Le '%' est fixe.
+  let opacityDisplayValue=uiOpacityPercent;
+  let opacityDisplayTarget=uiOpacityPercent;
+  let opacityDisplayRaf=0,opacityDisplayLastTime=0,opacityDisplayReady=false;
+  const opacityReducedMotion=()=>!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const opacityDigits=document.createElement('span');opacityDigits.className='vwb-opacity-digits';
+  const opacityDigitSlots=[0,1,2].map(function(){
+    const digit=document.createElement('span');digit.className='vwb-opacity-digit';
+    opacityDigits.appendChild(digit);return digit;
+  });
+  const opacityPercentSign=document.createElement('span');opacityPercentSign.className='vwb-opacity-percent-sign';
+  opacityPercentSign.textContent='%';
+  opacityValue.replaceChildren(opacityDigits,opacityPercentSign);
+  function opacityDigitChars(n){return String(n).padStart(3,' ').split('');}
+  function setDigitStill(slot,char){
+    const steady=document.createElement('span');steady.className='vwb-opacity-digit-still';
+    steady.textContent=char===' '?String.fromCharCode(160):char;
+    slot.replaceChildren(steady);
+  }
+  function renderOpacityNumber(next){
+    const previous=opacityDisplayValue;
+    if(next===previous)return;
+    opacityDisplayValue=next;
+    const before=opacityDigitChars(previous),after=opacityDigitChars(next);
+    const motion=next>previous?'up':'down';
+    const skipAnimation=opacityReducedMotion();
+    opacityDigitSlots.forEach(function(slot,index){
+      if(before[index]===after[index])return; // ne pas déplacer les chiffres inchangés
+      if(skipAnimation){setDigitStill(slot,after[index]);return;}
+      const outgoing=document.createElement('span');
+      outgoing.className='vwb-opacity-digit-roll exit '+motion;
+      outgoing.textContent=before[index]===' '?String.fromCharCode(160):before[index];
+      const incoming=document.createElement('span');
+      incoming.className='vwb-opacity-digit-roll enter '+motion;
+      incoming.textContent=after[index]===' '?String.fromCharCode(160):after[index];
+      // Ordre et décalage : unités (0 ms), dizaines (34 ms), centaines (68 ms).
+      const delay=(2-index)*34+'ms';
+      slot.style.setProperty('--vwb-roll-delay',delay);
+      slot.replaceChildren(outgoing,incoming);
+      incoming.addEventListener('animationend',function(){
+        if(slot.contains(incoming))setDigitStill(slot,after[index]);
+      },{once:true});
+      setTimeout(()=>{if(slot.contains(incoming))setDigitStill(slot,after[index]);},240);
+    });
+  }
+  function stepOpacityDisplay(time){
+    opacityDisplayRaf=0;
+    if(opacityDisplayLastTime&&time-opacityDisplayLastTime<16){opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);return;}
+    opacityDisplayLastTime=time;
+    const delta=opacityDisplayTarget-opacityDisplayValue;
+    if(!delta)return;
+    // Petits changements : 1 % à la fois (55, 54, 53...).
+    // Grands changements : animation brève sans blocage de l'interface.
+    const stride=Math.min(Math.abs(delta),Math.max(1,Math.ceil(Math.abs(delta)/4)));
+    renderOpacityNumber(opacityDisplayValue+Math.sign(delta)*stride);
+    if(opacityDisplayValue!==opacityDisplayTarget)opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);
+  }
+  function animateOpacityValue(next){
+    if(!opacityDisplayReady){
+      opacityDisplayReady=true;opacityDisplayValue=next;opacityDisplayTarget=next;
+      opacityDigitChars(next).forEach(function(digit,index){setDigitStill(opacityDigitSlots[index],digit);});
+      return;
+    }
+    opacityDisplayTarget=next;
+    if(opacityReducedMotion()){
+      if(opacityDisplayRaf)cancelAnimationFrame(opacityDisplayRaf);
+      opacityDisplayRaf=0;
+      renderOpacityNumber(next);return;
+    }
+    if(!opacityDisplayRaf&&opacityDisplayValue!==opacityDisplayTarget){
+      opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);
+    }
+  }
+  function opacityViewport(){
+    const pad=8,vv=window.visualViewport;
+    return {
+      left:(vv?vv.offsetLeft:0)+pad,
+      top:(vv?vv.offsetTop:0)+pad,
+      right:Math.min(innerWidth,document.documentElement.clientWidth||innerWidth,vv?vv.offsetLeft+vv.width:innerWidth)-pad,
+      bottom:Math.min(innerHeight,document.documentElement.clientHeight||innerHeight,vv?vv.offsetTop+vv.height:innerHeight)-pad
+    };
+  }
+  function opacityClamp(value,lo,hi){return Math.max(lo,Math.min(Math.max(lo,hi),value));}
+  function positionOpacityPanel(){
+    scheduleOpacityAvatar();
+    if(!opacityPanel.classList.contains('open'))return;
+    const r=opacityToggle.getBoundingClientRect();
+    const toolbar=opacityToggle.closest('#__vwb_top');
+    const base=toolbar?toolbar.getBoundingClientRect():r;
+    const width=opacityPanel.offsetWidth||282,height=opacityPanel.offsetHeight||150;
+    const gap=7,vv=opacityViewport();
+    const above=base.top-height-gap;
+    const top=above>=vv.top?above:base.bottom+gap;
+    opacityPanel.style.left=Math.round(opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width))+'px';
+    opacityPanel.style.top=Math.round(opacityClamp(top,vv.top,vv.bottom-height))+'px';
+  }
+  function setUiOpacity(value,persist){
+    uiOpacityPercent=normalizeOpacity(value);
+    syncInterfaceOpacity();
+    opacityRange.value=String(uiOpacityPercent);
+    const progress=(uiOpacityPercent-OPACITY_MIN)/(OPACITY_MAX-OPACITY_MIN);
+    const thumbX=9+Math.max(0,opacityTrack.clientWidth-18)*progress;
+    opacityTrackThumb.style.left=thumbX+'px';
+    opacityTrackFill.style.width=thumbX+'px';
+    scheduleOpacityAvatar();
+    opacityRange.setAttribute('aria-valuenow',String(uiOpacityPercent));
+    opacityRange.setAttribute('aria-valuetext',uiOpacityPercent+' %');
+    animateOpacityValue(uiOpacityPercent);
+    opacityToggle.setAttribute('title','Opacité des interfaces : '+uiOpacityPercent+' %');
+    opacityMarks.forEach(function(mark){
+      const value=Number(mark.getAttribute('data-value')||NaN);
+      mark.classList.toggle('active',value===uiOpacityPercent);
+    });
+    if(persist){try{localStorage.setItem(UI_OPACITY_KEY,String(uiOpacityPercent));}catch(_){}}
+  }
+  function closeOpacityPanel(restoreFocus){
+    opacityPanel.classList.remove('open');
+    opacityToggle.setAttribute('aria-expanded','false');
+    if(restoreFocus)opacityToggle.focus({preventScroll:true});
+    // Le focus rendu par la croix ne vaut PAS survol. Rejouer le tooltip
+    // uniquement si le pointeur est effectivement sur le bouton.
+    restoreActionTipIfHovered(opacityToggle);
+  }
+  opacityToggle.addEventListener('click',function(e){
+    e.preventDefault();e.stopPropagation();hideActionTooltip();
+    if(opacityPanel.classList.contains('open')){closeOpacityPanel(false);return;}
+    opacityPanel.classList.add('open');
+    hideActionTooltip(); // ferme aussi toute animation/activation déjà programmée
+    opacityToggle.setAttribute('aria-expanded','true');
+    positionOpacityPanel();
+    updateOpacityMarkGeometry();
+    opacityRange.focus({preventScroll:true});
+  });
+  opacityRange.addEventListener('input',function(){setUiOpacity(opacityRange.value,true);});
+  opacityMarks.forEach(function(mark){
+    mark.addEventListener('click',function(e){
+      e.preventDefault();e.stopPropagation();
+      setOpacityDragState(false);beginOpacityJump();
+      setUiOpacity(mark.dataset.value,true);
+      opacityRange.focus({preventScroll:true});
+    });
+  });
+  opacityRange.addEventListener('pointerdown',function(e){
+    opacityStartX=e.clientX;opacityIsJump=false;
+    const r=opacityRange.getBoundingClientRect();
+    const thumbX=r.left+9+Math.max(1,r.width-18)*(uiOpacityPercent-OPACITY_MIN)/90;
+    if(Math.abs(e.clientX-thumbX)>11){opacityIsJump=true;beginOpacityJump();}
+    else {opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);}
+    try{opacityRange.focus({preventScroll:true});}catch(_){opacityRange.focus();}
+  });
+  opacityRange.addEventListener('pointermove',function(e){
+    if(opacityStartX!==null&&Math.abs(e.clientX-opacityStartX)>5){
+      opacityIsJump=false;opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
+    }
+  });
+  function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);}
+  opacityRange.addEventListener('pointerup',finishOpacityPointer);
+  opacityRange.addEventListener('pointercancel',finishOpacityPointer);
+  window.addEventListener('pointerup',finishOpacityPointer);
+  opacityRange.addEventListener('click',function(){try{opacityRange.focus({preventScroll:true});}catch(_){opacityRange.focus();}});
+  try{new ResizeObserver(function(){updateOpacityMarkGeometry();setUiOpacity(uiOpacityPercent,false);scheduleOpacityAvatar();}).observe(opacityTrack);}catch(_){}
+  try{new ResizeObserver(scheduleOpacityAvatar).observe(root);}catch(_){}
+  try{new ResizeObserver(scheduleOpacityAvatar).observe(opacityToggle);}catch(_){}
+  window.addEventListener('resize',scheduleOpacityAvatar,{passive:true});
+  document.addEventListener('scroll',scheduleOpacityAvatar,true);
+  const avatarObserver=new MutationObserver(scheduleOpacityAvatar);
+  avatarObserver.observe(root,{attributes:true,attributeFilter:['class','style']});
+  const avatarActions=root.querySelector('#__vwb_actions');
+  avatarObserver.observe(avatarActions,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden']});
+  try{const toolbarSizes=new ResizeObserver(scheduleOpacityAvatar);toolbarSizes.observe(avatarActions);toolbarSizes.observe(root.querySelector('#__vwb_top'));}catch(_){}
+  scheduleOpacityAvatar();
+  opacityRange.addEventListener('keydown',function(e){
+    let next=uiOpacityPercent;
+    if(e.key==='ArrowLeft'||e.key==='ArrowDown'){next-=1;}
+    else if(e.key==='ArrowRight'||e.key==='ArrowUp'){next+=1;}
+    else if(e.key==='PageDown'){next-=5;}
+    else if(e.key==='PageUp'){next+=5;}
+    else if(e.key==='Home'){next=OPACITY_MIN;}
+    else if(e.key==='End'){next=OPACITY_MAX;}
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    next=normalizeOpacity(next);
+    if(next!==uiOpacityPercent)setUiOpacity(next,true);
+  });
+  opacityPanel.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeOpacityPanel(true);}});
+  document.addEventListener('pointerdown',function(e){if(opacityPanel.classList.contains('open')&&!vwbEventInside(e,opacityPanel)&&!vwbEventInside(e,opacityToggle))closeOpacityPanel(false);},true);
+  window.addEventListener('resize',positionOpacityPanel,{passive:true});
+  if(window.visualViewport){window.visualViewport.addEventListener('resize',positionOpacityPanel,{passive:true});window.visualViewport.addEventListener('scroll',positionOpacityPanel,{passive:true});}
+  try{new ResizeObserver(positionOpacityPanel).observe(root);}catch(_){}
+  setUiOpacity(uiOpacityPercent,false);
+  if(CONFIG.showHints===false)root.classList.add('hide-hints');
+  const GLOBAL_UI_STATE=(CONFIG.globalUiState&&typeof CONFIG.globalUiState==='object')?CONFIG.globalUiState:{};
+  let savedDrawer=NaN;
+  if(CONFIG.rememberPanelSize!==false){
+    const globalDrawer=Number(GLOBAL_UI_STATE.drawerHeight);
+    try{savedDrawer=parseFloat(localStorage.getItem('__vwb_drawer_height')||'');}catch(_){savedDrawer=NaN;}
+    if(!NATIVE_DM&&!Number.isFinite(savedDrawer)&&Number.isFinite(globalDrawer))savedDrawer=globalDrawer;
+  }
+  // Une seule hauteur de zone d'édition, quel que soit le mode ON/OFF.
+  // Si le chrome est masqué, sa hauteur est réaffectée au tiroir.
+  // En navigation locale HTML/PHP, catégories et footer restent visibles :
+  // aucune compensation ne doit être appliquée, même pendant un geste.
+  const sharedDrawer=root.querySelector('#__vwb_drawer');
+  const sharedFooter=root.querySelector('#__vwb_footer');
+  let sharedDrawerHeight=sharedDrawer.getBoundingClientRect().height;
+  if(!(sharedDrawerHeight>0))sharedDrawerHeight=Math.max(86,Number(CONFIG.panelHeight)||400);
+  if(Number.isFinite(savedDrawer))sharedDrawerHeight=savedDrawer;
+  let hiddenChromeHeight=0;

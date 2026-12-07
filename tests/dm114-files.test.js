@@ -1,0 +1,34 @@
+'use strict';
+// Actual extension bundle, real local HTTP and PHP, VS Code panel/tab API stub.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),Module=require('node:module');
+const file=path.resolve(__dirname,'../dist/extension.bundle.js'),vscode=require('./php-vscode-stub')();
+const mod=new Module(file,module);mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file));const orig=mod.require.bind(mod);mod.require=id=>id==='vscode'?vscode:orig(id);
+mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={openPreviewForUri,openDetachedController,acceptDetachedSnapshot,dmWebRows,dmOpenWebFiles,closePreviewSession,previewSessions};',file);const t=mod.exports.test;
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'vwb-dmmp-'));const panels=[],groups=[{tabs:[]},{tabs:[]}];
+class TabInputText{constructor(uri){this.uri=uri;}}
+vscode.TabInputText=TabInputText;vscode.ViewColumn={One:1,Active:-1,Beside:-2};vscode.window.tabGroups={all:groups};vscode.workspace.getWorkspaceFolder=()=>({uri:{fsPath:root}});
+const uri=name=>({scheme:'file',fsPath:path.join(root,name)});
+function add(name,source,group=0){const u=uri(name);fs.writeFileSync(u.fsPath,source);const doc={uri:u,version:1,getText:()=>source};vscode.workspace.textDocuments.push(doc);groups[group].tabs.push({input:new TabInputText(u)});return u;}
+function panelFactory(type,title,placement){const listeners=new Set(),disposeListeners=new Set();const panel={type,title,placement,viewColumn:typeof placement==='object'?placement.viewColumn:type.endsWith('detached')?2:1,active:true,visible:true,disposed:false,listeners,posted:[],webview:{html:'',options:{},postMessage(m){panel.posted.push(m);return Promise.resolve(true);},onDidReceiveMessage(f){listeners.add(f);return{dispose:()=>listeners.delete(f)}}},onDidDispose(f){disposeListeners.add(f);return{dispose:()=>disposeListeners.delete(f)}},onDidChangeViewState(){return{dispose(){}}},dispose(){this.disposed=true;for(const f of disposeListeners)f();},reveal(col,preserve){this.revealArgs=[col,preserve];if(col>0)this.viewColumn=col;}};panels.push(panel);return panel;}
+vscode.window.createWebviewPanel=panelFactory;vscode.window.showWarningMessage=()=>{throw Error('unexpected global warning')};
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{try{
+ const html=add('index.html','<!doctype html><title>Home</title><h1>Home</h1>'),php=add('contact.php','<?php echo "<!doctype html><title>Contact PHP</title><h1>Real PHP</h1>"; ?>');
+ for(let i=0;i<18;i++)add('page'+i+(i%2?'.php':'.htm'),i%2?'<?php echo "Test"; ?>':'<title>Page '+i+'</title><h1>HTML</h1>',i%2);
+ groups[1].tabs.push({input:new TabInputText(html)},{input:new TabInputText({scheme:'untitled',fsPath:'/tmp/untitled.php'})},{input:new TabInputText(uri('style.css'))},{input:{uri:uri('fake.html')}});
+ const source=await t.openPreviewForUri(html);assert.equal(panels.length,1);await t.openDetachedController(source,true);const dm=source.detached.panel;assert.equal(panels.length,2);
+ const receive=m=>[...dm.listeners][0](m);const ready=async s=>{await receive({type:'ready'});t.acceptDetachedSnapshot(s,{channel:s.detached.channel,snapshot:{document:'a'.repeat(32),selection:0,available:true,edit:true,values:{},pageName:'Home'}});};await ready(source);
+ await receive({type:'switch-preview'});let rows=dm.posted.at(-1).rows;assert.equal(rows.length,20);assert.equal(rows.filter(x=>x.unopened).length,19);assert.equal(rows.filter(x=>x.kind==='PHP').length,10);assert.equal(rows.filter(x=>x.kind==='HTML').length,10);assert.equal(rows[0].current,true);assert.equal(t.previewSessions.size,1,'list never starts previews');assert.equal(panels.length,2);
+ const newUri=add('new.html','<title>New &amp; local</title><h1>New HTML</h1>');await delay(850);rows=dm.posted.filter(m=>m.type==='preview-list').at(-1).rows;assert.equal(rows.length,21);assert.equal(rows.find(r=>r.name==='new.html').title,'New & local');
+ const stale=rows.find(r=>r.name==='page0.htm');groups[0].tabs=groups[0].tabs.filter(x=>x.input.uri?.fsPath!==uri(stale.name).fsPath);await receive({type:'switch-target',id:stale.id,mode:'open'});assert.match(dm.posted.at(-1).message,/plus ouvert/);assert.equal(t.previewSessions.size,1);
+ await receive({type:'switch-target',id:'file:forged',mode:'open'});assert.equal(t.previewSessions.size,1);
+ vscode.workspace.isTrusted=false;await receive({type:'switch-target',id:rows.find(r=>r.name==='new.html').id,mode:'open'});assert.equal(t.previewSessions.size,1);vscode.workspace.isTrusted=true;
+ await receive({type:'chooser-closed'});const listCount=dm.posted.filter(m=>m.type==='preview-list').length;add('another.html','<title>Another</title>');await delay(850);assert.equal(dm.posted.filter(m=>m.type==='preview-list').length,listCount);
+ const deleted=add('deleted.html','<title>Deleted</title>');const deletedRow=t.dmWebRows(source).find(r=>r.name==='deleted.html');fs.unlinkSync(deleted.fsPath);await ready(source);await receive({type:'switch-target',id:deletedRow.id,mode:'open'});assert.match(dm.posted.at(-1).message,/n’existe plus/);assert(source.detached?.panel===dm);assert.equal(t.previewSessions.size,1);
+ await ready(source);await receive({type:'switch-target',id:rows.find(r=>r.name==='new.html').id,mode:'open'});
+ const target=[...t.previewSessions.values()].find(s=>s.entryHtml===newUri.fsPath);assert(target&&target.detached?.panel===dm&&!source.detached);assert.equal(target.panel.placement.viewColumn,1);assert.equal(target.panel.placement.preserveFocus,true);assert.equal(dm.listeners.size,1);assert.equal(panels.length,3);assert.match(await(await fetch('http://127.0.0.1:'+target.serverPort+'/new.html')).text(),/New HTML/);
+ await ready(target);await receive({type:'switch-preview'});rows=dm.posted.at(-1).rows;const phpRow=rows.find(r=>r.name==='contact.php');assert(phpRow.unopened);
+ await receive({type:'switch-target',id:phpRow.id,mode:'open'});const p=[...t.previewSessions.values()].find(s=>s.entryHtml===php.fsPath);assert(p&&p.detached?.panel===dm&&!target.detached);assert(p.phpBackend);assert.match(await(await fetch('http://127.0.0.1:'+p.serverPort+'/contact.php')).text(),/Real PHP/);assert.equal(panels.filter(x=>x.type.endsWith('detached')).length,1);
+ const d=uri('another.html');const both=await Promise.all([t.openPreviewForUri(d,{viewColumn:1,preserveFocus:true}),t.openPreviewForUri(d,{viewColumn:1,preserveFocus:true})]);assert.equal(both[0],both[1]);
+ console.log('PASS 20 local files, dedup, refresh/close, stale IDs, trust, actual HTML and PHP server startup, same DM and preview placement, duplicate launch coalescing');
+ }finally{for(const s of [...t.previewSessions.values()])await t.closePreviewSession(s,true);fs.rmSync(root,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

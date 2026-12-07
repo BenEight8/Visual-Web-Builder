@@ -1,0 +1,400 @@
+  // The native pointer target is the browser's authoritative hit-test. CSS zoom,
+  // scrolling between pointerdown and click, and fragmented inline text can make
+  // a second elementsFromPoint(clientX,clientY) disagree with that actual target.
+  // Prefer the real event target, then use the geometric stack for ancestor cycling.
+  function pageCandidatesAt(x,y,nativeTarget){
+    if(NATIVE_DM)return [];
+    let stack=[];try{stack=document.elementsFromPoint(x,y)||[];}catch(err){}
+    const out=[],seen=new Set();
+    function add(el,fromNative){
+      if(!el||el.nodeType!==1||seen.has(el)||el===document.body||el===document.documentElement||isBuilder(el))return;
+      if(!selectablePageElement(el,fromNative?undefined:x,fromNative?undefined:y))return;
+      seen.add(el);out.push(el);
+    }
+    if(nativeTarget&&nativeTarget.nodeType===3)nativeTarget=nativeTarget.parentElement;
+    if(nativeTarget&&nativeTarget.nodeType===1&&!isBuilder(nativeTarget))add(nativeTarget,true);
+    stack.forEach(el=>add(el,false));
+    // Certains moteurs ne renvoient pas tous les ancêtres dans elementsFromPoint.
+    // On complète donc explicitement la chaîne pour permettre le clic répété enfant → parent.
+    if(out[0]){let p=out[0].parentElement;while(p&&p!==document.body&&p!==document.documentElement){add(p);p=p.parentElement;}}
+    return out;
+  }
+  function bodyCanvasHit(x,y){
+    if(NATIVE_DM)return null;
+    const body=document.body;if(!body||!selectablePageElement(body,x,y))return null;
+    // Ne pas confondre le fond du viewport avec une zone réellement occupée par body.
+    // Dans ce cas le bouton Body des fils d'Ariane reste disponible explicitement.
+    const children=Array.from(body.children).filter(el=>!isBuilder(el));
+    const regions=[];
+    for(const el of children){let r;try{r=pageOverlayRect(el);}catch(_){}if(r&&r.width>0&&r.height>0)regions.push(r);}
+    for(const node of Array.from(body.childNodes)){
+      if(node.nodeType!==Node.TEXT_NODE||!node.textContent.trim())continue;
+      try{const range=document.createRange();range.selectNodeContents(node);regions.push(...Array.from(range.getClientRects()));}catch(_){}
+    }
+    if(regions.some(r=>x>=r.left-8&&x<=r.right+8&&y>=r.top-8&&y<=r.bottom+8))return body;
+    // Un body volontairement coloré / encadré peut être choisi sur sa propre surface.
+    if(hasVisibleOwnPaint(body))return body;
+    return null;
+  }
+  function pageTargetAt(x,y,nativeTarget,frozenCandidates){
+    const candidates=Array.isArray(frozenCandidates)&&frozenCandidates.length
+      ?frozenCandidates.filter(el=>el&&document.contains(el)&&!isBuilder(el))
+      :pageCandidatesAt(x,y,nativeTarget);
+    if(!candidates.length)return bodyCanvasHit(x,y);
+    // A pointerdown snapshot already represents the exact target before any
+    // focus/scroll/zoom reflow. Never re-hit-test shifted text for this click.
+    if(Array.isArray(frozenCandidates)&&frozenCandidates.length)return candidates[0];
+    if(nativeTarget&&/^(BUTTON|INPUT|TEXTAREA|SELECT|A|IMG|VIDEO|CANVAS|SVG)$/.test(nativeTarget.tagName||'')&&candidates[0]===nativeTarget)return nativeTarget;
+    // Cherche prioritairement le noeud de texte sous la souris pour éviter
+    // qu'un panneau parent recouvre le choix d'un titre ou d'un span.
+    try{
+      const range=document.caretRangeFromPoint?.(x,y);
+      const textNode=range?.startContainer;
+      const textElement=textNode?.nodeType===Node.TEXT_NODE?textNode.parentElement:null;
+      if(textElement&&candidates.includes(textElement)&&directTextHit(textElement,x,y)&&selectablePageElement(textElement,x,y))return textElement;
+    }catch(_){}
+    for(const el of candidates){const candidate=meaningfulClickTarget(el,x,y);if(candidate)return candidate;}
+    return candidates[0]||null;
+  }
+  function clickTargetAt(x,y,nativeTarget,frozenCandidates){
+    const candidates=Array.isArray(frozenCandidates)&&frozenCandidates.length
+      ?frozenCandidates.filter(el=>el&&document.contains(el)&&!isBuilder(el))
+      :pageCandidatesAt(x,y,nativeTarget);
+    if(!candidates.length)return bodyCanvasHit(x,y);
+    const now=Date.now(),prev=STATE.clickCycle;let index=0;
+    if(prev&&now-prev.at<900&&Math.abs(prev.x-x)<7&&Math.abs(prev.y-y)<7){const same=prev.candidates&&prev.candidates.length===candidates.length&&prev.candidates.every(function(el,i){return el===candidates[i];});if(same)index=(prev.index+1)%candidates.length;}
+    STATE.clickCycle={x:x,y:y,at:now,candidates:candidates,index:index};return candidates[index]||candidates[0];
+  }
+  function hideHoverInfo(){if(STATE.hoverInfoTimer){clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTimer=null;}STATE.hoverInfoTarget=null;hoverInfo.classList.remove('show');hoverInfo.style.display='none';hoverInfo.setAttribute('aria-hidden','true');}
+  function hoverInfoLabel(el){let label=String(el.tagName||'element').toLowerCase();if(el.id)label+='#'+el.id;const cls=Array.from(el.classList||[]).filter(function(c){return !String(c).startsWith('__vwb_');}).slice(0,3);if(cls.length)label+='.'+cls.join('.');return label;}
+  function positionHoverBox(el){
+    if(!pageHoverValid()||!el||!document.contains(el)){hideHoverBox();return;}
+    const r=pageOverlayRect(el);
+    hoverBox.style.display='block';
+    hoverBox.style.left=r.left+'px';
+    hoverBox.style.top=r.top+'px';
+    hoverBox.style.width=r.width+'px';
+    hoverBox.style.height=r.height+'px';
+  }
+  function hideHoverBox(){hoverBox.style.display='none';}
+  function renderHoverInfo(el,x,y){
+    if(!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
+    let r,cs;try{r=pageOverlayRect(el);cs=getComputedStyle(el);}catch(_){hideHoverInfo();return;}
+    const pageX=Math.round(r.left+scrollX),pageY=Math.round(r.top+scrollY),vx=Math.round(r.left),vy=Math.round(r.top),w=Math.round(r.width),h=Math.round(r.height);const direct=explorerChildren(el).length;
+    let badges=[];const display=String(cs.display||'');if(display.includes('flex'))badges.push('Flex');if(display.includes('grid'))badges.push('Grid');if(cs.position&&cs.position!=='static')badges.push(cs.position);
+    let context='';const tag=String(el.tagName||'').toLowerCase();if(tag==='a'){try{const u=new URL(el.href,location.href);context='Lien · '+u.host+(u.pathname&&u.pathname!=='/'?u.pathname:'');}catch(_){context='Lien';}}else if(tag==='img'){context='Image · '+(el.naturalWidth||0)+'×'+(el.naturalHeight||0);}else if(tag==='input'){context='Input · '+(el.type||'text')+(el.name?' · '+el.name:'');}else if(tag==='button'){context='Bouton · '+(el.type||'button');}
+    hoverInfo.innerHTML='<div class="title">'+escapeUi(hoverInfoLabel(el))+'</div><div class="line"><b>'+w+' × '+h+' px</b><span>·</span><span>X '+pageX+' · Y '+pageY+'</span></div><div class="line"><span>Viewport '+vx+' · '+vy+'</span><span>·</span><span>'+escapeUi(display||'—')+'</span>'+(direct?'<span>· '+direct+' enfant'+(direct>1?'s':'')+'</span>':'')+'</div>'+(badges.length?'<div class="line">'+badges.map(function(b){return '<span class="badge">'+escapeUi(b)+'</span>';}).join('')+'</div>':'')+(context?'<div class="line">'+escapeUi(context)+'</div>':'');
+    hoverInfo.style.display='block';hoverInfo.classList.add('show');hoverInfo.setAttribute('aria-hidden','false');
+    const hr=hoverInfo.getBoundingClientRect(),pad=8,gap=12;let left=x+gap,top=y+gap;if(left+hr.width>innerWidth-pad)left=x-hr.width-gap;if(top+hr.height>innerHeight-pad)top=y-hr.height-gap;left=Math.max(pad,Math.min(innerWidth-hr.width-pad,left));top=Math.max(pad,Math.min(innerHeight-hr.height-pad,top));hoverInfo.style.left=left+'px';hoverInfo.style.top=top+'px';
+  }
+  function scheduleHoverInfo(target,x,y){
+    if(STATE.shiftHeld||STATE.dragging||STATE.resizing||STATE.menuResizing||(STATE.altHeld&&target&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))&&selectionTargets().some(el=>el===target||el.contains(target)))){hideHoverInfo();return;}
+    STATE.hoverInfoX=x;STATE.hoverInfoY=y;if(!target){hideHoverInfo();return;}if(STATE.hoverInfoTarget===target){if(hoverInfo.classList.contains('show'))renderHoverInfo(target,x,y);return;}
+    if(STATE.hoverInfoTimer)clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTarget=target;hoverInfo.classList.remove('show');hoverInfo.style.display='none';STATE.hoverInfoTimer=setTimeout(function(){STATE.hoverInfoTimer=null;if(STATE.hoverInfoTarget===target)renderHoverInfo(target,STATE.hoverInfoX,STATE.hoverInfoY);},280);
+  }
+  function syncHoverAt(x,y,nativeTarget){
+    if(!pageHoverValid()||!canInspect()||STATE.textEditing||STATE.lassoActive||STATE.menuResizing){clearHover();hideHoverInfo();return;}
+    const target=pageTargetAt(x,y,nativeTarget);
+    if(target!==STATE.liveHoverTarget){
+      // Ne jamais basculer display:none → block sur la même cible : cela
+      // redémarrait l'animation horaire des pointillés à chaque mouvement.
+      clearHover();
+      if(target){target.classList.add('__vwb_hover');STATE.liveHoverTarget=target;}
+    }
+    if(target)positionHoverBox(target);
+    else if(hoverBox.style.display!=='none')hideHoverBox();
+    scheduleHoverInfo(target,x,y);
+    STATE.hoveredSelected=!!(target&&selectionTargets().some(function(el){return el===target||el.contains(target)||target.contains(el);}));syncGestureAffordance();
+  }
+  // V0.8.28 : sélection géométrique uniforme, quelle que soit la direction.
+  // Shift = exhaustif (parents ET descendants) ; sinon prioriser des blocs
+  // significatifs (cartes, boutons, titres) sans emporter les grands wrappers.
+  function marqueeRect(x,y){const left=Math.min(STATE.lassoStartX,x),top=Math.min(STATE.lassoStartY,y),right=Math.max(STATE.lassoStartX,x),bottom=Math.max(STATE.lassoStartY,y);return{left:left,top:top,right:right,bottom:bottom,width:right-left,height:bottom-top};}
+  function lassoIntersects(r,er){return er.right>r.left&&er.left<r.right&&er.bottom>r.top&&er.top<r.bottom;}
+  function marqueeOverlap(r,er){return Math.max(0,Math.min(r.right,er.right)-Math.max(r.left,er.left))*Math.max(0,Math.min(r.bottom,er.bottom)-Math.max(r.top,er.top));}
+  const LASSO_SEMANTIC=/^(BUTTON|A|INPUT|SELECT|TEXTAREA|IMG|VIDEO|AUDIO|CANVAS|SVG|H[1-6]|P|LABEL|LI|ARTICLE|FIGURE|TD|TH)$/;
+  function elementsInMarquee(r,includeAll){
+    if(NATIVE_DM)return [];
+    if(r.width<2||r.height<2)return [];
+    const candidates=[],eligible=new Set(),coverage=new Map();let scanned=0;
+    // Le filtre se base toujours sur l'intersection, jamais sur le sens de la souris.
+    const all=document.body?document.body.querySelectorAll('*'):[];
+    for(const el of all){
+      if(++scanned>25000||candidates.length>=1800)break;
+      if(el===document.body||el===document.documentElement||isBuilder(el))continue;
+      if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT|HEAD|BR|SOURCE|PATH|TITLE)$/.test(el.tagName))continue;
+      let er;try{er=pageOverlayRect(el);}catch(_){continue;}
+      if(!er||er.width<1||er.height<1||er.right<=0||er.bottom<=0||er.left>=innerWidth||er.top>=innerHeight||!lassoIntersects(r,er))continue;
+      if(!selectablePageElement(el))continue;
+      const overlap=marqueeOverlap(r,er);
+      if(overlap<1)continue;
+      candidates.push(el);eligible.add(el);coverage.set(el,overlap/Math.max(1,er.width*er.height));
+    }
+    // Shift : sélection exhaustive de tous les éléments inspectables touchés,
+    // même quand un parent ET ses enfants appartiennent à la même zone.
+    if(includeAll)return candidates.slice(0,1500);
+    const descendantCount=new Map();
+    for(const el of candidates){let a=el.parentElement;while(a&&a!==document.body){if(eligible.has(a))descendantCount.set(a,(descendantCount.get(a)||0)+1);a=a.parentElement;}}
+    const accepted=[],acceptedSet=new Set();
+    for(const el of candidates){
+      const er=pageOverlayRect(el),fraction=coverage.get(el)||0;
+      const semantic=LASSO_SEMANTIC.test(el.tagName);
+      const descendants=descendantCount.get(el)||0;
+      // Les conteneurs gigantesques qui contiennent toute l'application ne
+      // constituent pas un bon choix par défaut pour un petit rectangle.
+      const viewportFraction=(er.width*er.height)/Math.max(1,innerWidth*innerHeight);
+      if(!semantic&&viewportFraction>.52&&fraction<.78)continue;
+      if(!semantic&&fraction<.055)continue;
+      // Un conteneur générique qui englobe plusieurs cartes ne doit pas voler
+      // leur sélection ; on privilégie les unités interactives.
+      if(!semantic&&descendants>=2&&/^(DIV|SECTION|MAIN|HEADER|FOOTER|NAV|ASIDE|FORM|UL|OL)$/.test(el.tagName))continue;
+      // Dans un petit rectangle précisément posé sur un texte, conserver
+      // la possibilité de choisir ce texte plutôt que sa carte entière.
+      if(semantic&&descendants>0&&fraction<.4&&er.width*er.height>r.width*r.height*2.6){
+        const isolatedChild=candidates.some(function(child){
+          if(child===el||!el.contains(child))return false;
+          const cr=pageOverlayRect(child);
+          return cr.left>=r.left&&cr.right<=r.right&&cr.top>=r.top&&cr.bottom<=r.bottom;
+        });
+        if(isolatedChild)continue;
+      }
+      let selectedAncestor=null;
+      for(let a=el.parentElement;a&&a!==document.body;a=a.parentElement){if(acceptedSet.has(a)){selectedAncestor=a;break;}}
+      if(selectedAncestor){
+        // Les enfants sont plutôt secondaires : un bouton/cadre suffisamment
+        // visé garde la priorité. Un petit rectangle permet cependant d'isoler
+        // un enfant sans sélectionner toute sa carte.
+        if(LASSO_SEMANTIC.test(selectedAncestor.tagName)||((coverage.get(selectedAncestor)||0)>.45))continue;
+        const parentRect=pageOverlayRect(selectedAncestor);
+        if((parentRect.width*parentRect.height)/(er.width*er.height)<2.5)continue;
+        acceptedSet.delete(selectedAncestor);
+        const ix=accepted.indexOf(selectedAncestor);if(ix>=0)accepted.splice(ix,1);
+      }
+      accepted.push(el);acceptedSet.add(el);
+    }
+    return accepted.slice(0,400);
+  }
+  function drawMarquee(r,includeAll,count){
+    marquee.style.display='block';marquee.dataset.mode=includeAll?'all':'balanced';
+    marquee.style.left=r.left+'px';marquee.style.top=r.top+'px';marquee.style.width=r.width+'px';marquee.style.height=r.height+'px';
+    if(r.top<32)marquee.setAttribute('data-label-below','');else marquee.removeAttribute('data-label-below');
+    marquee.firstElementChild.textContent=(includeAll?'SHIFT · TOUS LES NIVEAUX':'SÉLECTION GUIDÉE')+' · '+count+' élément'+(count===1?'':'s');
+  }
+  function renderLassoPreview(elements){
+    const fragment=document.createDocumentFragment();
+    for(const el of elements.slice(0,120)){
+      let r;try{r=pageOverlayRect(el);}catch(_){continue;}
+      const frame=document.createElement('div');frame.className='__vwb_lasso_target';
+      frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';fragment.appendChild(frame);
+    }
+    lassoPreview.replaceChildren(fragment);
+  }
+  function updateLasso(x,y){
+    if(!STATE.lassoActive)return;
+    STATE.lassoX=x;STATE.lassoY=y;
+    const r=marqueeRect(x,y),includeAll=!!STATE.lassoAllLevels;
+    const picked=elementsInMarquee(r,includeAll);
+    STATE.lassoPreview=picked;drawMarquee(r,includeAll,picked.length);renderLassoPreview(picked);
+  }
+  function scheduleLasso(x,y){
+    STATE.lassoX=x;STATE.lassoY=y;
+    if(STATE.lassoPreviewFrame)return;
+    STATE.lassoPreviewFrame=requestAnimationFrame(function(){STATE.lassoPreviewFrame=0;updateLasso(STATE.lassoX,STATE.lassoY);});
+  }
+  function hideMarquee(){
+    marquee.style.display='none';lassoPreview.replaceChildren();STATE.lassoPreview=[];
+    if(STATE.lassoPreviewFrame){cancelAnimationFrame(STATE.lassoPreviewFrame);STATE.lassoPreviewFrame=0;}
+  }
+  function cancelLasso(){if(STATE.lassoActive)STATE.suppressNextClick=true;STATE.lassoPending=false;STATE.lassoActive=false;STATE.lassoPointerId=null;document.documentElement.classList.remove('__vwb_lasso_dragging');hideMarquee();}
+  let pendingExternalUrl='';
+  function closeExternalNavDialog(){pendingExternalUrl='';externalNavDialog.classList.remove('open');externalNavDialog.setAttribute('aria-hidden','true');}
+  let addressExternalOnly=false;
+  function openExternalNavDialog(url,browserOnly=false){
+    addressExternalOnly=browserOnly;for(const name of ['inspect','browse'])externalNavDialog.querySelector('[data-action='+name+']').hidden=browserOnly;externalNavDialog.querySelector('.hint').hidden=browserOnly;externalNavDialog.querySelector('.message').textContent=browserOnly?'Cette adresse quitte le serveur de ton projet. Ouvre-la dans le navigateur intégré de VS Code ou dans ton navigateur système, sans accès aux commandes VWB.':'Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.';
+    externalNavDialog.querySelector('.native-error').hidden=true;externalNavDialog.querySelector('.native-error').textContent='';pendingExternalUrl=String(url||'');externalNavDialog.querySelector('.url').textContent=pendingExternalUrl;externalNavDialog.querySelector('.url').title=pendingExternalUrl;externalNavDialog.classList.add('open');externalNavDialog.setAttribute('aria-hidden','false');
+  }
+  externalNavDialog.querySelector('[data-action=cancel]').onclick=function(e){e.preventDefault();e.stopPropagation();closeExternalNavDialog();};
+  externalNavDialog.querySelector('[data-action=inspect]').onclick=function(e){e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;closeExternalNavDialog();try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}setVwbLoading(true,'Inspecteur web');location.assign(localNavHref(externalModeUrl('inspect',url)));};
+  externalNavDialog.querySelector('[data-action=browse]').onclick=function(e){e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;closeExternalNavDialog();try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}setVwbLoading(true,'Navigateur web');location.assign(localNavHref(externalModeUrl('browser',url)));};
+  externalNavDialog.querySelector('[data-action=browser]').onclick=async function(e){e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const result=await postJson(location.origin+(addressExternalOnly?'/__vwb/open-address':'/__vwb/open-external'),{url:url});if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur système';}else{notice.textContent='Impossible d’ouvrir le site externe · '+((result&&result.error)||'erreur inconnue');}};
+  externalNavDialog.querySelector('[data-action=native]').onclick=async function(e){
+    e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const button=this,error=externalNavDialog.querySelector('.native-error');button.disabled=true;error.hidden=true;
+    try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilise le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
+  };
+  externalNavDialog.addEventListener('pointerdown',function(e){if(e.target===externalNavDialog)closeExternalNavDialog();});
+
+  // Les points de redimensionnement recouvrent parfois le contenu à faible
+  // zoom. Ils ne doivent pas interrompre le survol du VRAI élément HTML.
+  function isOverlayResizeHandle(el){return !!(el&&el.closest&&el.closest('#__vwb_box .h,#__vwb_box .edge'));}
+  let pagePointerInside=false,hoverExitPoint=null;
+  let nativeHoverWatching=false,nativeHoverLastGeometry='',nativeHoverSerial=0;
+  function stopNativeHoverWatch(){if(!nativeHoverWatching)return;nativeHoverWatching=false;nativeHoverLastGeometry='';try{window.parent.postMessage({__vwbHost:'hover-watch-stop'},'*');}catch(_){}}
+  function reportNativeHover(e){
+    if(!IS_MAC||window.parent===window||!canInspect()||!e.isTrusted||e.pointerType&&e.pointerType!=='mouse')return;
+    const x=e.screenX,y=e.screenY,left=x-e.clientX,top=y-e.clientY,w=innerWidth,h=innerHeight;
+    if(![x,y,left,top,w,h].every(Number.isFinite)||w<=0||h<=0)return;
+    const key=[left,top,w,h].join(':');
+    // Update the actual reference point on movement, never expire an idle hover.
+    if(nativeHoverWatching&&key===nativeHoverLastGeometry&&x===reportNativeHover.x&&y===reportNativeHover.y)return;
+    nativeHoverWatching=true;nativeHoverLastGeometry=key;reportNativeHover.x=x;reportNativeHover.y=y;
+    try{window.parent.postMessage({__vwbHost:'hover-watch',serial:++nativeHoverSerial,x:x,y:y,left:left,top:top,width:w,height:h},'*');}catch(_){}
+  }
+  function clearTransientPageHover(event){if(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmReplay&&event?.isTrusted===false)return;if(navigationPreviewScroll?.owner==='dom')clearDomSearchPointerHighlight();stopNativeHoverWatch();hoverExitPoint={x:STATE.gestureX,y:STATE.gestureY};pagePointerInside=false;STATE.hoveredSelected=false;clearHover();hideHoverInfo();clearCrumbPreview();hideSmartTooltip();hideActionTooltip();if(!STATE.dragging&&!STATE.resizing){clearGestureClasses();hideGestureHint();}}
+  function pageHoverValid(){
+    // A stationary pointer is still hovering. Only actual exit signals or
+    // invalid viewport geometry invalidate it; never use an inactivity lease.
+    if(NATIVE_DM||!pagePointerInside||document.hidden)return false;
+    const x=STATE.gestureX,y=STATE.gestureY;
+    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+    const top=document.elementFromPoint(x,y);return !!top&&(!isBuilder(top)||isOverlayResizeHandle(top));
+  }
+  function notePagePointer(e){
+    if(NATIVE_DM||document.hidden||!e.isTrusted)return false;
+    if(hoverExitPoint){if(e.type!=='mousemove'&&e.relatedTarget!==null)return false;hoverExitPoint=null;}
+    const t=vwbEventTarget(e);if(isBuilder(t)&&!isOverlayResizeHandle(t)){stopNativeHoverWatch();pagePointerInside=false;clearHover();hideHoverInfo();hideGestureHint();return false;}
+    pagePointerInside=true;reportNativeHover(e);return true;
+  }
+  addEventListener('blur',clearTransientPageHover);addEventListener('pagehide',clearTransientPageHover);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTransientPageHover();});
+  for(const name of ['pointerleave','mouseleave']){document.documentElement.addEventListener(name,clearTransientPageHover);window.addEventListener(name,clearTransientPageHover);}
+  window.addEventListener('pointercancel',clearTransientPageHover,true);
+  document.addEventListener('mouseout',e=>{if(!e.relatedTarget)clearTransientPageHover(e);},true);
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearTransientPageHover(e);},true);
+  let hadDocumentFocus=document.hasFocus();
+  setInterval(()=>{const focused=document.hasFocus();if((hadDocumentFocus&&!focused)||(pagePointerInside&&!pageHoverValid()))clearTransientPageHover();hadDocumentFocus=focused;},125);
+  document.addEventListener('mouseover',function(e){if(!notePagePointer(e)||!canInspect()||STATE.textEditing||STATE.dragging||STATE.resizing||STATE.menuResizing||(isBuilder(e.target)&&!isOverlayResizeHandle(vwbEventTarget(e))))return;STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;syncHoverAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);},true);
+  document.addEventListener('mousemove',function(e){const onPage=notePagePointer(e);STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;if(!canInspect()||STATE.menuResizing){clearHover();hideHoverInfo();return;}if(STATE.lassoPending&&!STATE.dragging&&!STATE.resizing){const dx=e.clientX-STATE.lassoStartX,dy=e.clientY-STATE.lassoStartY;if(!STATE.lassoActive&&Math.hypot(dx,dy)>=6){STATE.lassoActive=true;clearHover();hideGestureHint();}if(STATE.lassoActive){e.preventDefault();scheduleLasso(e.clientX,e.clientY);return;}}if(onPage&&!STATE.dragging&&!STATE.resizing&&(!isBuilder(e.target)||isOverlayResizeHandle(vwbEventTarget(e))))syncHoverAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);if((STATE.altHeld||STATE.shiftHeld)&&!STATE.dragging&&!STATE.resizing&&gestureHint.style.display!=='none')placeGestureHint(e.clientX,e.clientY);},true);
+  document.addEventListener('mouseout',function(e){if(!isBuilder(e.target)&&e.target&&e.target.classList)e.target.classList.remove('__vwb_hover');if(!e.relatedTarget||(isBuilder(e.relatedTarget)&&!isOverlayResizeHandle(e.relatedTarget))){stopNativeHoverWatch();pagePointerInside=false;hideHoverInfo();clearHover();hideGestureHint();}},true);
+  // Après défilement la souris ne bouge pas : recalculer la cible SOUS le curseur,
+  // et non déplacer le contour bleu avec son ancien élément.
+  let hoverScrollRaf=0;
+  document.addEventListener('scroll',function(){
+    if(!pagePointerInside||hoverScrollRaf||!canInspect()||STATE.dragging||STATE.resizing||STATE.menuResizing||STATE.textEditing)return;
+    hoverScrollRaf=requestAnimationFrame(function(){
+      hoverScrollRaf=0;
+      if(!pagePointerInside)return;
+      const x=STATE.gestureX,y=STATE.gestureY;
+      if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>=innerWidth||y<0||y>=innerHeight){clearHover();hideHoverInfo();return;}
+      const top=document.elementFromPoint(x,y);
+      if(isBuilder(top)&&!isOverlayResizeHandle(top)){clearHover();hideHoverInfo();return;}
+      syncHoverAt(x,y,isBuilder(top)?null:top);
+    });
+  },true);
+  // Freeze the native hit-test BEFORE focus, scroll anchoring or a zoom-driven
+  // layout update can move the underlying form. A click uses this initial target
+  // as long as the pointer itself has not moved significantly.
+  let inspectPointerDown=null;
+  document.addEventListener('pointerdown',function(e){
+    inspectPointerDown=null;
+    if(NATIVE_DM)return;
+    if(e.button!==0||!canInspect()||STATE.textEditing||STATE.menuResizing||isBuilder(e.target))return;
+    const nativeTarget=e.composedPath?e.composedPath().find(node=>node&&node.nodeType===1&&!isBuilder(node)):e.target;
+    inspectPointerDown={x:e.clientX,y:e.clientY,at:performance.now(),nativeTarget,
+      candidates:pageCandidatesAt(e.clientX,e.clientY,nativeTarget)};
+  },true);
+  document.addEventListener('pointerdown',function(e){
+    if(NATIVE_DM||!canInspect()||STATE.textEditing||STATE.menuResizing||e.altKey||isBuilder(e.target)||e.button!==0||STATE.dragging||STATE.resizing)return;
+    cancelLasso();STATE.lassoPending=true;STATE.lassoActive=false;STATE.lassoAllLevels=!!e.shiftKey;STATE.lassoAdditive=!!(e.ctrlKey||e.metaKey);
+    STATE.lassoPointerId=e.pointerId;STATE.lassoStartX=e.clientX;STATE.lassoStartY=e.clientY;
+  },true);
+  document.addEventListener('pointermove',function(e){
+    if(!STATE.lassoPending||STATE.lassoPointerId!==e.pointerId||STATE.dragging||STATE.resizing)return;
+    const dx=e.clientX-STATE.lassoStartX,dy=e.clientY-STATE.lassoStartY;
+    if(!STATE.lassoActive&&Math.hypot(dx,dy)>=6){
+      STATE.lassoActive=true;document.documentElement.classList.add('__vwb_lasso_dragging');try{getSelection()?.removeAllRanges();}catch(_){}clearHover();hideHoverInfo();hideGestureHint();
+      // Continuer de recevoir pointerup même si la souris quitte l'élément de départ.
+      try{document.documentElement.setPointerCapture(e.pointerId);}catch(_){}
+    }
+    if(STATE.lassoActive){e.preventDefault();STATE.lassoAllLevels=!!e.shiftKey;STATE.lassoAdditive=!!(e.ctrlKey||e.metaKey);scheduleLasso(e.clientX,e.clientY);}
+  },true);
+  document.addEventListener('pointerup',function(e){
+    if(!STATE.lassoPending||STATE.lassoPointerId!==e.pointerId)return;
+    const wasActive=STATE.lassoActive,additive=!!(e.ctrlKey||e.metaKey);
+    const r=marqueeRect(e.clientX,e.clientY),includeAll=!!e.shiftKey;
+    // Calcul final synchrone : le RAF de prévisualisation peut être en retard.
+    const picked=wasActive?elementsInMarquee(r,includeAll):[];
+    cancelLasso();
+    try{if(document.documentElement.hasPointerCapture(e.pointerId))document.documentElement.releasePointerCapture(e.pointerId);}catch(_){}
+    if(!wasActive)return;
+    e.preventDefault();e.stopPropagation();STATE.suppressNextClick=true;
+    if(!picked.length){if(!additive)clearSelection('canvas');notice.textContent='Zone de sélection vide';return;}
+    setSelectionElements(picked,{append:additive,primary:picked[picked.length-1]});
+    notice.textContent=selectionTargets().length+' élément(s) sélectionné(s) · '+(includeAll?'Shift : parents + enfants':'priorité aux blocs parents')+(INSPECT_ONLY?' · lecture seule':' · édition CSS groupée');
+  },true);
+  document.addEventListener('pointercancel',function(e){if(STATE.lassoPending&&STATE.lassoPointerId===e.pointerId)cancelLasso();},true);
+  addEventListener('blur',cancelLasso);
+  // La prévisualisation change immédiatement si Shift est pressé/relâché
+  // pendant le geste, même si la souris ne bouge pas.
+  document.addEventListener('keydown',function(e){if(STATE.lassoActive&&e.key==='Shift'&&!e.repeat){STATE.lassoAllLevels=true;scheduleLasso(STATE.lassoX,STATE.lassoY);}},true);
+  document.addEventListener('keyup',function(e){if(STATE.lassoActive&&e.key==='Shift'){STATE.lassoAllLevels=false;scheduleLasso(STATE.lassoX,STATE.lassoY);}},true);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&STATE.lassoActive){e.preventDefault();e.stopImmediatePropagation();cancelLasso();}},true);
+  // Ordinary local links: wait until site handlers have run (including inline
+  // onclick/confirm), then keep the old iframe and its docks until the new one
+  // is ready. Forms, downloads, hashes and explicitly targeted links stay native.
+  window.addEventListener('click',function(e){
+    if(STATE.edit||INSPECT_ONLY||isBuilder(e.target)||e.defaultPrevented||e.button!==0)return;
+    const anchor=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!anchor)return;
+    const raw=String(anchor.getAttribute('href')||'').trim();if(!raw||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||anchor.hasAttribute('download'))return;
+    const destination=anchor.getAttribute('target')||document.querySelector('base[target]')?.getAttribute('target')||'_self';
+    if(destination.toLowerCase()!=='_self')return;
+    let parsed;try{parsed=new URL(anchor.href,location.href);}catch(_){return;}
+    if(!/^https?:$/.test(parsed.protocol))return;
+    if(parsed.origin!==location.origin){e.preventDefault();openExternalNavDialog(parsed.href);return;}
+    if(EXTERNAL_READONLY&&!PHP_PREVIEW)return;
+    if(parsed.pathname===location.pathname&&parsed.search===location.search&&(parsed.hash||raw.startsWith('#')))return;
+    // Restrict seamless navigation to documents; other resources retain native behavior.
+    if(!PHP_PREVIEW&&!/\\.html?$/i.test(parsed.pathname)&&parsed.pathname!=='/')return;
+    if(PHP_PREVIEW&&/\\.[a-z0-9]+$/i.test(parsed.pathname)&&!/\\.(?:php|html?)$/i.test(parsed.pathname))return;
+    e.preventDefault();
+    if(backgroundRefreshInProgress)return;
+    if(parsed.href===location.href){reloadVwbPage();return;}
+    void submitAddress(parsed.href);
+  });
+  document.addEventListener('click',function(e){
+    if(NATIVE_DM)return;
+    // DEV.3 : priorité stricte au geste sur les contours, même si Chromium
+    // recible le clic natif vers l'élément HTML sous le bord orange.
+    if(isGuardedResizeClick(e)){
+      STATE.suppressNextClick=false;
+      e.preventDefault();e.stopImmediatePropagation();return;
+    }
+    // V0.8.35: Alt sert exclusivement au déplacement, jamais à changer de cible.
+    // Le clic peut encore arriver si le déplacement a été refusé ou interrompu.
+    if(STATE.suppressNextClick||((STATE.edit||(PHP_PREVIEW&&INSPECT_ONLY))&&e.altKey&&!isBuilder(e.target))||STATE.dragging||STATE.resizing){
+      STATE.suppressNextClick=false;e.preventDefault();e.stopPropagation();return;
+    }
+    if(!canInspect()||STATE.menuResizing||isBuilder(e.target))return;if(STATE.textEditing&&STATE.selected&&STATE.selected.contains(e.target))return;
+    const frozen=inspectPointerDown;
+    inspectPointerDown=null;
+    const stable=!!(frozen&&performance.now()-frozen.at<2200&&
+      Math.hypot(e.clientX-frozen.x,e.clientY-frozen.y)<8);
+    e.preventDefault();e.stopPropagation();
+    const target=e.shiftKey
+      ?pageTargetAt(stable?frozen.x:e.clientX,stable?frozen.y:e.clientY,
+        stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null)
+      :clickTargetAt(stable?frozen.x:e.clientX,stable?frozen.y:e.clientY,
+        stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null);
+    if(!target){if(!e.shiftKey)clearSelection('canvas');notice.textContent='Canevas de page · aucune sélection. Glisse pour sélectionner dans toutes les directions · Shift + glissement : parents et enfants · Ctrl/Cmd + glissement : ajouter.';return;}
+    select(target,{additive:e.shiftKey,toggle:e.shiftKey});
+    if(INSPECT_ONLY)notice.textContent=PHP_PREVIEW?labelFor(target)+' · CSS local modifiable, HTML protégé.':'🌐 Lecture seule · '+labelFor(target)+' sélectionné · inspection uniquement, aucune modification possible.';
+    else if(STATE.selection.length>1)notice.textContent=STATE.selection.length+' éléments sélectionnés · ⇧ clic ajoute/retire · clic répété au même endroit remonte vers les parents.';
+  },true);
+  document.addEventListener('submit',function(e){if(!canInspect())return;e.preventDefault();e.stopPropagation();notice.textContent=INSPECT_ONLY?'Snapshot externe · formulaire neutralisé en lecture seule.':'Mode édition strict · envoi du formulaire bloqué. Désactive Édition pour tester la page normalement.';},true);
+  document.addEventListener('focusin',function(e){if(!canInspect()||STATE.textEditing||isBuilder(e.target))return;const t=e.target;if(t&&t.matches&&t.matches('input,textarea,select,button,a,[contenteditable]')){try{t.blur();}catch(_){}}},true);
+  // Same native-selection guard for HTML and rendered PHP. Never block VWB
+  // inputs, active text editing, or the site's normal reading mode.
+  function blockNativePageTextSelection(e){return canInspect()&&!STATE.textEditing&&!isBuilder(vwbEventTarget(e));}
+  document.addEventListener('selectstart',function(e){if(blockNativePageTextSelection(e))e.preventDefault();},true);
+  document.addEventListener('mousedown',function(e){if(e.button===0&&blockNativePageTextSelection(e)&&(PHP_PREVIEW||e.shiftKey)){try{getSelection()?.removeAllRanges();}catch(_){}}},true);
+  document.addEventListener('dragstart',function(e){if(!canInspect()||isBuilder(e.target))return;e.preventDefault();},true);
+  document.addEventListener('auxclick',function(e){if(!canInspect()||isBuilder(e.target))return;e.preventDefault();e.stopPropagation();},true);
+  document.addEventListener('dblclick',function(e){
+    if(isBuilder(e.target)||!canInspect()||STATE.resizing||STATE.dragging||gestureCommitting)return;
+    if(PHP_PREVIEW||e.shiftKey){if(!STATE.textEditing){e.preventDefault();e.stopPropagation();try{getSelection()?.removeAllRanges();}catch(_){}}return;}
+    if(!STATE.edit||CONFIG.textEditOnDoubleClick===false)return;
+    const hit=pageTargetAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);
+    const target=hit;
+    if(!target || /^(img|input|textarea|select|video|audio|canvas|svg)$/i.test(target.tagName)) return;
+    e.preventDefault();e.stopPropagation();STATE.clickCycle=null;select(target);startTextEdit(target);
+  },true);
+

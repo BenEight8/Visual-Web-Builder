@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../src/extension/40-panel-lifecycle.part.js'),'utf8');
+const code=src.slice(src.indexOf('function createMacHoverExitTracker'),src.indexOf('function createPreviewPanel'));
+const sandbox={};vm.createContext(sandbox);vm.runInContext(code,sandbox);
+const exits=[];const t=sandbox.createMacHoverExitTracker(id=>exits.push(id));
+const rect={id:1,x:120,y:200,left:100,top:150,width:500,height:400};
+assert(t.update(rect));t.sample(120,200);for(let i=0;i<1000;i++)t.sample(120,200);assert.deepEqual(exits,[],'no expiry');
+t.sample(900,200);t.sample(121,200);assert.deepEqual(exits,[],'one sample not enough');t.sample(900,200);t.sample(900,200);assert.deepEqual(exits,[1]);t.sample(900,200);assert.deepEqual(exits,[1]);
+assert(t.update({...rect,id:2}));t.sample(3000,4000);t.sample(3000,4000);assert.deepEqual(exits,[1],'unmatched coordinate systems fail open');t.sample(120,200);t.sample(99,200);t.sample(98,200);t.sample(98,200);assert.deepEqual(exits,[1,2]);
+const neg={id:3,x:-500,y:-100,left:-1000,top:-600,width:800,height:700};assert(t.update(neg));t.sample(-500,-100);t.sample(100,300);t.sample(100,300);assert.deepEqual(exits,[1,2,3]);
+assert(t.update({...rect,id:4}));t.sample(120,200);t.reset();t.sample(900,200);t.sample(900,200);assert.deepEqual(exits,[1,2,3]);
+assert(!t.update({...rect,width:Infinity}));assert(!t.update({...rect,id:-1}));assert(!t.update({...rect,x:5000}));
+assert(t.update({...rect,id:5}));t.sample(120,200);assert(t.update({...rect,id:6,x:150}));t.sample(700,200);t.sample(700,200);assert.deepEqual(exits,[1,2,3,6]);
+console.log('PASS native geometry: stationary, boundary, negative desktop coords, reentry/reset, invalid input, current generation');

@@ -1,0 +1,1 @@
+body{font:16px/1.6 system-ui,sans-serif;background:#f4f7fb;color:#202c40;margin:0;padding:36px}main{max-width:960px;margin:auto}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}article{background:white;border:1px solid #dce5f0;border-radius:12px;padding:20px}h2{font-size:18px}

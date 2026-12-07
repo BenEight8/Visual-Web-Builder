@@ -1,0 +1,589 @@
+  function clampTextbarPosition(left,top){
+    const w=textbar.offsetWidth||360,h=textbar.offsetHeight||36;
+    return {left:Math.max(6,Math.min(innerWidth-w-6,left)),top:Math.max(6,Math.min(innerHeight-h-6,top))};
+  }
+  function saveTextbarPosition(){
+    try{localStorage.setItem('__vwb_textbar_pos',JSON.stringify({left:parseFloat(textbar.style.left)||0,top:parseFloat(textbar.style.top)||0}));}catch(_){}
+  }
+  function loadTextbarPosition(){
+    try{const p=JSON.parse(localStorage.getItem('__vwb_textbar_pos')||'null');if(p&&Number.isFinite(p.left)&&Number.isFinite(p.top))return clampTextbarPosition(p.left,p.top);}catch(_){}return null;
+  }
+  // DEV.6 hotfix : la barre flottante doit recevoir les événements elle-même,
+  // puis garder le drag même si le pointeur quitte la petite poignée.
+  function finishTextbarDrag(e){
+    if(!textDragState)return;
+    if(e&&e.pointerId!==undefined&&e.pointerId!==textDragState.pointerId)return;
+    const id=textDragState.pointerId;
+    textDragState=null;STATE.textbarDragging=false;textbar.classList.remove('dragging');
+    saveTextbarPosition();
+    try{if(textDrag.hasPointerCapture(id))textDrag.releasePointerCapture(id);}catch(_){}
+  }
+  textDrag.addEventListener('pointerdown',function(e){
+    if(!STATE.textEditing||e.button!==0||textDragState)return;
+    e.preventDefault();e.stopPropagation();
+    const r=textbar.getBoundingClientRect();
+    textDragState={pointerId:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};
+    STATE.textbarDragging=true;STATE.textbarManual=true;
+    textbar.classList.add('dragging');
+    try{textDrag.setPointerCapture(e.pointerId);}catch(_){}
+  });
+  function moveTextbarDrag(e){
+    if(!textDragState||!STATE.textbarDragging||e.pointerId!==textDragState.pointerId)return;
+    if(e.pointerType==='mouse'&&e.buttons===0){finishTextbarDrag(e);return;}
+    e.preventDefault();
+    const p=clampTextbarPosition(textDragState.left+(e.clientX-textDragState.x),textDragState.top+(e.clientY-textDragState.y));
+    textbar.style.left=p.left+'px';textbar.style.top=p.top+'px';
+  }
+  document.addEventListener('pointermove',moveTextbarDrag,true);
+  window.addEventListener('pointerup',finishTextbarDrag,true);
+  window.addEventListener('pointercancel',finishTextbarDrag,true);
+  window.addEventListener('blur',function(){finishTextbarDrag();});
+  textDrag.addEventListener('dblclick',function(e){
+    e.preventDefault();e.stopPropagation();finishTextbarDrag();
+    STATE.textbarManual=false;
+    try{localStorage.removeItem('__vwb_textbar_pos');}catch(_){}
+    updateTextbar(true);
+  });
+  textbar.querySelectorAll('[data-cmd]').forEach(function(btn){btn.setAttribute('aria-pressed','false');btn.addEventListener('pointerdown',function(e){if(STATE.textEditing)e.preventDefault();});btn.onclick=function(){formatText(btn.dataset.cmd);};});
+  textbar.querySelector('#__vwb_text_save').onclick=saveTextEdit;
+  textbar.querySelector('#__vwb_text_cancel').onclick=cancelTextEdit;
+
+  function hideGestureHint(){gestureHint.style.display='none';gestureHint.querySelector('.keys').textContent='';gestureHint.querySelector('.detail').textContent='';}
+  function placeGestureHint(x,y){const pad=12;gestureHint.style.display='flex';const r=gestureHint.getBoundingClientRect();let left=Math.min(innerWidth-r.width-8,Math.max(8,x+pad));let top=Math.min(innerHeight-r.height-8,Math.max(8,y+pad));gestureHint.style.left=left+'px';gestureHint.style.top=top+'px';}
+  function showGestureHint(keys,detail,x,y){gestureHint.querySelector('.keys').textContent=keys;gestureHint.querySelector('.detail').textContent=detail;gestureHint.classList.toggle('blocked',detail.startsWith('Déplacement indisponible'));placeGestureHint(Number.isFinite(x)?x:STATE.gestureX,Number.isFinite(y)?y:STATE.gestureY);}
+  function cornerName(c){return ({tl:'coin haut gauche',tr:'coin haut droit',bl:'coin bas gauche',br:'coin bas droit',t:'bord haut',b:'bord bas',l:'bord gauche',r:'bord droit'})[c]||'contour';}
+  function clearGestureClasses(){
+    document.querySelectorAll('.__vwb_move_ready,.__vwb_move_dragging,.__vwb_resize_target').forEach(function(el){el.classList.remove('__vwb_move_ready','__vwb_move_dragging','__vwb_resize_target');});
+    box.classList.remove('__vwb_resize_ready');
+    // Ne jamais effacer l'éclairage verrouillé d'une poignée active pendant
+    // qu'un autre rafraîchissement de survol relance syncGestureAffordance().
+    if(!STATE.resizing)box.querySelectorAll('.h,.edge').forEach(function(h){h.classList.remove('__vwb_handle_hot');});
+  }
+  function gestureRootBlocked(){return !!(STATE.selected&&/^(HTML|BODY)$/i.test(STATE.selected.tagName||''));}
+  function syncGestureAffordance(){
+    document.documentElement.classList.toggle('__vwb_alt_move',!!(STATE.altHeld||STATE.dragging)&&!STATE.resizing);
+    document.documentElement.classList.toggle('__vwb_alt_dragging',!!STATE.dragging);
+    document.documentElement.classList.remove('__vwb_alt_grab');
+    clearGestureClasses();
+    const targets=selectionTargets();
+    const one=targets.length===1;
+    box.classList.toggle('__vwb_resize_interactive',!!(canVisualGesture()&&!STATE.textEditing&&STATE.selected&&document.contains(STATE.selected)&&one&&!gestureRootBlocked()));
+    if(!canInspect()||STATE.textEditing||(!STATE.dragging&&!STATE.resizing&&!pageHoverValid())){hideGestureHint();return;}
+    // Shift doit identifier l'élément survolé même sans sélection préalable.
+    if(STATE.shiftHeld&&!STATE.altHeld&&!STATE.dragging&&!STATE.resizing){
+      hideHoverInfo();
+      const hovered=pageTargetAt(STATE.gestureX,STATE.gestureY);
+      if(hovered&&!isBuilder(hovered)){
+        const label=labelFor(hovered);
+        const node=hovered.getAttribute('data-vwb-node')||'';
+        const identifier=hovered.id?' · ID #'+hovered.id:(node?' · HTML '+node:' · JS dynamique');
+        const chosen=selectionTargets().includes(hovered);
+        showGestureHint('⇧',(chosen?'Cliquer pour retirer de la sélection : ':'Cliquer pour ajouter à la sélection : ')+label+identifier,STATE.gestureX,STATE.gestureY);
+      }else hideGestureHint();
+      return;
+    }
+    if(!STATE.selected||!document.contains(STATE.selected)){hideGestureHint();const hovered=pageTargetAt(STATE.gestureX,STATE.gestureY);if(hovered)scheduleHoverInfo(hovered,STATE.gestureX,STATE.gestureY);return;}
+    if(STATE.dragging){
+      targets.forEach(function(el){el.classList.add('__vwb_move_dragging');});
+      return;
+    }
+    if(STATE.resizing){box.classList.add('__vwb_resize_ready');STATE.selected.classList.add('__vwb_resize_target');return;}
+    const target=pageTargetAt(STATE.gestureX,STATE.gestureY);
+    const exactSelected=!!(target&&targets.includes(target));
+    const hoveredMember=!!(target&&targets.some(function(el){return el===target||el.contains(target);}));
+    STATE.hoveredSelected=hoveredMember;
+    if(STATE.altHeld){
+      // Only replace the normal tooltip when a real movement hint applies.
+      if(hoveredMember&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))){hideHoverInfo();}
+      if(hoveredMember&&canVisualGesture()&&!gestureRootBlocked()){
+        targets.filter(function(el){return el===target||el.contains(target);}).forEach(function(el){el.classList.add('__vwb_move_ready');});
+        document.documentElement.classList.add('__vwb_alt_grab');
+        showGestureHint(IS_MAC?'⌥':'Alt',one?'Glisser pour déplacer '+labelFor(STATE.selected):'Glisser pour déplacer '+targets.length+' éléments',STATE.gestureX,STATE.gestureY);
+      }else if(hoveredMember&&gestureRootBlocked()){
+        showGestureHint(IS_MAC?'⌥':'Alt','Le canevas racine ne peut pas être déplacé',STATE.gestureX,STATE.gestureY);
+      }else if(hoveredMember&&PHP_PREVIEW&&phpGestureBlockReason()){
+        showGestureHint(IS_MAC?'⌥':'Alt','Déplacement indisponible : '+phpGestureBlockReason(),STATE.gestureX,STATE.gestureY);
+      }else {hideGestureHint();if(target)scheduleHoverInfo(target,STATE.gestureX,STATE.gestureY);}
+      return;
+    }
+    hideGestureHint();
+    if(target&&!isBuilder(target))scheduleHoverInfo(target,STATE.gestureX,STATE.gestureY);
+  }
+
+  document.addEventListener('keydown', function(e){
+    // Les menus ouverts gèrent leurs propres touches ; aucune sélection ou
+    // édition globale ne doit interférer avec leur navigation au clavier.
+    if(pageMenu.classList.contains('open')||domSearchPanel.classList.contains('open'))return;
+    if(root.classList.contains('__vwb_narrow'))return; // Protection : aucun raccourci d'édition actif en aperçu étroit.
+    const wasAlt=STATE.altHeld,wasShift=STATE.shiftHeld;STATE.altHeld=!!e.altKey;STATE.shiftHeld=!!e.shiftKey;if(wasAlt!==STATE.altHeld||wasShift!==STATE.shiftHeld)syncGestureAffordance();
+    // Éviter que Alt seul détourne le focus vers un menu système lorsque possible.
+    if(e.key==='Alt'&&canInspect()&&vwbKeyboardPageSurface(e))e.preventDefault();
+    const inForm=vwbKeyboardTextTarget(e);
+    const pageShortcut=vwbKeyboardPageSurface(e);
+    if(STATE.textEditing){
+      if(e.key==='Escape'){e.preventDefault();cancelTextEdit();return;}
+      if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveTextEdit();return;}
+      if(e.key==='Tab'){
+        e.preventDefault();e.stopPropagation();
+        if(!e.shiftKey){insertTextIndent();notice.textContent='Édition texte · Tab = 4 espaces · '+(IS_MAC?'⌘Entrée':'Ctrl+Entrée')+' pour enregistrer';}
+        return;
+      }
+      return;
+    }
+    if(externalNavDialog.classList.contains('open')){
+      if(e.key==='Escape'){e.preventDefault();closeExternalNavDialog();return;}
+      return;
+    }
+    if(confirmDialog.classList.contains('open')){
+      if(e.key==='Escape'){e.preventDefault();resolveDeleteConfirm(false);return;}
+      if(e.key==='Enter'){e.preventDefault();resolveDeleteConfirm(true);return;}
+      return;
+    }
+    const targetInBuilder=isBuilder(e.target)||confirmDialog.contains(e.target);
+    const altB=e.altKey&&!e.ctrlKey&&!e.metaKey&&((e.code||'')==='KeyB'||e.key.toLowerCase()==='b');
+    const navBackKey=(e.altKey&&e.key==='ArrowLeft')||(IS_MAC&&e.metaKey&&!e.shiftKey&&e.code==='BracketLeft');
+    const navForwardKey=(e.altKey&&e.key==='ArrowRight')||(IS_MAC&&e.metaKey&&!e.shiftKey&&e.code==='BracketRight');
+    if(pageShortcut&&!targetInBuilder&&navBackKey){e.preventDefault();goNav(-1);return;}
+    if(pageShortcut&&!targetInBuilder&&navForwardKey){e.preventDefault();goNav(1);return;}
+    if(altB&&!inForm&&!vwbKeyboardModalOpen()){e.preventDefault();if(STATE.hidden)showVwbAnimated();else hideVwbAnimated();return;}
+    if(!STATE.edit){
+      if(PHP_PREVIEW&&INSPECT_ONLY&&e.key==='Escape'&&pageShortcut&&!STATE.lassoActive&&!STATE.searchOpen&&!historyPopup.classList.contains('open')&&!crumbMenu.classList.contains('open')){e.preventDefault();clearSelection('escape');}
+      return;
+    }
+    const deleteKey=e.key==='Backspace'||e.key==='Delete';
+    if(deleteKey&&pageShortcut&&STATE.selected&&!pageMenu.classList.contains('open')&&!domSearchPanel.classList.contains('open')&&!searchPanel.classList.contains('open')&&!historyPopup.classList.contains('open')&&!crumbMenu.classList.contains('open')){
+      e.preventDefault();e.stopPropagation();requestDeleteSelected('keyboard');return;
+    }
+    if(pageShortcut && (e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='z'){
+      e.preventDefault(); performHistory(e.shiftKey?'redo':'undo'); return;
+    }
+    if(pageShortcut && !IS_MAC && e.ctrlKey && e.key.toLowerCase()==='y'){
+      e.preventDefault(); performHistory('redo'); return;
+    }
+    if(e.key==='Escape'&&pageShortcut&&!STATE.lassoActive){e.preventDefault();clearSelection('escape');}
+  },true);
+  document.addEventListener('keyup',function(e){const wasAlt=STATE.altHeld,wasShift=STATE.shiftHeld;STATE.altHeld=!!e.altKey;STATE.shiftHeld=!!e.shiftKey;if(wasAlt!==STATE.altHeld||wasShift!==STATE.shiftHeld)syncGestureAffordance();},true);
+  addEventListener('blur',function(){if(STATE.altHeld||STATE.shiftHeld){STATE.altHeld=false;STATE.shiftHeld=false;syncGestureAffordance();}},true);
+  addEventListener('blur',function(){STATE.altHeld=false;STATE.shiftHeld=false;STATE.hoveredSelected=false;if(!STATE.dragging&&!STATE.resizing){clearGestureClasses();hideGestureHint();}});
+
+  const resizeHandle=root.querySelector('#__vwb_resize_handle'),drawer=root.querySelector('#__vwb_drawer');
+  const widthGrip=document.createElement('button');widthGrip.type='button';widthGrip.id='__vwb_width_grip';widthGrip.setAttribute('aria-label','Ajuster la largeur du panneau · double-clic pour réinitialiser');widthGrip.setAttribute('data-vwb-action-tip','Glisser pour ajuster la largeur · double-clic pour réinitialiser');widthGrip.appendChild(document.createElement('span'));root.appendChild(widthGrip);
+  let widthDrag=null,widthResetTimer=0,widthGripPointer=null,widthGripApproach=null,widthGripFrame=0;
+  // One fixed-duration approach; moving targets never restart the clock.
+  function updateWidthGripMarker(){
+    if(!widthGripPointer)return;
+    const rect=widthGrip.getBoundingClientRect();
+    if(rect.height<=0)return;
+    const {half,influence,target}=(${vwbGripMarkerMath.toString()})(rect,widthGripPointer.x,widthGripPointer.y,!!widthDrag);
+    widthGrip.style.setProperty('--vwb-grip-proximity',String(influence));
+    let offset=target;
+    if(widthGripApproach){
+      const progress=Math.min(1,Math.max(0,(performance.now()-widthGripApproach.start)/160));
+      offset=widthGripApproach.from+(target-widthGripApproach.from)*(1-Math.pow(1-progress,3));
+      if(progress>=1)widthGripApproach=null;
+      else if(!widthGripFrame)widthGripFrame=requestAnimationFrame(()=>{widthGripFrame=0;updateWidthGripMarker();});
+    }
+    offset=Math.max(half-rect.height/2,Math.min(rect.height/2-half,offset));
+    const value=offset+'px';
+    if(widthGrip.style.getPropertyValue('--vwb-grip-offset')!==value)widthGrip.style.setProperty('--vwb-grip-offset',value);
+  }
+  function finishWidthGripApproach(){widthGripApproach=null;if(widthGripFrame)cancelAnimationFrame(widthGripFrame);widthGripFrame=0;}
+  function trackWidthGrip(e){
+    if(!widthGripPointer&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      const r=widthGrip.getBoundingClientRect(),m=widthGrip.firstElementChild.getBoundingClientRect();
+      const from=m.top+m.height/2-(r.top+r.height/2);
+      widthGrip.style.setProperty('--vwb-grip-offset',from+'px');
+      widthGripApproach={from,start:performance.now()};
+    }
+    widthGripPointer={x:e.clientX,y:e.clientY};widthGrip.classList.add('tracking');updateWidthGripMarker();
+  }
+  function resetWidthGripMarker(){finishWidthGripApproach();widthGripPointer=null;widthGrip.classList.remove('tracking');widthGrip.style.removeProperty('--vwb-grip-offset');widthGrip.style.removeProperty('--vwb-grip-proximity');}
+  // Observe proximity without intercepting page/panel clicks. Only the marker's
+  // narrow physical hitbox receives pointerdown (or pointer capture during drag).
+  function nearWidthGrip(x,y){
+    if(STATE.hidden||root.classList.contains('__vwb_transitioning')||root.classList.contains('__vwb_narrow'))return false;
+    const r=widthGrip.getBoundingClientRect();return r.height>0&&x>=r.left-52&&x<=r.right+52&&y>=r.top&&y<=r.bottom;
+  }
+  document.addEventListener('pointermove',function(e){
+    if(widthDrag||e.pointerType==='touch'||dmMirror)return;
+    if(nearWidthGrip(e.clientX,e.clientY))trackWidthGrip(e);
+    else if(widthGripPointer)resetWidthGripMarker();
+  },{capture:true,passive:true});
+  document.documentElement.addEventListener('pointerleave',()=>{if(!widthDrag)resetWidthGripMarker();});
+
+  function panelWidthLimit(){return Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth)-6);}
+  function setPanelPreferredWidth(value,detached=false){const max=detached?16384:panelWidthLimit();panelPreferredWidth=Math.round(Math.max(Math.min(560,max),Math.min(max,value)));root.style.setProperty('--vwb-panel-width',panelPreferredWidth+'px');widthGrip.setAttribute('aria-label','Ajuster la largeur du panneau · '+panelPreferredWidth+' px · double-clic pour réinitialiser');try{localStorage.setItem('__vwb_panel_width_v1',String(panelPreferredWidth));}catch(_){}positionZoomDock();requestCategoryCenter();}
+  widthGrip.addEventListener('pointerdown',e=>{if(e.button!==0||!widthGrip.firstElementChild.contains(e.target)||STATE.menuResizing||STATE.hidden||STATE.textEditing||STATE.dragging||STATE.resizing)return;e.preventDefault();e.stopPropagation();trackWidthGrip(e);finishWidthGripApproach();updateWidthGripMarker();const visibleWidth=root.getBoundingClientRect().width;clearTimeout(widthResetTimer);root.classList.remove('__vwb_width_resetting');root.style.setProperty('--vwb-panel-width',visibleWidth+'px');hideActionTooltip();closeCategoryTip();widthDrag={id:e.pointerId,x:e.clientX,width:root.getBoundingClientRect().width};widthGrip.classList.add('dragging');root.classList.add('__vwb_width_dragging');try{if(!dmReplay)widthGrip.firstElementChild.setPointerCapture(e.pointerId);}catch(_){}});
+  widthGrip.addEventListener('pointermove',e=>{if(!widthDrag||widthDrag.id!==e.pointerId)return;e.preventDefault();setPanelPreferredWidth(widthDrag.width+2*(widthDrag.x-e.clientX));trackWidthGrip(e);});
+  function endWidthDrag(e){
+    if(!widthDrag)return;
+    if(e&&e.pointerId!==undefined&&e.pointerId!==widthDrag.id)return;
+    widthDrag=null;widthGrip.classList.remove('dragging');root.classList.remove('__vwb_width_dragging');followZoomDock(300);
+    const rect=widthGrip.getBoundingClientRect();
+    if(e&&e.type==='pointerup')widthGripPointer={x:e.clientX,y:e.clientY};
+    const p=widthGripPointer;
+    if(!p||!e||e.type==='pointercancel'||e.type==='blur'||!nearWidthGrip(p.x,p.y))resetWidthGripMarker();else updateWidthGripMarker();
+  }
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])widthGrip.addEventListener(name,endWidthDrag);
+  window.addEventListener('blur',e=>{endWidthDrag(e);resetWidthGripMarker();});
+  // Measure the toolbar without the optional CSS search field. Opening a
+  // search must not push the breadcrumbs into a new row by itself.
+  function headerLayoutMetrics(){return (${vwbHeaderLayoutMetrics.toString()})(root,searchControl,searchToggle,EXTERNAL_READONLY&&!PHP_PREVIEW);}
+  function syncHeaderLayout(){
+    const m=headerLayoutMetrics();if(!m)return;
+    root.classList.toggle('__vwb_header_wrap',m.wrap);
+    root.classList.toggle('__vwb_header_stack',m.stack);
+    syncSearchPlacement(m);
+    if(domSearchPanel.classList.contains('open'))positionDomSearch();
+  }
+  function syncPanelWidthLayout(){const max=panelWidthLimit();const cssMax=max+'px';if(root.style.getPropertyValue('--vwb-panel-viewport')!==cssMax)root.style.setProperty('--vwb-panel-viewport',cssMax);const w=root.offsetWidth;if(w){root.classList.toggle('__vwb_width_compact',w<=900);root.classList.toggle('__vwb_width_small',w<=680);const edge=root.getBoundingClientRect().left;const inside=edge<9;widthGrip.classList.toggle('at-limit',inside);widthGrip.classList.toggle('inside',inside);updateWidthGripMarker();syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();}}
+  if(typeof ResizeObserver==='function'){const widthObserver=new ResizeObserver(syncPanelWidthLayout);widthObserver.observe(root);}
+  const headerTrail=root.querySelector('#__vwb_breadcrumbs');
+  let headerLayoutFrame=0;
+  function requestHeaderLayout(){if(headerLayoutFrame)return;headerLayoutFrame=requestAnimationFrame(()=>{headerLayoutFrame=0;syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();});}
+  const headerMutation=new MutationObserver(requestHeaderLayout);
+  headerMutation.observe(headerTrail,{childList:true,subtree:true,characterData:true});
+  if(EXTERNAL_READONLY&&!PHP_PREVIEW)headerMutation.observe(root.querySelector('#__vwb_source'),{childList:true,subtree:true,characterData:true});
+  if(typeof ResizeObserver==='function'){const headerObserver=new ResizeObserver(requestHeaderLayout);headerObserver.observe(root.querySelector('#__vwb_actions'));headerObserver.observe(root.querySelector('#__vwb_brand'));}
+  window.addEventListener('resize',syncPanelWidthLayout,{passive:true});requestAnimationFrame(syncPanelWidthLayout);
+  function resetPanelWidth(){clearTimeout(widthResetTimer);root.classList.add('__vwb_width_resetting');void root.offsetWidth;setPanelPreferredWidth(panelWidthDefault);followZoomDock(420);widthResetTimer=setTimeout(()=>{root.classList.remove('__vwb_width_resetting');syncPanelWidthLayout();positionZoomDock();},420);}
+  widthGrip.addEventListener('dblclick',e=>{const r=widthGrip.firstElementChild.getBoundingClientRect();if(dmReplay?!widthGrip.firstElementChild.contains(e.target):e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;e.preventDefault();e.stopPropagation();resetPanelWidth();});
+  widthGrip.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','Enter'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Home'||e.key==='Enter')resetPanelWidth();else setPanelPreferredWidth(root.getBoundingClientRect().width+(e.key==='ArrowLeft'?40:-40));});
+  // DEV.28 – Molette strictement limitée à la surface sous le pointeur.
+  // La page conserve sa propre molette hors des surfaces VWB. Une zone non
+  // défilante du bandeau VWB redirige la molette vers son tiroir principal.
+  // Ne pas remplacer le scroll natif dans les listes, champs et panneaux :
+  // leur inertie, leur éventuel défilement horizontal et leur focus sont préservés.
+  const VWB_WHEEL_SURFACES = [
+    '#__vwb_shell', '#__vwb_search_panel', '#__vwb_dom_search_panel',
+    '#__vwb_children_panel', '#__vwb_page_menu', '#__vwb_crumb_menu',
+    '#__vwb_history_popup', '#__vwb_smart_menu',
+    '#__vwb_link_panel', '#__vwb_textbar', '#__vwb_external_nav',
+    '#__vwb_confirm', '#__vwb_zoom_dock', '#__vwb_url_dock',
+    '#__vwb_statusbar', '#__vwb_fab'
+  ].join(',');
+  function vwbWheelScrollInfo(node,axis){
+    if(!(node instanceof Element))return null;
+    const style=getComputedStyle(node);
+    const overflow=axis==='x'?style.overflowX:style.overflowY;
+    if(overflow!=='auto'&&overflow!=='scroll')return null;
+    const max=Math.max(0,(axis==='x'?node.scrollWidth-node.clientWidth:node.scrollHeight-node.clientHeight));
+    return max>1?{node:node,max:max,pos:axis==='x'?node.scrollLeft:node.scrollTop}:null;
+  }
+  document.addEventListener('wheel',function(event){
+    const deep=vwbEventTarget(event);const target=deep instanceof Element?deep:deep&&deep.parentElement;
+    const surface=target&&target.closest(VWB_WHEEL_SURFACES);
+    if(!surface||event.defaultPrevented||event.ctrlKey||event.metaKey)return;
+    // Le champ numérique focalisé conserve son réglage via roulette.
+    if(CONFIG.enableWheelAdjust!==false&&target===(vwbUiMount.activeElement||document.activeElement)&&
+       target.matches('input[data-role="number"]')&&/^-?(?:\d+\.?\d*|\.\d+)$/.test(target.value.trim()))return;
+    const horizontal=Math.abs(event.deltaX)>Math.abs(event.deltaY)||
+      (event.shiftKey&&event.deltaX===0&&event.deltaY!==0);
+    const axis=horizontal?'x':'y';
+    const raw=horizontal?(Math.abs(event.deltaX)>Math.abs(event.deltaY)?event.deltaX:event.deltaY):event.deltaY;
+    if(!raw)return;
+    let hasScrollArea=false;
+    for(let node=target;node;node=node.parentElement){
+      const scroll=vwbWheelScrollInfo(node,axis);
+      if(scroll){
+        hasScrollArea=true;
+        // Défilement natif à l'intérieur de VWB ; overscroll CSS isole sa limite.
+        if(raw<0&&scroll.pos>1 || raw>0&&scroll.pos<scroll.max-1)return;
+      }
+      if(node===surface)break;
+    }
+    // Si la souris est sur le bandeau ou le pied de VWB, le tiroir reçoit
+    // la molette, même si le bandeau lui-même n'est pas défilant.
+    if(!hasScrollArea&&surface.id==='__vwb_shell'&&axis==='y'&&
+       !root.classList.contains('collapsed')&&drawer.getClientRects().length){
+      const factor=event.deltaMode===1?16:event.deltaMode===2?drawer.clientHeight:1;
+      event.preventDefault();
+      drawer.scrollTop+=raw*factor;
+      return;
+    }
+    // Limite d'un panneau, menu, onglet ou panneau replié : jamais la page.
+    event.preventDefault();
+  },{capture:true,passive:false});
+  // DEV.6 : le rebond agit sur la HAUTEUR visible du panneau, non sur le trait de la poignée.
+  // La hauteur persistée reste séparée du dépassement visuel temporaire.
+  let resizeStartX=0,resizeStartY=0,resizeStartH=0,resizeMoved=false,resizeGesture=0,resizeWasCollapsed=false;
+  let resizePointerId=null,resizeCaptureHost=null,resizeLastClientX=0,resizeLastClientY=0;
+  let lastHandleClickAt=0,lastHandleClickX=0,lastHandleClickY=0;
+  const MENU_DRAG_TOLERANCE=4, MENU_DOUBLE_CLICK_DELAY=1000;
+  const MENU_MIN_HEIGHT=86, MENU_GESTURE_THRESHOLD=40;
+  let resizeReleaseArmed=false,handleClickGlowTimer=null;
+  function clearHandleClickGlow(){
+    if(handleClickGlowTimer!==null){clearTimeout(handleClickGlowTimer);handleClickGlowTimer=null;}
+    resizeHandle.classList.remove('__vwb_click_glow');
+  }
+  function showHandleClickGlow(){
+    clearHandleClickGlow();
+    resizeHandle.classList.add('__vwb_click_glow');
+    handleClickGlowTimer=setTimeout(function(){
+      handleClickGlowTimer=null;
+      resizeHandle.classList.remove('__vwb_click_glow');
+    },MENU_DOUBLE_CLICK_DELAY);
+  }
+  let panelElastic=0,panelElasticTimer=0;
+  function clearElasticSpring(){
+    if(panelElasticTimer){clearTimeout(panelElasticTimer);panelElasticTimer=0;}
+    root.classList.remove('__vwb_elastic_spring');
+  }
+  function setPanelElastic(pixels){
+    const elastic=Math.max(0,Math.min(16,pixels));
+    panelElastic=elastic;
+    root.classList.toggle('__vwb_panel_elastic',elastic>.01);
+    root.style.setProperty('--vwb-panel-elastic',elastic.toFixed(2)+'px');
+    if(!resizeWasCollapsed){
+      const extra=sharedDrawerChromeOffset();
+      sharedDrawer.style.height=Math.max(1,sharedDrawerHeight+extra-elastic).toFixed(2)+'px';
+    }
+  }
+  function resetPanelElastic(spring){
+    const current=panelElastic;
+    if(!current)return;
+    clearElasticSpring();
+    if(vwbUiHost.classList.contains('__vwb_dm_mirror'))spring=false;
+    if(spring)root.classList.add('__vwb_elastic_spring');
+    panelElastic=0;
+    root.style.setProperty('--vwb-panel-elastic','0px');
+    if(!resizeWasCollapsed){
+      const extra=sharedDrawerChromeOffset();
+      sharedDrawer.style.height=(sharedDrawerHeight+extra)+'px';
+    }
+    if(spring){
+      panelElasticTimer=setTimeout(function(){
+        panelElasticTimer=0;root.classList.remove('__vwb_elastic_spring','__vwb_panel_elastic');
+      },340);
+    }else root.classList.remove('__vwb_panel_elastic');
+  }
+  function syncResizeGesture(excess){
+    // 1 à 39 px = rebond au relâchement, même après un aller-retour au-delà de 40.
+    const distance=Math.max(0,excess);
+    resizeGesture=Math.min(MENU_GESTURE_THRESHOLD,distance);
+    resizeReleaseArmed=distance>=MENU_GESTURE_THRESHOLD;
+    resizeHandle.classList.toggle('gesture-armed',resizeReleaseArmed);
+  }
+  function beginMenuResize(e,captureOnDocument){
+    if(e.button!==0||resizePointerId!==null)return;
+    e.preventDefault();e.stopPropagation();
+    resizePointerId=e.pointerId;
+    STATE.menuResizing=true;resizeMoved=false;resizeGesture=0;resizeReleaseArmed=false;
+    document.documentElement.classList.add('__vwb_menu_grabbing');
+    vwbUiHost.classList.add('__vwb_menu_grabbing');
+    resizeHandle.classList.add('__vwb_grip_pressed','dragging');
+    // DEV.4 : verrouiller l'état visuel dès pointerdown, sans attendre 4 px.
+    // Une sortie latérale de la zone de 12 px ne doit pas ouvrir la main.
+    // Survol HTML et info-bulle d'inspection exclusifs : la poignée VWB
+    // ne doit JAMAIS montrer un élément de la page derrière elle.
+    clearHover();hideHoverInfo();hideHoverBox();
+    // Allow a new grip gesture even if the previous collapse/expand is still
+    // animating. Finish that state synchronously rather than ignoring the grip.
+    // The drag then uses the state that the user sees on the button.
+    if(STATE.collapseAnimation)setCollapsed(!!STATE.collapsedTarget,false);
+    resizeWasCollapsed=root.classList.contains('collapsed');
+    clearHandleClickGlow();clearElasticSpring();resetPanelElastic(false);
+    resizeStartX=e.clientX;resizeStartY=e.clientY;
+    resizeLastClientX=e.clientX;resizeLastClientY=e.clientY;
+    // Avant tout changement, capturer la hauteur réellement peinte, hors chrome OFF.
+    const actualHeight=sharedDrawer.getBoundingClientRect().height;
+    const offChrome=sharedDrawerChromeOffset();
+    resizeStartH=(!resizeWasCollapsed&&actualHeight>0)?Math.max(MENU_MIN_HEIGHT,actualHeight-offChrome):sharedDrawerHeight;
+    if(!resizeWasCollapsed&&Math.abs(resizeStartH-sharedDrawerHeight)>1){
+      sharedDrawerHeight=resizeStartH;syncSharedDrawerHeight();
+    }
+    resizeHandle.classList.remove('gesture-armed');
+    // The grip moves (and changes CSS display) during collapse/expand. Capturing
+    // on it intermittently loses a drag in Chromium/WebKit. DocumentElement
+    // stays mounted and stationary for the entire gesture, including re-grabs.
+    resizeCaptureHost=document.documentElement;
+    try{if(!dmReplay)resizeCaptureHost.setPointerCapture(e.pointerId);}catch(_){}
+    // Actualise le libellé/position en conservant « show » si la bulle était
+    // déjà visible : aucune deuxième animation d'apparition à pointerdown.
+    placeResizeTooltip();
+  }
+  resizeHandle.addEventListener('pointerdown',beginMenuResize);
+  // DEV.27 : un geste sur la poignée ne doit jamais activer l'élément HTML
+  // situé dessous, même si le clic natif est émis sur documentElement après
+  // setPointerCapture(), ou si le panneau bouge pendant le double-clic.
+  let gripGestureGuard=null;
+  function armGripGestureGuard(e){
+    gripGestureGuard={pointerId:e.pointerId,x:e.clientX,y:e.clientY,
+      lastX:e.clientX,lastY:e.clientY,until:performance.now()+1600};
+  }
+  resizeHandle.addEventListener('pointerdown',function(e){
+    if(e.button===0&&resizePointerId===e.pointerId)armGripGestureGuard(e);
+  });
+  function gripGuardApplies(e){
+    const g=gripGestureGuard;
+    if(!g||performance.now()>g.until){gripGestureGuard=null;return false;}
+    if(e.button!==0)return false;
+    // Les événements clavier (detail=0) ne sont jamais des clics de poignée.
+    if((e.type==='click'||e.type==='dblclick')&&e.detail===0)return false;
+    const target=vwbEventTarget(e);
+    if(target===resizeHandle||(target instanceof Node&&resizeHandle.contains(target)))return true;
+    // Si Chromium redirige le clic vers la page, seule la position du pointeur
+    // pendant le geste est autorisée, pas les autres contrôles de VWB.
+    if(root.contains(target)&&target!==document.documentElement)return false;
+    return Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+      (Math.hypot(e.clientX-g.lastX,e.clientY-g.lastY)<=24||
+       Math.hypot(e.clientX-g.x,e.clientY-g.y)<=24);
+  }
+  function blockGripMouse(e){
+    if(!gripGuardApplies(e))return;
+    e.preventDefault();e.stopImmediatePropagation();
+  }
+  document.addEventListener('mousedown',blockGripMouse,true);
+  document.addEventListener('mouseup',blockGripMouse,true);
+  document.addEventListener('click',blockGripMouse,true);
+  document.addEventListener('dblclick',blockGripMouse,true);
+  // The grip itself moves vertically during a collapse animation. A fast
+  // second grab may land a few pixels above/below its NEW position between
+  // pointermove and pointerdown. Accept only a narrow central hot-zone during
+  // that animation; all normal page controls retain their own interactions.
+  document.addEventListener('pointerdown',function(e){
+    if(!STATE.collapseAnimation||e.button!==0||resizePointerId!==null)return;
+    if(vwbEventInside(e,resizeHandle))return;
+    const r=resizeHandle.getBoundingClientRect();
+    const centerX=(r.left+r.right)/2;
+    const gripDistance=Math.abs(e.clientY-(r.top+r.height/2));
+    if(Math.abs(e.clientX-centerX)>110||gripDistance>64)return;
+    // A moving grip can slide under a toolbar button between the user's mouse
+    // move and pointerdown. Within 48px of the moving grip, prioritize the
+    // grab, even when a toolbar button passes underneath for a split second.
+    // Outside that central transition zone, native buttons remain clickable.
+    if(gripDistance>48&&vwbEventTarget(e) instanceof Element&&vwbEventTarget(e).closest('button,input,textarea,select,a,[contenteditable]'))return;
+    beginMenuResize(e,true);
+    if(resizePointerId===e.pointerId){armGripGestureGuard(e);e.stopImmediatePropagation();}
+  },true);
+  function applyMenuResizePosition(clientX,clientY){
+    resizeLastClientX=clientX;resizeLastClientY=clientY;
+    if(gripGestureGuard){gripGestureGuard.lastX=clientX;gripGestureGuard.lastY=clientY;}
+    const dx=clientX-resizeStartX,dy=resizeStartY-clientY;
+    if(!resizeMoved&&Math.hypot(dx,dy)<MENU_DRAG_TOLERANCE)return;
+    resizeMoved=true;lastHandleClickAt=0;clearHandleClickGlow();
+    resizeHandle.classList.add('dragging');
+    if(resizeWasCollapsed){
+      const outward=Math.max(0,dy);
+      syncResizeGesture(outward);
+      setPanelElastic(Math.min(16,outward*.4));
+    }else{
+      const raw=resizeStartH+dy;
+      const outward=Math.max(0,MENU_MIN_HEIGHT-raw);
+      syncResizeGesture(outward);
+      const next=Math.max(MENU_MIN_HEIGHT,Math.min(maxSharedDrawerHeight(),raw));
+      if(Math.abs(next-sharedDrawerHeight)>=.5){sharedDrawerHeight=next;syncSharedDrawerHeight();}
+      setPanelElastic(Math.min(16,outward*.4));
+    }
+    placeResizeTooltip();
+  }
+  function moveMenuResize(e){
+    if(!STATE.menuResizing||resizePointerId!==e.pointerId)return;
+    if(e.pointerType==='mouse'&&e.buttons===0){
+      finishMenuResize({type:'pointerup',pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY});
+      return;
+    }
+    applyMenuResizePosition(e.clientX,e.clientY);
+  }
+  // A single global move listener works whether capture succeeds or is stolen
+  // by the host, and avoids duplicate delivery across handle and document.
+  document.addEventListener('pointermove',moveMenuResize,true);
+  function announceMenuTransition(){
+    if(actionTipTarget===resizeHandle)hideActionTooltip();
+  }
+  function finishMenuResize(e){
+    if(!STATE.menuResizing)return;
+    if(e&&e.pointerId!==undefined&&e.pointerId!==resizePointerId)return;
+    const id=resizePointerId;
+    const isRelease=!!e&&e.type==='pointerup';
+    // Un pointerup rapide peut arriver sans le dernier pointermove : appliquer
+    // la dernière position, puis lire l'état d'armement (réversible).
+    if(isRelease&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
+      applyMenuResizePosition(e.clientX,e.clientY);
+    }
+    const wasDrag=resizeMoved,wasCollapsed=resizeWasCollapsed,armed=resizeReleaseArmed;
+    if(gripGestureGuard){
+      if(!isRelease)gripGestureGuard=null;
+      else gripGestureGuard.until=performance.now()+350;
+    }
+    STATE.menuResizing=false;resizePointerId=null;resizeReleaseArmed=false;
+    document.documentElement.classList.remove('__vwb_menu_grabbing');
+    vwbUiHost.classList.remove('__vwb_menu_grabbing');
+    clearHover();hideHoverInfo();hideHoverBox();
+    resizeHandle.classList.remove('dragging','gesture-armed','__vwb_grip_pressed');
+    actionTooltip.classList.remove('vwb-gesture-ready');
+    // Preserve the elastic PAINTED height until setCollapsed has captured it.
+    // Non-committed gestures still get the original spring-back behavior.
+    if(!(isRelease&&wasDrag&&armed))resetPanelElastic(wasDrag);
+    try{if(id!==null&&resizeCaptureHost?.hasPointerCapture(id))resizeCaptureHost.releasePointerCapture(id);}catch(_){}
+    resizeCaptureHost=null;
+    // Une annulation/perte de capture ne valide jamais un changement d'état.
+    if(isRelease&&wasDrag&&armed){
+      lastHandleClickAt=0;clearHandleClickGlow();
+      setCollapsed(!wasCollapsed,true,true);announceMenuTransition();
+    }else if(isRelease&&!wasDrag){
+      const now=performance.now();
+      const secondClick=now-lastHandleClickAt<=MENU_DOUBLE_CLICK_DELAY
+        &&Math.hypot(e.clientX-lastHandleClickX,e.clientY-lastHandleClickY)<=8;
+      if(secondClick){
+        lastHandleClickAt=0;clearHandleClickGlow();
+        setCollapsed(!STATE.collapsedTarget,true);announceMenuTransition();
+      }else{
+        lastHandleClickAt=now;lastHandleClickX=e.clientX;lastHandleClickY=e.clientY;
+        showHandleClickGlow();
+      }
+    }else if(!isRelease){lastHandleClickAt=0;clearHandleClickGlow();}
+    if(actionTipTarget===resizeHandle&&actionTooltip.classList.contains('show')&&!(isRelease&&wasDrag&&armed)){
+      const nextText=resizeTipText();
+      if(actionTooltip.textContent!==nextText)actionTooltip.textContent=nextText;
+      positionActionTooltip(resizeHandle);
+    }
+    if(e&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
+      // document.elementFromPoint ne traverse PAS le Shadow DOM : il renvoie
+      // son hôte même lorsque la souris est réellement sur la poignée.
+      // Cela faisait disparaître puis réapparaître le tooltip à chaque clic.
+      const grip=resizeHandle.getBoundingClientRect();
+      const stillOnGrip=e.clientX>=grip.left&&e.clientX<=grip.right&&
+        e.clientY>=grip.top&&e.clientY<=grip.bottom;
+      if(!stillOnGrip&&actionTipTarget===resizeHandle)hideActionTooltip();
+    }
+    if(!wasDrag)return;
+    if(CONFIG.rememberPanelSize!==false){
+      const h=sharedDrawerHeight;
+      try{localStorage.setItem('__vwb_drawer_height',String(h));}catch(_){}
+      if(!CONFIG.previewHostHandshake&&!NATIVE_DM)postJson('/__vwb/ui-state',{drawerHeight:h});
+    }
+  }
+  // End exactly once, regardless of the DOM node currently under the cursor.
+  // Window capture supplements document when a fast release crosses the root.
+  window.addEventListener('pointerup',finishMenuResize,true);
+  document.addEventListener('pointerup',finishMenuResize,true);
+  window.addEventListener('pointercancel',finishMenuResize,true);
+  document.addEventListener('pointercancel',finishMenuResize,true);
+  document.addEventListener('mouseup',function(e){
+    if(STATE.menuResizing&&resizePointerId!==null&&e.button===0)
+      finishMenuResize({type:'pointerup',pointerId:resizePointerId,clientX:e.clientX,clientY:e.clientY});
+  },true);
+  function onMenuCaptureLost(e){
+    if(!STATE.menuResizing||resizePointerId!==e.pointerId)return;
+    // lostpointercapture is NOT a release: the host may move capture while the
+    // button remains down. Do not cancel a valid 40 px gesture here.
+    if(e.buttons){
+      try{document.documentElement.setPointerCapture(e.pointerId);}catch(_){}
+      return;
+    }
+    // Sometimes the host swallows pointerup but reports capture loss with
+    // buttons=0. Give pointerup a chance to arrive, then commit from the last
+    // observed coordinates. A pointercancel/blur wins and aborts beforehand.
+    const lostId=e.pointerId;
+    queueMicrotask(function(){
+      if(STATE.menuResizing&&resizePointerId===lostId)
+        finishMenuResize({type:'pointerup',pointerId:lostId,clientX:resizeLastClientX,clientY:resizeLastClientY});
+    });
+  }
+  document.documentElement.addEventListener('lostpointercapture',onMenuCaptureLost);
+  addEventListener('blur',function(){if(STATE.menuResizing)finishMenuResize({type:'blur',pointerId:resizePointerId});});
+  document.addEventListener('visibilitychange',function(){if(document.hidden&&STATE.menuResizing)finishMenuResize({type:'blur',pointerId:resizePointerId});});
+  resizeHandle.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();});
+
+  let tooltipTimer=null;

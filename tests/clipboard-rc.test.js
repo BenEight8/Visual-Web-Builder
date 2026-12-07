@@ -1,0 +1,36 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../src/extension/40-panel-lifecycle.part.js'),'utf8');
+const start=src.indexOf("    if (message.command === 'copyClipboard' && typeof message.value === 'string') {");
+const end=src.indexOf("    if (message.command === 'openNativeDevTools')",start);
+assert(start>=0&&end>start);
+const copy=Function('message','session','panel','vscode',`return (async()=>{${src.slice(start,end)}})();`);
+const writes=[],results=[],choices=[];
+const vscode={window:{showInformationMessage:async()=>choices.shift()},env:{clipboard:{writeText:async val=>{writes.push(val);}}}};
+const panel={active:true};
+const session={disposed:false,panel,clipboardWriteConsent:false};
+panel.webview={postMessage:async data=>{results.push(data.result);}};
+async function test(label,value,id=1){await copy({command:'copyClipboard',value,id},session,panel,vscode);return results.at(-1);}
+(async()=>{
+ choices.push(undefined);
+ assert.equal((await test('deny','secret')).ok,false);
+ assert.equal(writes.length,0);
+ choices.push('Copier une fois');
+ assert.equal((await test('once','alpha')).ok,true);
+ assert.deepEqual(writes,['alpha']);
+ assert.equal(session.clipboardWriteConsent,false);
+ choices.push('Autoriser pour cet aperçu');
+ assert.equal((await test('session','beta')).ok,true);
+ assert.equal(session.clipboardWriteConsent,true);
+ assert.equal((await test('subsequent','gamma')).ok,true);
+ assert.deepEqual(writes,['alpha','beta','gamma']);
+ panel.active=false;
+ assert.equal((await test('inactive','delta')).ok,false);
+ panel.active=true;
+ assert.equal((await test('oversize','x'.repeat(500001))).ok,false);
+ assert.equal((await test('invalid id','anything',0)).ok,false);
+ assert.equal(writes.length,3);
+ console.log('PASS 7 clipboard privilege/consent checks');
+})().catch(e=>{console.error(e);process.exitCode=1;});

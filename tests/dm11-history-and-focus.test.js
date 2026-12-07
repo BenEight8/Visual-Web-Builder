@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),path=require('node:path');
+const sent=[],received=[];let listener,view;
+const panel={active:false,visible:true,webview:{postMessage:m=>{received.push(m);return Promise.resolve(true)},onDidReceiveMessage:f=>listener=f},onDidChangeViewState:f=>view=f,onDidDispose(){},dispose(){},reveal(){}};
+const ctx={crypto,path,Date,Set,Promise,setInterval,clearInterval,overlayCss:()=>'',clientConfiguration:()=>({}),clientScript:()=>'',vscode:{workspace:{isTrusted:true},ViewColumn:{Beside:2},window:{createWebviewPanel:()=>panel}}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/extension/45-detached-mode.part.js'),'utf8')+';this.api={openDetachedController,acceptDetachedSnapshot,closeDetachedController,detachedAction};',ctx);
+(async()=>{const t=ctx.api,session={id:'s',entryHtml:'/tmp/index.html',panel:{webview:{postMessage:m=>{sent.push(m);return Promise.resolve(true)}}}};await t.openDetachedController(session,true);const dm=session.detached;
+try{const doc='a'.repeat(32),row={index:0,active:true,label:'Page',file:'/old',at:10,html:'not allowed'},s={document:doc,selection:4,available:true,edit:true,back:true,forward:true,navBackItems:[row],navForwardItems:[{...row,index:2,file:'/new'}],historyItems:[row],values:{}};
+const receive=(patch={})=>t.acceptDetachedSnapshot(session,{channel:dm.channel,snapshot:{...s,...patch}});const action=(a,extra={})=>listener({type:'action',action:a,document:doc,selection:4,...extra});
+await listener({type:'ready'});receive();assert.equal(dm.snapshot.navBackItems[0].html,undefined);
+let count=sent.length;await action('back');assert.equal(sent.length,count);assert.equal(dm.pendingNative.length,1);panel.active=true;view({webviewPanel:panel});await Promise.resolve();assert.equal(sent.at(-1).action.action,'back');assert.equal(dm.pendingNative.length,0);
+await action('nav-to',{target:0,value:'/old'});assert.equal(sent.at(-1).action.action,'nav-to');count=sent.length;await action('nav-to',{target:0,value:'/wrong'});assert.equal(sent.length,count);
+await action('history-jump',{direction:'undo',steps:1,value:'[[0,10]]'});assert.equal(sent.at(-1).action.action,'history-jump');count=sent.length;await action('history-jump',{direction:'undo',steps:1,value:'[[0,11]]'});assert.equal(sent.length,count);await action('history-list');assert.equal(sent.at(-1).action.action,'history-list');
+panel.active=false;await action('forward');receive({document:'b'.repeat(32)});count=sent.length;panel.active=true;view({webviewPanel:panel});await Promise.resolve();assert.equal(sent.length,count);
+console.log('PASS DM V3 first-click focus queue, navigation and history authorization, stale document protection');
+}finally{t.closeDetachedController(session)}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,7 @@
+# The build manifest hashes source fragments byte for byte: use LF across platforms.
+* text=auto eol=lf
+*.jsfrag text eol=lf
+*.png binary
+# Historical browser fixtures preserve their original bytes.
+/tests/dev6_runtime.generated.js -text
+/tests/dev7_runtime.generated.js -text

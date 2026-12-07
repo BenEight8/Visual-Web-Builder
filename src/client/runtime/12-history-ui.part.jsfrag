@@ -1,0 +1,250 @@
+  function historyRelativeTime(at){
+    const delta=Math.max(0,Date.now()-Number(at||0));
+    if(delta<5000)return'à l’instant';if(delta<60000)return'il y a '+Math.max(1,Math.round(delta/1000))+' s';
+    if(delta<3600000)return'il y a '+Math.round(delta/60000)+' min';if(delta<86400000)return'il y a '+Math.round(delta/3600000)+' h';
+    return'il y a '+Math.round(delta/86400000)+' j';
+  }
+  function historyDetailParts(item){
+    const detail=String((item&&item.detail)||item&&item.label||'Modification VWB');
+    const m=detail.match(/^([^:]{1,60}):\\s*(.*)$/);return m?{title:m[1],value:m[2]}:{title:String((item&&item.label)||'Modification'),value:detail};
+  }
+
+  let historyViewGeneration=0;
+  async function renderHistoryFields(){
+    const generation=++historyViewGeneration;
+    // Ne jamais afficher un état Chargement lors d'une simple sélection.
+    if(!fields.querySelector('#__vwb_history_list'))fields.innerHTML='<div class="full __vwb_history_loading"><span></span>Chargement de l’historique…</div>';
+    const data=NATIVE_DM?{items:nativeState?.historyItems,canUndo:nativeState?.undo,canRedo:nativeState?.redo}:await getJson('/__vwb/history');
+    if(NATIVE_DM&&!Array.isArray(data.items)){nativeSend('history-list');return;}
+    if(generation!==historyViewGeneration||STATE.tab!=='Modifs'||!(STATE.edit||(PHP_PREVIEW&&INSPECT_ONLY)))return;
+    syncHistoryButtons(data);fields.innerHTML='';
+
+    const hero=document.createElement('div');hero.className='full __vwb_history_hero';
+    hero.innerHTML='<div class="__vwb_history_hero_icon">↶</div><div class="__vwb_history_hero_copy"><b>Historique des modifications</b><span>Retrouve ce que VWB a changé, annule/rétablis proprement et saute directement au code concerné.</span></div><div class="__vwb_history_count"></div>';
+    hero.querySelector('.__vwb_history_count').textContent=(data.items&&data.items.length?data.items.length:0)+' action'+((data.items&&data.items.length===1)?'':'s');fields.appendChild(hero);
+
+    const actions=document.createElement('div');actions.className='full __vwb_history_actions';
+    actions.innerHTML='<button id="__vwb_hist_undo" class="__vwb_history_action primary"><span class="ico">↶</span><span><b>Annuler</b><small>Dernière action VWB</small></span></button><button id="__vwb_hist_redo" class="__vwb_history_action"><span class="ico">↷</span><span><b>Rétablir</b><small>Action suivante</small></span></button><button id="__vwb_hist_source" class="__vwb_history_action code"><span class="ico">&lt;/&gt;</span><span><b>Voir dans le code</b><small>Dernière modification</small></span></button>';
+    fields.appendChild(actions);
+    const undo=actions.querySelector('#__vwb_hist_undo'),redo=actions.querySelector('#__vwb_hist_redo'),source=actions.querySelector('#__vwb_hist_source');
+    undo.disabled=!data.canUndo;redo.disabled=!data.canRedo;source.disabled=!(data.items&&data.items.length);
+    undo.onclick=function(){performHistory('undo');};redo.onclick=function(){performHistory('redo');};source.onclick=function(){if(NATIVE_DM){const it=data.items.find(x=>x.active)||data.items[0];if(it)nativeSend('history-reveal',{target:it.index,value:String(it.at)});}else postJson('/__vwb/reveal-last',{});};
+
+    const list=document.createElement('div');list.className='full';list.id='__vwb_history_list';fields.appendChild(list);
+    if(!data.items||!data.items.length){
+      list.innerHTML='<div class="__vwb_empty_state __vwb_history_empty"><div><div class="icon">↶</div><h3>Aucune modification récente</h3><p>Les changements faits depuis VWB apparaîtront ici avec leur fichier, leur emplacement et leur état. Tu pourras les annuler, les rétablir ou les retrouver dans le code en un clic.</p><div class="features"><span class="feature">CSS</span><span class="feature">HTML</span><span class="feature">Texte</span><span class="feature">Structure</span></div><div class="actions"><button type="button" id="__vwb_history_back_edit">Retour à l’édition</button></div></div></div>';
+      const back=list.querySelector('#__vwb_history_back_edit');if(back)back.onclick=function(){setTab('Essentiel');};return;
+    }
+
+    data.items.forEach(function(item){
+      const kind=historyKind(item),parts=historyDetailParts(item);const row=document.createElement('div');row.className='__vwb_history_item '+kind.className+(item.active?'':' inactive');
+      row.innerHTML='<div class="__vwb_history_kind"><span class="ico"></span><span class="name"></span></div><div class="__vwb_history_main"><div class="__vwb_history_title"></div><div class="__vwb_history_value"></div><div class="__vwb_history_meta"><span class="file"></span><span class="time"></span></div></div><div class="__vwb_history_side"><span class="__vwb_history_state"></span><button type="button" class="__vwb_history_reveal">&lt;/&gt; Voir</button></div>';
+      row.querySelector('.__vwb_history_kind .ico').textContent=kind.icon;row.querySelector('.__vwb_history_kind .name').textContent=kind.key;
+      row.querySelector('.__vwb_history_title').textContent=parts.title;row.querySelector('.__vwb_history_value').textContent=parts.value;
+      row.querySelector('.file').textContent=(item.file||'fichier')+(item.line?':'+item.line:'');row.querySelector('.time').textContent=historyRelativeTime(item.at);
+      const state=row.querySelector('.__vwb_history_state');state.textContent=item.active?'Appliqué':'Annulé';state.classList.toggle('applied',!!item.active);
+      row.querySelector('.__vwb_history_reveal').onclick=function(){if(NATIVE_DM)nativeSend('history-reveal',{target:item.index,value:String(item.at)});else postJson('/__vwb/reveal-history',{index:item.index});};
+      list.appendChild(row);
+    });
+  }
+
+  function htmlInput(labelText,value,key,cls){const lab=document.createElement('label');if(cls)lab.className=cls;const title=document.createElement('span');title.className='__vwb_html_label_text';title.textContent=labelText;lab.appendChild(title);const input=document.createElement('input');input.type='text';input.dataset.html=key;input.value=value;input.autocomplete='off';lab.appendChild(input);return lab;}
+  function htmlNumber(labelText,value,key,step,cls){const lab=document.createElement('label');if(cls)lab.className=cls;const title=document.createElement('span');title.className='__vwb_html_label_text';title.textContent=labelText;lab.appendChild(title);const input=document.createElement('input');input.type='number';input.dataset.html=key;input.value=value;input.step=String(step||1);lab.appendChild(input);return lab;}
+  function htmlSelect(labelText,value,key,options,cls){const lab=document.createElement('label');if(cls)lab.className=cls;const title=document.createElement('span');title.className='__vwb_html_label_text';title.textContent=labelText;lab.appendChild(title);const select=document.createElement('select');select.dataset.html=key;const seen=new Set();options.forEach(function(v){v=String(v);if(seen.has(v))return;seen.add(v);const o=document.createElement('option');o.value=v;o.textContent=v===''?'— attribut absent —':v;select.appendChild(o);});if(![].slice.call(select.options).some(function(o){return o.value===value;})&&value){const o=document.createElement('option');o.value=value;o.textContent=value;select.appendChild(o);}select.value=value;lab.appendChild(select);return lab;}
+  function htmlChoice(labelText,value,key,options,cls,allowCustom){
+    const lab=document.createElement('label');if(cls)lab.className=cls;const title=document.createElement('span');title.className='__vwb_html_label_text';title.textContent=labelText;lab.appendChild(title);
+    const wrap=document.createElement('div');wrap.className='__vwb_control __vwb_choice_control';
+    const select=document.createElement('select');const seen=new Set();[''].concat(options||[]).forEach(function(v){v=String(v);if(seen.has(v))return;seen.add(v);const o=document.createElement('option');o.value=v;o.textContent=v===''?'— attribut absent —':v;select.appendChild(o);});
+    const custom=document.createElement('input');custom.type='text';custom.dataset.html=key;custom.autocomplete='off';custom.placeholder='Personnalisé…';
+    if(allowCustom!==false){const o=document.createElement('option');o.value='__vwb_custom__';o.textContent='Personnalisé…';select.appendChild(o);}else custom.style.display='none';
+    const known=[].slice.call(select.options).some(function(o){return o.value===value&&o.value!=='__vwb_custom__';});
+    if(known){select.value=value;custom.value=value;custom.style.display='none';}else{select.value='__vwb_custom__';custom.value=value;wrap.classList.add('custom');custom.style.display='block';}
+    select.addEventListener('change',function(){if(select.value==='__vwb_custom__'){wrap.classList.add('custom');custom.style.display='block';custom.value=value||'';custom.focus();custom.select();return;}wrap.classList.remove('custom');custom.style.display='none';custom.value=select.value;custom.dispatchEvent(new Event('change',{bubbles:true}));});
+    wrap.appendChild(select);wrap.appendChild(custom);lab.appendChild(wrap);return lab;
+  }
+
+  function htmlBoolean(labelText,checked){const lab=document.createElement('label');lab.className='__vwb_bool';const input=document.createElement('input');input.type='checkbox';input.checked=checked;const span=document.createElement('span');span.textContent=labelText;lab.appendChild(input);lab.appendChild(span);return lab;}
+  function htmlTextarea(labelText,value,key,cls){const lab=document.createElement('label');if(cls)lab.className=cls;const title=document.createElement('span');title.className='__vwb_html_label_text';title.textContent=labelText;lab.appendChild(title);const input=document.createElement('textarea');input.dataset.html=key;input.value=value;lab.appendChild(input);return lab;}
+
+  function refreshFields(){
+    if(vwbUiHost.classList.contains('__vwb_dm_native_agent'))return;
+    if(!STATE.selected||STATE.tab==='HTML'||STATE.tab==='Avancé'||STATE.tab==='Modifs'||STATE.tab===DEVELOPER_TAB)return;
+    let cs;try{cs=getComputedStyle(STATE.selected,STATE.pseudo.startsWith('::')?STATE.pseudo:null);}catch(e){cs=getComputedStyle(STATE.selected);}
+    fields.querySelectorAll('label[data-field-prop]').forEach(function(lab){
+      const p=lab.dataset.fieldProp;const computed=NATIVE_DM?(nativeState?.values?.[p]?.value||''):cs.getPropertyValue(p).trim();const authored=authoredStyleInfo(p);
+      const value=STATE.preview[p]!==undefined?STATE.preview[p]:(authored&&authored.value!==''?authored.value:computed);
+      setFieldValue(lab,p,value);if(cssValueSupported(p,value))setFieldValidation(p,true,'');updateValueMeta(lab,value,computed,!!authored);
+      refreshPropertyPriorityButton(lab,p,authored);
+    });
+    refreshApplicability();renderContextBanner();syncAllSmartSelects();
+    if(PHP_PREVIEW&&INSPECT_ONLY&&!canPhpCss())fields.querySelectorAll('label[data-field-prop] input,label[data-field-prop] select,label[data-field-prop] button').forEach(el=>el.disabled=true);
+  }
+
+  function updateValueMeta(lab,declared,computed,hasAuthored){
+    let meta=lab.querySelector('.__vwb_computed');
+    if(hasAuthored&&declared!==computed&&computed!==''){
+      if(!meta){meta=document.createElement('span');meta.className='__vwb_computed';lab.appendChild(meta);}meta.textContent='Déclaré : '+declared+' · calculé : '+computed;meta.title='VWB conserve la valeur écrite dans le code source. Le navigateur calcule actuellement : '+computed;
+    }else if(meta)meta.remove();
+  }
+
+  function previewCss(prop,value){if(NATIVE_DM){if(!canCssMutate()||!nativeState?.values?.[prop]?.active||!validateFieldValue(prop,value))return false;STATE.preview[prop]=value;nativeCssPending={property:prop,value,document:nativeState.document,selection:nativeState.selection};if(!nativeCssPreviewFrame)nativeCssPreviewFrame=requestAnimationFrame(()=>{nativeCssPreviewFrame=0;const p=nativeCssPending;nativeCssPending=null;if(p&&p.document===nativeState?.document&&p.selection===nativeState?.selection)nativeSend('css-preview',{property:p.property,value:p.value});});return true;}if(!canCssMutate()||!STATE.selected)return false;if(!validateFieldValue(prop,value))return false;STATE.preview[prop]=value;renderPreviewRule();updateBox();if(prop==='display'||prop==='position'||prop==='overflow'){refreshApplicability();if(prop==='display')renderContextBanner();}return true;}
+  function renderPreviewRule(){
+    const targets=selectionTargets();if(!targets.length){liveStyle.textContent='';return;}
+    const declarations=Object.keys(STATE.preview).filter(function(p){return STATE.preview[p]!=='';}).map(function(p){const v=stripImportant(STATE.preview[p]);const important=vwbUiHost.classList.contains('__vwb_dm_native_agent')||/!important\\s*$/i.test(STATE.preview[p])||!!(authoredStyleInfo(p)?.priority==='important');return p+': '+v+(important?' !important':'')+';';}).join(' ');
+    if(!declarations){liveStyle.textContent='';return;}
+    const selectors=targets.map(function(el){return uniqueSelector(el)+STATE.pseudo;}).filter(Boolean).join(', ');if(!selectors){liveStyle.textContent='';return;}
+    const rule=selectors+' { '+declarations+' }';liveStyle.textContent=STATE.media?'@media '+STATE.media+' { '+rule+' }':rule;
+  }
+
+  // V0.8.50 — Retour à la valeur de la règle commune : si une exception CSS
+  // positionnelle de VWB devient superflue, retirer UNIQUEMENT sa déclaration.
+  // La comparaison est faite dans le même état (:hover, etc.) et le même media.
+  function redundantGroupedCssOverride(prop, requested){
+    if(!STATE.selected||STATE.nodeId||!/(?:nth-child|nth-of-type)\\(/i.test(STATE.selector))return null;
+    const target=normalizeSelectorText(STATE.selector+STATE.pseudo);
+    const relevant=collectStyleCandidates(prop).candidates.filter(function(c){
+      // Lecture seule des règles auteur : même si leur sélecteur touche aussi le
+      // chrome VWB, on ne les édite jamais. Les exclure masquerait .box:hover.
+      return c.hasProperty&&candidateRelevantToCurrentState(c);
+    });
+    const scoped=relevant.filter(function(c){return normalizeSelectorText(c.selector)===target;});
+    if(!scoped.length)return null;
+    const baseline=pickCascadeCandidate(relevant.filter(function(c){return normalizeSelectorText(c.selector)!==target;}));
+    // Ne jamais supprimer une surcharge sur la simple présomption d'une valeur.
+    // Une règle auteur explicite doit fournir la même valeur pour cet état.
+    if(!baseline||stripImportant(baseline.value).toLowerCase()!==stripImportant(requested).toLowerCase())return null;
+    const override=pickCascadeCandidate(scoped);
+    return override&&override.source&&['external','style-block'].includes(override.source.kind)?override:null;
+  }
+
+  async function commitPhpCss(changes,label){
+    if(!canPhpCss()){notice.textContent='Sélectionne un élément associé à une règle CSS locale vérifiée.';return false;}
+    const chosen=STATE.phpSource, target=STATE.selected;
+    STATE.phpCssBusy=true;let result;
+    try{result=await postJson('/__vwb/php-css-apply',Object.assign({},chosen.rule,{digest:chosen.digest,changes}));markSelfVersion(result);syncHistoryButtons(result);
+      if(!result.ok){notice.textContent='⚠ '+(result.error||'Modification refusée');return false;}
+      await applyLiveWorkspaceChange(result.workspaceChange,result.version);
+      const refreshed=await postJson('/__vwb/php-css-source',chosen.rule);
+      if(STATE.selected===target&&STATE.phpSource===chosen){if(refreshed.ok){chosen.digest=refreshed.digest;chosen.properties=refreshed.properties;}else STATE.phpSource=null;}
+      if(STATE.selected===target){syncSourceButton();}notice.textContent='✓ '+label+' · CSS PHP'+(chosen.count>1?' · '+chosen.count+' éléments concernés':'');return true;
+    }finally{STATE.phpCssBusy=false;STATE.preview={};renderPreviewRule();refreshFields();updateBox();}
+  }
+  async function commitCss(prop,value,priorityOverride){
+    if(NATIVE_DM){if(!canCssMutate()||!nativeState?.values?.[prop]?.active||!validateFieldValue(prop,value))return false;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;const sent=nativeSend('css',{property:prop,value,priority:priorityOverride});if(sent){delete STATE.preview[prop];notice.textContent='Enregistrement dans l’aperçu…';}return sent;}
+    if(PHP_PREVIEW){if(!validateFieldValue(prop,value))return false;const prior=STATE.phpSource?.properties?.find(p=>p.property===prop)?.value||'';const important=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\s*$/i.test(value)||/!important\s*$/i.test(prior)));return commitPhpCss([{property:prop,value:value?stripImportant(value)+(important?' !important':''):''}],prop);}
+    if(!canMutate()){notice.textContent='🔒 Lecture seule · aucune modification CSS n’est autorisée sur ce snapshot externe.';return;}
+    const targets=selectionTargets();if(!targets.length)return;
+    if(!validateFieldValue(prop,value)){notice.textContent='⚠ Valeur CSS invalide : '+prop+' = '+String(value);return;}
+    const primary=STATE.selected,primarySelector=STATE.selector,primaryNodeId=STATE.nodeId;let lastResult=null,lastSource=null,needsReload=false;const externalHrefs=new Set(),errors=[];
+    notice.textContent=targets.length>1?'Enregistrement sur '+targets.length+' éléments…':'Enregistrement dans le fichier source…';
+    for(const target of targets){
+      setPrimaryContext(target);
+      const original=authoredStyleInfo(prop);
+      const existingPriority=original&&original.priority==='important';
+      const wantsImportant=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\\s*$/i.test(String(value))||existingPriority));
+      const finalValue=value?stripImportant(value)+(wantsImportant?' !important':''):'';
+      const redundant=redundantGroupedCssOverride(prop,finalValue);
+      const origin=redundant?Object.assign({},redundant.source,{existing:true,sourceSelector:redundant.selector,ancestors:redundant.ancestors,ordinal:redundant.ordinal}):resolveStyleOrigin(prop);
+      const source=cssTargetForSelection(target,origin);
+      if(!source){errors.push(labelFor(target)+' : élément JS sans classe ou ID unique et stable, modification CSS non enregistrée.');continue;}
+      const body={nodeId:STATE.nodeId,selector:STATE.selector+STATE.pseudo,property:prop,value:redundant?'':finalValue,source:source};
+      if(redundant)body.revertScoped=true;
+      const result=await postJson('/__vwb/style',body);markSelfVersion(result);syncHistoryButtons(result);if(!result.ok){errors.push(labelFor(target)+' : '+(result.error||'échec'));continue;}
+      lastResult=result;lastSource=source;rememberAuthoredValue(prop,redundant?'':finalValue,source);
+      if(redundant)STATE.ruleSourceCache.delete(elementScopeKey());
+      if(source.kind==='external'&&source.href)externalHrefs.add(source.href);if(source.kind==='html-style'||source.kind==='style-block')needsReload=true;
+      if(source.kind==='inline'&&!STATE.pseudo&&!STATE.media){try{if(finalValue)target.style.setProperty(prop,stripImportant(finalValue),wantsImportant?'important':'');else target.style.removeProperty(prop);}catch(e){}}
+    }
+    setPrimaryContext(primary);STATE.selector=primarySelector;STATE.nodeId=primaryNodeId;STATE.lastSource=lastSource;delete STATE.preview[prop];renderPreviewRule();syncSelectionClasses();persistSelection();
+    for(const href of externalHrefs){await refreshExternalSheet(href,lastResult&&lastResult.version);}
+    if(needsReload){setTimeout(function(){reloadVwbPage();},80);return;}
+    if(lastResult&&lastResult.change){notice.textContent='✓ '+(targets.length-errors.length)+'/'+targets.length+' élément(s) · '+prop+' enregistré';}
+    else if(errors.length)notice.textContent='⚠ '+errors.join(' · ');else notice.textContent='CSS enregistré';
+    // La valeur demandée peut avoir été écrite dans le fichier sans devenir la
+    // valeur calculée (cascade, priorité, lien CSS indisponible, etc.). Le
+    // contrôle continue d'afficher la valeur source, mais le diagnostic est clair.
+    if(lastResult&&prop==='display'&&!STATE.pseudo&&!STATE.media&&/^(?:inline-)?(?:flex|grid)$/.test(stripImportant(value).trim().toLowerCase())){
+      const expected=stripImportant(value).trim().toLowerCase();
+      const mismatched=targets.filter(function(el){return el&&document.contains(el)&&safeComputed(el,'display').toLowerCase()!==expected;});
+      if(mismatched.length){
+        const actual=safeComputed(mismatched[0],'display')||'inconnu';
+        notice.textContent='⚠ CSS enregistré, mais display calculé : '+actual+' (demandé : '+expected+'). Vérifie la cascade CSS ou le chargement de la feuille.';
+        notice.title=notice.textContent;
+      }else notice.removeAttribute('title');
+    }
+    refreshFields();updateBox();
+  }
+
+
+  function resolveExactRuleOrigin(){
+    if(!STATE.selected)return{kind:'inline'};
+    const cached=cachedRuleSource();
+    if(cached)return Object.assign({},cached,{existing:true,sourceSelector:STATE.selector+STATE.pseudo,ancestors:STATE.media?['@media '+STATE.media]:(cached.ancestors||[])});
+    const data=collectStyleCandidates('__vwb_group__');const relevant=data.candidates.filter(candidateRelevantToCurrentState).filter(function(c){return !selectorTouchesVwbUi(c.selector);});const target=normalizeSelectorText(STATE.selector+STATE.pseudo);
+    const exact=relevant.filter(function(c){return normalizeSelectorText(c.selector)===target;});
+    if(exact.length){const chosen=exact[exact.length-1];return Object.assign({},chosen.source,{existing:true,sourceSelector:chosen.selector,ancestors:chosen.ancestors,ordinal:chosen.ordinal});}
+    const preferred=relevant.length?relevant[relevant.length-1].source:(data.sheets.length?data.sheets[data.sheets.length-1]:null);const ancestors=STATE.media?['@media '+STATE.media]:[];
+    if(preferred)return Object.assign({},preferred,{existing:false,sourceSelector:STATE.selector+STATE.pseudo,ancestors:ancestors,ordinal:0});
+    if(STATE.pseudo||STATE.media)return{kind:'html-style',existing:false,sourceSelector:STATE.selector+STATE.pseudo,ancestors:ancestors,ordinal:0};
+    return{kind:'inline',existing:false};
+  }
+
+
+  function resolveStyleOrigin(prop){
+    if(!STATE.selected)return{kind:'inline'};
+    const data=collectStyleCandidates(prop);const relevant=data.candidates.filter(candidateRelevantToCurrentState).filter(function(c){return !selectorTouchesVwbUi(c.selector);});
+    const target=normalizeSelectorText(STATE.selector+STATE.pseudo);
+
+    // 1) Une propriété existante est modifiée à sa vraie source gagnante.
+    const existing=relevant.filter(function(c){return c.hasProperty;});
+    if(!STATE.pseudo&&!STATE.media&&STATE.selected.style){
+      const inlineValue=STATE.selected.style.getPropertyValue(prop);
+      if(inlineValue)existing.push({source:{kind:'inline'},selector:'<inline>',ancestors:[],ordinal:0,hasProperty:true,value:inlineValue,priority:STATE.selected.style.getPropertyPriority(prop)||'',specificity:[1000000,0,0],order:1000000000});
+    }
+    if(existing.length){
+      const chosen=pickCascadeCandidate(existing);
+      if(chosen&&chosen.source&&chosen.source.kind==='inline')return{kind:'inline',existing:true};
+      if(chosen)return Object.assign({},chosen.source,{existing:true,sourceSelector:chosen.selector,ancestors:chosen.ancestors,ordinal:chosen.ordinal});
+    }
+
+    // 2) Pour une nouvelle propriété, on continue dans le bloc déjà utilisé par
+    // VWB pour cet élément. Cela évite les règles identiques en série.
+    const cachedSource=cachedRuleSource();
+    if(cachedSource)return Object.assign({},cachedSource,{existing:true});
+
+    // 3) Sinon on réutilise un bloc exact déjà présent.
+    const exact=relevant.filter(function(c){return normalizeSelectorText(c.selector)===target;});
+    if(exact.length){const chosen=exact[exact.length-1];return Object.assign({},chosen.source,{existing:true,sourceSelector:chosen.selector,ancestors:chosen.ancestors,ordinal:chosen.ordinal});}
+
+    // 4) Dernier recours : une vraie feuille locale de la page, puis HTML inline.
+    const preferred=relevant.length?relevant[relevant.length-1].source:(data.sheets.length?data.sheets[data.sheets.length-1]:null);
+    const ancestors=STATE.media?['@media '+STATE.media]:[];
+    if(preferred)return Object.assign({},preferred,{existing:false,sourceSelector:STATE.selector+STATE.pseudo,ancestors:ancestors,ordinal:0});
+    if(STATE.pseudo||STATE.media)return{kind:'html-style',existing:false,ancestors:ancestors,ordinal:0};
+    return{kind:'inline',existing:false};
+  }
+
+  function normalizeSelectorText(value){return String(value||'').replace(/\\s*([>+~])\\s*/g,'$1').replace(/\\s+/g,' ').trim();}
+  function normalizeAtHeader(value){return String(value||'').replace(/\\s+/g,' ').trim();}
+  function candidateRelevantToCurrentState(c){
+    const ancestors=c.ancestors||[];const media=ancestors.filter(function(a){return /^@media\b/i.test(a);});
+    if(STATE.media){const wanted=normalizeAtHeader('@media '+STATE.media);return media.some(function(a){return normalizeAtHeader(a)===wanted;});}
+    // « Tous » représente le style de base : on évite de modifier par accident
+    // une règle responsive simplement parce que la taille actuelle du preview la déclenche.
+    return media.length===0;
+  }
+  function compareSpecificity(a,b){for(let i=0;i<3;i++){const d=(a&&a[i]||0)-(b&&b[i]||0);if(d)return d;}return 0;}
+  function basicSelectorSpecificity(selector){
+    let s=String(selector||'');s=s.replace(/:where\\([^)]*\\)/g,'');
+    const ids=(s.match(/#[\\w-]+/g)||[]).length;
+    const attrs=(s.match(/\\[[^\\]]+\\]/g)||[]).length;
+    const classes=(s.match(/\\.[\\w-]+/g)||[]).length;
+    const pseudoEls=(s.match(/::[\\w-]+/g)||[]).length;
+    const pseudoClasses=(s.match(/:(?!:)[\\w-]+(?:\\([^)]*\\))?/g)||[]).filter(function(x){return !/^:where\\(/.test(x);}).length;
+    let stripped=s.replace(/#[\\w-]+|\\.[\\w-]+|\\[[^\\]]+\\]|::?[\\w-]+(?:\\([^)]*\\))?/g,' ').replace(/[>*+~(),]/g,' ');
+    const types=stripped.split(/\\s+/).filter(function(x){return x&&x!=='*'&&/^[a-zA-Z][\\w-]*$/.test(x);}).length+pseudoEls;
+    return[ids,classes+attrs+pseudoClasses,types];
+  }
+  function selectorSpecificity(selector,el){
+    const parts=String(selector||'').split(',');let best=[0,0,0];parts.forEach(function(part){part=part.trim();if(!part)return;try{if(el&&!el.matches(part))return;}catch(e){}const sc=basicSelectorSpecificity(part);if(compareSpecificity(sc,best)>0)best=sc;});return best;
+  }

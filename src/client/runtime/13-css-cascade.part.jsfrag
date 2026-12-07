@@ -1,0 +1,302 @@
+  function pickCascadeCandidate(items){
+    if(!items.length)return null;return items.slice().sort(function(a,b){
+      const ai=a.priority==='important'?1:0,bi=b.priority==='important'?1:0;if(ai!==bi)return ai-bi;
+      const sd=compareSpecificity(a.specificity,b.specificity);if(sd)return sd;
+      return(a.order||0)-(b.order||0);
+    }).pop();
+  }
+  function authoredStyleInfo(prop){
+    if(NATIVE_DM){const v=nativeState?.values?.[prop];return v&&typeof v.authored==='string'&&v.authored!==''?{value:v.authored,priority:v.priority==='important'?'important':'',source:null}:null;}
+    if(!STATE.selected)return null;
+    if(PHP_PREVIEW&&STATE.phpSource?.target===STATE.selected){const declaration=STATE.phpSource.properties.find(p=>p.property.toLowerCase()===prop.toLowerCase());if(!declaration)return null;return {value:stripImportant(declaration.value),priority:stripImportant(declaration.value)!==declaration.value.trim()?'important':'',source:{kind:'external',href:STATE.phpSource.rule.href},selector:STATE.phpSource.rule.selector,ancestors:STATE.phpSource.rule.ancestors,ordinal:STATE.phpSource.rule.ordinal};}
+    const cached=cachedAuthoredValue(prop);if(cached)return{value:cached.value,priority:cached.priority||'',source:cached.source||null,cached:true};
+    const data=collectStyleCandidates(prop);const existing=data.candidates.filter(function(c){return c.hasProperty&&candidateRelevantToCurrentState(c);});
+    if(!STATE.pseudo&&!STATE.media&&STATE.selected.style){const v=STATE.selected.style.getPropertyValue(prop);if(v)existing.push({value:v.trim(),priority:STATE.selected.style.getPropertyPriority(prop)||'',source:{kind:'inline'},selector:'<inline>',ancestors:[],ordinal:0,specificity:[1000000,0,0],order:1000000000});}
+    const chosen=pickCascadeCandidate(existing);if(!chosen)return null;return{value:String(chosen.value||'').trim(),priority:chosen.priority||'',source:chosen.source,selector:chosen.selector,ancestors:chosen.ancestors,ordinal:chosen.ordinal};
+  }
+
+  function collectStyleCandidates(prop){
+    const candidates=[],sheets=[];
+    Array.prototype.forEach.call(document.styleSheets,function(sheet){
+      const meta=sheetSource(sheet);if(!meta)return;sheets.push(meta);
+      let rules;try{rules=sheet.cssRules;}catch(e){return;}
+      const ordinals=new Map();walkRules(rules,meta,[],ordinals,candidates,prop);
+    });
+    return{candidates:candidates,sheets:sheets};
+  }
+  function sheetSource(sheet){
+    const owner=sheet.ownerNode;
+    if(owner&&owner.id==='__vwb_overlay_styles'||owner&&owner.id==='__vwb_live_preview')return null;
+    if(sheet.href){
+      try{
+        const u=new URL(sheet.href,location.href);
+        if(u.origin!==location.origin)return null;
+        if(/(^|\\/)visual-builder\\.css$/i.test(u.pathname))return null;
+        return{kind:'external',href:u.href};
+      }catch(e){return null;}
+    }
+    if(owner&&owner.tagName&&owner.tagName.toLowerCase()==='style'){
+      const userStyles=Array.prototype.filter.call(document.querySelectorAll('style'),function(el){return el.id!=='__vwb_overlay_styles'&&el.id!=='__vwb_live_preview';});
+      const index=userStyles.indexOf(owner);if(index>=0)return{kind:'style-block',index:index};
+    }
+    return null;
+  }
+  function walkRules(rules,source,ancestors,ordinals,out,prop){
+    Array.prototype.forEach.call(rules||[],function(rule){
+      if(rule.selectorText&&rule.style){
+        const selector=rule.selectorText;
+        if(selectorMatches(selector,STATE.selected,STATE.pseudo)){
+          const key=ancestors.join(' > ')+'||'+selector;const ordinal=ordinals.get(key)||0;ordinals.set(key,ordinal+1);
+          const sourceCopy=Object.assign({},source);
+          const declared=rule.style.getPropertyValue(prop);const priority=rule.style.getPropertyPriority(prop)||'';
+          out.push({source:sourceCopy,selector:selector,ancestors:ancestors.slice(),ordinal:ordinal,hasProperty:!!declared,value:declared,priority:priority,specificity:selectorSpecificity(selector,STATE.selected),order:out.length});
+        }else{
+          const key2=ancestors.join(' > ')+'||'+selector;const n=ordinals.get(key2)||0;ordinals.set(key2,n+1);
+        }
+        return;
+      }
+      if(rule.cssRules){const header=atRuleHeader(rule);walkRules(rule.cssRules,source,header?ancestors.concat(header):ancestors,ordinals,out,prop);}
+    });
+  }
+  function atRuleHeader(rule){
+    if(rule.conditionText){const n=rule.constructor&&rule.constructor.name||'';if(n.indexOf('Media')>=0)return'@media '+rule.conditionText;if(n.indexOf('Supports')>=0)return'@supports '+rule.conditionText;if(n.indexOf('Container')>=0)return'@container '+rule.conditionText;}
+    if(rule.name&&rule.constructor&&String(rule.constructor.name).indexOf('Layer')>=0)return'@layer '+rule.name;
+    const t=String(rule.cssText||''),i=t.indexOf('{');return i>0?t.slice(0,i).trim():'';
+  }
+  function selectorMatches(selector,el,pseudo){
+    try{
+      if(pseudo){const base=selector.split(pseudo).join('');return el.matches(base);}
+      if(/:(hover|focus|focus-visible|active|disabled)\\b|::(before|after)\\b/.test(selector))return false;
+      return el.matches(selector);
+    }catch(e){return false;}
+  }
+
+  let stylesheetSwapSerial=Promise.resolve();
+  function atomicSwapStylesheet(link,version,param){
+    return new Promise(function(resolve){
+      if(!link||!link.parentNode){resolve(false);return;}
+      let settled=false;const parent=link.parentNode;const replacement=link.cloneNode(true);replacement.removeAttribute('data-vwb-refreshing');replacement.setAttribute('data-vwb-refreshing','1');
+      try{const u=new URL(cleanLiveHref(link.href),location.href);u.searchParams.set(param||'__vwb_live',String(version||Date.now()));replacement.href=u.href;}catch(_){resolve(false);return;}
+      const finish=function(ok){if(settled)return;settled=true;if(ok){requestAnimationFrame(function(){if(link.parentNode)link.parentNode.removeChild(link);replacement.removeAttribute('data-vwb-refreshing');resolve(true);});}else{if(replacement.parentNode)replacement.parentNode.removeChild(replacement);resolve(false);}};
+      replacement.addEventListener('load',function(){finish(true);},{once:true});replacement.addEventListener('error',function(){finish(false);},{once:true});
+      parent.insertBefore(replacement,link.nextSibling);setTimeout(function(){finish(!!replacement.sheet);},PHP_PREVIEW?3500:1400);
+    });
+  }
+  async function atomicRefreshStyleLinks(links,version,param){
+    const targets=(links||[]).map(link=>({link,href:cleanLiveHref(link.href)}));
+    const run=()=>{const current=Array.from(document.querySelectorAll('link[rel~="stylesheet"]:not([data-vwb-refreshing])'));const stable=targets.map(t=>t.link?.parentNode?t.link:current.find(l=>cleanLiveHref(l.href)===t.href)).filter(Boolean);return Promise.all([...new Set(stable)].map(link=>atomicSwapStylesheet(link,version,param)));};
+    stylesheetSwapSerial=stylesheetSwapSerial.then(run,run);
+    return (await stylesheetSwapSerial).every(Boolean);
+  }
+  async function refreshExternalSheet(href,version){
+    const links=Array.prototype.filter.call(document.querySelectorAll('link[rel~="stylesheet"]:not([data-vwb-refreshing])'),function(l){try{return new URL(cleanLiveHref(l.href),location.href).pathname===new URL(href,location.href).pathname;}catch(e){return false;}});
+    await atomicRefreshStyleLinks(links,version,'__vwbv');
+    Object.keys(STATE.preview).forEach(function(p){delete STATE.preview[p];});renderPreviewRule();refreshFields();updateBox();
+  }
+
+  let deleteConfirmResolve=null;
+  function resolveDeleteConfirm(ok){
+    if(!confirmDialog.classList.contains('open'))return;confirmDialog.classList.remove('open');confirmDialog.setAttribute('aria-hidden','true');
+    const resolve=deleteConfirmResolve;deleteConfirmResolve=null;if(resolve)resolve(!!ok);
+  }
+  confirmDialog.querySelector('[data-action=cancel]').onclick=function(){resolveDeleteConfirm(false);};
+  confirmDialog.querySelector('[data-action=confirm]').onclick=function(){resolveDeleteConfirm(true);};
+  confirmDialog.addEventListener('pointerdown',function(e){if(e.target===confirmDialog)resolveDeleteConfirm(false);});
+  function confirmDeleteTargets(elements){
+    const targets=elements.filter(Boolean);
+    const single=targets.length===1;
+    const el=targets[0];
+    const direct=single&&el.children?el.children.length:0;
+    const descendants=single?el.querySelectorAll('*').length:0;
+    const title=confirmDialog.querySelector('.title'),message=confirmDialog.querySelector('.message'),meta=confirmDialog.querySelector('.meta'),danger=confirmDialog.querySelector('[data-action=confirm]');
+    title.textContent=single?'Cet élément contient des éléments enfants':'Supprimer '+targets.length+' éléments sélectionnés ?';
+    message.textContent=single?'La suppression du parent supprimera aussi tout son contenu HTML enfant.':'Cette action supprimera toutes les cibles choisies, ainsi que leurs descendants. Elle pourra être annulée en une seule étape.';
+    if(single){const nested=Math.max(0,descendants-direct);meta.textContent=labelFor(el)+'\\n'+direct+' enfant'+(direct>1?'s':'')+' direct'+(direct>1?'s':'')+(nested?' · '+nested+' descendant'+(nested>1?'s':'')+' imbriqué'+(nested>1?'s':'' ):'');}
+    else meta.textContent=targets.slice(0,10).map(labelFor).join('\\n')+(targets.length>10?'\\n… et '+(targets.length-10)+' autres':'');
+    danger.textContent=single?'Supprimer le parent et ses enfants':'Supprimer les '+targets.length+' éléments';
+    confirmDialog.classList.add('open');confirmDialog.setAttribute('aria-hidden','false');
+    const cancel=confirmDialog.querySelector('[data-action=cancel]');setTimeout(function(){cancel.focus();},0);
+    return new Promise(function(resolve){deleteConfirmResolve=resolve;});
+  }
+  // Capture avant mutation : le style position:relative d'un frère survivant
+  // repose sur une position dans le flux qui peut changer à la suppression.
+  function captureDeleteVisualSnapshot(){
+    if(pageZoom!==100)return null;
+    const bodyStyle=getComputedStyle(document.body),htmlStyle=getComputedStyle(document.documentElement);
+    if(bodyStyle.position!=='static'||htmlStyle.position!=='static'||bodyStyle.transform!=='none'||htmlStyle.transform!=='none')return null;
+    const items=[];
+    document.querySelectorAll('body > img[data-vwb-node]').forEach(function(el){
+      if(isBuilder(el))return;
+      const r=el.getBoundingClientRect();
+      if(r.width>0&&r.height>0)items.push({nodeId:el.getAttribute('data-vwb-node'),x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height});
+    });
+    return {mode:'initial-containing-block',zoom:pageZoom,items:items};
+  }
+  async function requestDeleteSelected(origin,remoteConfirmed=false){
+    if(!canMutate()){notice.textContent='🔒 Lecture seule · suppression interdite sur un site externe.';return false;}
+    const initiallySelected=selectionTargets();
+    // Deleting a selected parent already deletes its children. Never submit
+    // overlapping dynamic targets as separate source edits.
+    const selected=initiallySelected.filter(el=>!initiallySelected.some(other=>other!==el&&other.contains(el)));
+    if(!selected.length){notice.textContent='⚠ Sélectionne un élément à supprimer.';return false;}
+    if(selected.some(el=>/^(html|head|body)$/i.test(el.tagName))){notice.textContent='⚠ Suppression bloquée : un élément structurel fait partie de la sélection.';return false;}
+    // Release 1.0: HTML source is the only deletable owner. Elements created
+    // at runtime by JavaScript remain inspectable and CSS-editable (including
+    // move/resize), but VWB never rewrites their JavaScript creation code.
+    const dynamicTarget=selected.some(function(el){return !el.hasAttribute('data-vwb-node');});
+    // A browser-created <tbody> or <colgroup> is not a JS-generated descendant.
+    // Keep blocking genuinely dynamic descendants, but allow source-backed HTML.
+    const generatedDescendant=selected.some(hasNonSourceDescendant);
+    if(dynamicTarget||generatedDescendant){
+      const explanation=dynamicTarget
+        ? 'Élément généré par JavaScript : suppression indisponible depuis VWB. Modifie son fichier source pour le supprimer.'
+        : 'Ce conteneur contient des éléments générés par JavaScript : suppression indisponible depuis VWB.';
+      notice.textContent='⚠ '+explanation+(selected.length>1?' Aucun élément supprimé.':'');
+      return false;
+    }
+    // Figer les références au moment de l'intention, AVANT la confirmation.
+    // Aucun changement de sélection ne doit réorienter la suppression.
+    const frozen=selected.map(el=>({element:el,...frozenDeleteTarget(el)}));
+    const group=frozen.length>1;
+    const mustConfirm=group||frozen[0].element.querySelectorAll('*').length>0;
+    if(mustConfirm&&!remoteConfirmed){const ok=await confirmDeleteTargets(frozen.map(x=>x.element));if(!ok){notice.textContent='Suppression annulée';return false;}}
+    if(frozen.some(x=>!document.contains(x.element)||x.domPath!==liveSourcePath(x.element)||x.nodeId!==(x.element.getAttribute('data-vwb-node')||''))){
+      notice.textContent='Suppression annulée : le DOM ou la sélection a changé. Recharge l’aperçu.';return false;
+    }
+    // Figé au même instant que la sélection, AVANT l'écriture HTML.
+    const visualSnapshot=captureDeleteVisualSnapshot();
+    let result;
+    if(group){
+      // Refuse any mixed or dynamic selection atomically, even after a live DOM update.
+      if(frozen.some(x=>!x.nodeId)){
+        notice.textContent='⚠ Suppression indisponible : élément généré par JavaScript. Aucun élément supprimé.';
+        return false;
+      }
+      const targets=frozen.map(x=>x.nodeId
+        ? {nodeId:x.nodeId,domPath:x.domPath,tag:x.tag}
+        : {nodeId:'',tag:x.tag,dynamic:duplicateDynamicTrace(x.element)});
+      result=await postJson('/__vwb/html',{action:'deleteBatch',sourceSignature:CONFIG.sourceSignature,dmGuard:remoteConfirmed,targets:targets,visualSnapshot:visualSnapshot,origin:origin||'unknown'});
+      markSelfVersion(result);syncHistoryButtons(result);
+    }else{
+      const x=frozen[0];
+      const request={action:'delete',nodeId:x.nodeId,sourceSignature:CONFIG.sourceSignature,dmGuard:remoteConfirmed,target:{nodeId:x.nodeId,domPath:x.domPath,tag:x.tag},visualSnapshot:visualSnapshot,origin:origin||'unknown'};
+      if(!x.nodeId)request.dynamic=duplicateDynamicTrace(x.element);
+      result=await postJson('/__vwb/html',request);markSelfVersion(result);syncHistoryButtons(result);
+    }
+    if(!result||!result.ok){notice.textContent='⚠ '+(result?.error||'Suppression refusée · aucune modification');return false;}
+    // L'ancien geste déclenchait toujours un seamless-reload et vidait la
+    // console de l'iframe. Synchroniser la suppression dans le DOM courant.
+    // IMPORTANT : ne pas appliquer la sélection précédente à un frère renuméroté.
+    const deletedElements=frozen.map(function(x){return x.element;});
+    clearSelection('deleted');
+    const liveUpdated=await syncStructuralHtmlChange(group?'deleteBatch':'delete',deletedElements,result.version);
+    const successMessage='✓ '+(group?'Suppression groupée':'Suppression')+' enregistrée · Annuler disponible';
+    notice.textContent=successMessage+(liveUpdated?'':' · synchronisation complète nécessaire');
+    if(!liveUpdated){
+      try{sessionStorage.setItem('__vwb_post_delete_notice_v1',JSON.stringify({text:successMessage,at:Date.now()}));}catch(_){}
+      setTimeout(function(){reloadVwbPage();},90);
+    }
+    return true;
+  }
+
+  // Trace structurelle de l'élément rendu. Les indices d'enfants permettent
+  // de cibler UN descendant d'un composant dynamique, sans dupliquer tous ses frères.
+  function duplicateDynamicTrace(el){
+    const ancestors=[];let current=el,indices=[];
+    for(let depth=0;current&&depth<11&&!isBuilder(current);depth++){
+      if(current.nodeType!==1)break;
+      const classes=Array.from(current.classList||[]).filter(c=>!c.startsWith('__vwb_')).slice(0,30);
+      const title=current.querySelector?.('.mode-title')?.textContent?.trim()||'';
+      let occurrence=-1;
+      if(classes.length){try{const selector=current.tagName.toLowerCase()+classes.map(c=>'.'+CSS.escape(c)).join('');occurrence=Array.from(document.querySelectorAll(selector)).indexOf(current);}catch(_){}}
+      ancestors.push({tag:current.tagName.toLowerCase(),classes:classes,text:directText(current).trim().slice(0,250),title:title.slice(0,250),path:indices.slice(),occurrence:occurrence,containsIds:!!(current.id||current.querySelector('[id]'))});
+      const parent=current.parentElement;if(!parent||isBuilder(parent))break;
+      const idx=Array.prototype.indexOf.call(parent.children,current);if(idx<0)break;
+      indices.unshift(idx);current=parent;
+    }
+    return {ancestors:ancestors};
+  }
+  async function htmlAction(action,extra,reload){
+    if(!STATE.nodeId&&!['duplicate','delete','setText'].includes(action)){notice.textContent='HTML généré par JavaScript : modification du fichier source requise.';return {ok:false,error:'Élément HTML dynamique'};}
+    // During rich-text editing, formatting wrappers have no data-vwb-node.
+    // They are NOT evidence of JS origin when the source-backed element was
+    // clean when editing started. Limit this exception to this very save.
+    const allowRichTextMarkup=action==='setInnerHtml'&&extra?.fromVwbRichText===true&&
+      STATE.richTextStaticOwner===STATE.selected&&STATE.selected?.hasAttribute('data-vwb-node')&&
+      Array.from(STATE.selected.querySelectorAll('*:not([data-vwb-node])')).every(function(n){
+        return /^(B|STRONG|I|EM|U|S|STRIKE|A|SPAN|CODE|BR|FONT|DIV)$/.test(n.tagName);
+      });
+    if(STATE.nodeId&&['setInnerHtml','setText','delete','duplicate'].includes(action)&&STATE.selected&&!allowRichTextMarkup&&hasNonSourceDescendant(STATE.selected)){
+      notice.textContent='Action HTML refusée : ce conteneur contient des éléments créés par JavaScript.';
+      return {ok:false,error:'Contenu généré par JavaScript'};
+    }
+    notice.textContent=action==='duplicate'?'Duplication persistante en cours…':'Modification HTML…';
+    const mutationTarget=STATE.selected;
+    const request=Object.assign({nodeId:STATE.nodeId,action:action},extra||{});
+    delete request.fromVwbRichText;
+    if(dmNative&&dmBusy){request.dmGuard=true;request.sourceSignature=CONFIG.sourceSignature;}
+    if(['duplicate','delete','setText'].includes(action)&&!STATE.nodeId)request.dynamic=extra&&extra.dynamic?extra.dynamic:duplicateDynamicTrace(STATE.selected);
+    const result=await postJson('/__vwb/html',request);markSelfVersion(result);syncHistoryButtons(result);
+    if(!result.ok){notice.textContent=result.error||'Modification HTML impossible';return result;}
+    if(result.change){notice.textContent='✓ '+result.change.file+':'+result.change.line+' · '+result.change.detail;}
+    if(reload){
+      // Les duplications statiques n'ont pas à vider la console Chromium.
+      // Ne pas simuler un clonage JS si le serveur a modifié du code dynamique.
+      let synchronized=false;
+      if(action==='duplicate'&&mutationTarget?.hasAttribute('data-vwb-node'))
+        synchronized=await syncStructuralHtmlChange('duplicate',[mutationTarget],result.version);
+      else if(action!=='duplicate')synchronized=await softRefreshDocument(result.version);
+      if(!synchronized){notice.textContent='✓ Source enregistrée · actualisation nécessaire';setTimeout(function(){reloadVwbPage();},100);}
+    }
+    return result;
+  }
+  function setAttr(name,value){if(value===''){STATE.selected.removeAttribute(name);htmlAction('removeAttribute',{name:name},false);}else{STATE.selected.setAttribute(name,value);htmlAction('setAttribute',{name:name,value:value},false);}}
+  function setBooleanAttr(name,on){if(on){STATE.selected.setAttribute(name,'');htmlAction('setAttribute',{name:name,value:name},false);}else{STATE.selected.removeAttribute(name);htmlAction('removeAttribute',{name:name},false);}}
+
+  function captureVwbViewState(){
+    return{pageX:window.scrollX||0,pageY:window.scrollY||0,drawerTop:drawer?drawer.scrollTop:0,drawerLeft:drawer?drawer.scrollLeft:0,tabsLeft:tabs?tabs.scrollLeft:0,breadcrumbsLeft:breadcrumbs?breadcrumbs.scrollLeft:0,searchTop:searchList?searchList.scrollTop:0};
+  }
+  function restoreVwbViewState(state,once){
+    if(!state)return;const apply=function(){try{window.scrollTo({left:state.pageX,top:state.pageY,behavior:'instant'});}catch(_){}if(drawer){drawer.scrollTop=state.drawerTop;drawer.scrollLeft=state.drawerLeft;}if(tabs)tabs.scrollLeft=state.tabsLeft;if(breadcrumbs)breadcrumbs.scrollLeft=state.breadcrumbsLeft;if(searchList)searchList.scrollTop=state.searchTop;updateBox();};apply();if(!once){requestAnimationFrame(apply);setTimeout(apply,90);}
+  }
+  async function performHistory(kind){
+    if(NATIVE_DM){nativeSend(kind);return;}
+    if(historyActionBusy||historyPopupBusy||gestureCommitting||STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||(!canMutate()&&!(PHP_PREVIEW&&INSPECT_ONLY)))return;
+    historyActionBusy=true;
+    // Never capture a temporary hover scroll as the user's actual viewport.
+    clearCrumbPreview();clearDomSearchPointerHighlight();const viewState=captureVwbViewState();
+    try{
+      notice.textContent=kind==='undo'?'Annulation…':'Rétablissement…';const result=await postJson('/__vwb/'+kind,{});markSelfVersion(result);syncHistoryButtons(result);
+      if(!result.ok){notice.textContent=result.error||'Impossible';restoreVwbViewState(viewState,true);return;}
+      const historyMessage=result.change?(kind==='undo'?'↶ ':'↷ ')+result.change.detail:(kind==='undo'?'↶ Modification annulée':'↷ Modification rétablie');notice.textContent=historyMessage;
+      const change=result.workspaceChange||null;let handled=false;if(change)handled=await applyLiveWorkspaceChange(change,result.version);
+      if(STATE.tab==='Modifs')void renderHistoryFields();else if(PHP_PREVIEW&&INSPECT_ONLY)renderFields();
+      if(handled){notice.textContent=historyMessage;restoreVwbViewState(viewState,true);return;}
+      try{sessionStorage.setItem('__vwb_restore_view',JSON.stringify(viewState));}catch(_){}setTimeout(function(){reloadVwbPage();},90);
+    }finally{historyActionBusy=false;}
+  }
+  // Etat réel de l'historique, indépendant du toggle ON/OFF.
+  let vwbHistoryAvailability={canUndo:false,canRedo:false};
+  let vwbHistoryRequestToken=0;
+  function refreshHistoryAvailability(){
+    if(NATIVE_DM){if(nativeState)syncHistoryButtons({canUndo:nativeState.undo,canRedo:nativeState.redo});return;}
+    const token=++vwbHistoryRequestToken;
+    if(!canMutate()&&!(PHP_PREVIEW&&INSPECT_ONLY))return;
+    void getJson('/__vwb/history').then(function(result){
+      if(token!==vwbHistoryRequestToken||(!canMutate()&&!(PHP_PREVIEW&&INSPECT_ONLY))||!result||result.ok===false)return;
+      syncHistoryButtons(result);
+    }).catch(function(){});
+  }
+  function syncHistoryButtons(data){
+    if(!data)return;
+    vwbHistoryAvailability={canUndo:!!data.canUndo,canRedo:!!data.canRedo};
+    undoBtn.disabled=(!canMutate()&&!(PHP_PREVIEW&&INSPECT_ONLY))||!vwbHistoryAvailability.canUndo;
+    redoBtn.disabled=(!canMutate()&&!(PHP_PREVIEW&&INSPECT_ONLY))||!vwbHistoryAvailability.canRedo;
+    [[undoBtn,data.undoLabel?'Annuler : '+data.undoLabel:'Rien à annuler'],[redoBtn,data.redoLabel?'Rétablir : '+data.redoLabel:'Rien à rétablir']].forEach(function(entry){
+      const button=entry[0],next=entry[1];
+      // Avoid rewriting the title every 650ms: it was closing the tooltip.
+      const current=button.getAttribute('title')||button.getAttribute('data-vwb-action-tip');
+      if(current!==next)button.title=next;
+    });
+    if(historyPopup.classList.contains('open'))void refreshHistoryPopup(false);
+  }
