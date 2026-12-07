@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.4-dev.40",
+  "version": "1.1.4-dev.41",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -279,6 +279,11 @@
           "type": "boolean",
           "default": true,
           "description": "macOS local : vérifie la position du curseur pendant le survol pour détecter les sorties de la Webview perdues par Electron. Aucune coordonnée enregistrée ni transmise sur le réseau ; désactivable (recharger VWB après changement)."
+        },
+        "visualWebBuilderDev.restoreWebviewsOnReload": {
+          "type": "boolean",
+          "default": false,
+          "description": "Restaure automatiquement les anciens onglets d’aperçu et DM au redémarrage de VS Code. Désactivé par défaut pour éviter les fenêtres fantômes. Les réglages VWB sont conservés."
         }
       }
     },

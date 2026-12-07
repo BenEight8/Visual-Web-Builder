@@ -1,17 +1,22 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-test('renderer recovery reuses same panel and ignores healthy or modal-blocked webviews',async()=>{
- const src=read('src/extension/40-panel-lifecycle.part.js'),a=src.indexOf('async function ensurePreviewRenderer('),b=src.indexOf('function createPreviewPanel(',a);
- const ctx={crypto:require('node:crypto'),Date,Promise,setTimeout:fn=>{queueMicrotask(fn)},vscode:{window:{setStatusBarMessage(){}}}};
- const recover=vm.runInNewContext('('+src.slice(a,b).trim()+')',ctx);
- const panel={visible:true,webview:{html:'broken',async postMessage(){return true;}}},s={panel,previewShell:'restored'};
- await recover(s);assert.equal(panel.webview.html,'restored');
- panel.webview.html='healthy';s.rendererRepairAt=0;panel.webview.postMessage=async()=>{s.rendererProbe.answered=true;return true;};
- await recover(s);assert.equal(panel.webview.html,'healthy');
- s.javascriptDialogOpen=true;panel.webview.postMessage=async()=>{throw Error('must not probe');};await recover(s);assert.equal(panel.webview.html,'healthy');
- assert.ok(src.includes('if(openingInProgress){const restored=await openingInProgress'));
- assert.ok(src.indexOf('panel.webview.onDidReceiveMessage(async message')<src.indexOf('panel.webview.html=session.previewShell;\n  if(restoredPanel'));
+test('clean reload disposes only restored VWB panels by default; opt-in remains available',async()=>{
+ const src=read('src/extension/40-panel-lifecycle.part.js'),dm=read('src/extension/45-detached-mode.part.js'),life=read('src/extension/10-lifecycle.part.js');
+ const p=require('../package.json');assert.equal(p.contributes.configuration.properties['visualWebBuilderDev.restoreWebviewsOnReload'].default,false);
+ let enabled=false,closed=0,stopped=null;
+ const ctx={vscode:{workspace:{getConfiguration:()=>({get:()=>enabled})}},stopAllPreviews:v=>{stopped=v},extensionShuttingDown:false};
+ vm.createContext(ctx);
+ vm.runInContext(life.slice(life.indexOf('function restoreWebviewsOnReload('),life.indexOf('function activate('))+'\n'+life.slice(life.indexOf('function deactivate()')),ctx);
+ const panel={dispose(){closed++}};
+ const restore=vm.runInContext('('+src.slice(src.indexOf('async function restorePreviewPanel('),src.indexOf('async function restorePreviewPanelImpl(')).trim()+')',ctx);
+ const restoreDm=vm.runInContext('('+dm.slice(dm.indexOf('async function restoreDetachedPanel('),dm.indexOf('function detachedAction(')).trim()+')',ctx);
+ await restore(panel,{});await restoreDm(panel,{});assert.equal(closed,2);
+ ctx.deactivate();assert.equal(stopped,true);enabled=true;ctx.deactivate();assert.equal(stopped,false);
+ ctx.restorePreviewPanelImpl=()=>42;assert.equal(await restore(panel,{}),42);assert.equal(closed,2);
+ assert.ok(!src.includes('preview-renderer-probe'));
+ assert.ok(src.includes('preferredPreviewColumn(null,null,false)'));
+ assert.ok(src.indexOf('panel.webview.onDidReceiveMessage(async message')<src.indexOf('panel.webview.html=session.previewShell;'));
 });
 test('DM restoration never binds to a newly manually opened preview',()=>{
  const s=read('src/extension/45-detached-mode.part.js');

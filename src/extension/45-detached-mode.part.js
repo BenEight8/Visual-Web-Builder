@@ -17,6 +17,7 @@ function finishDmRestore(panel,record,session){
 }
 function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 async function restoreDetachedPanel(panel,state){
+  if(!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   if(!vscode.workspace.isTrusted){panel.webview.html='<p>VWB DM : espace de travail non approuvé.</p>';return;}
   const raw=state?.vwbDm,entry=raw?.version===1&&typeof raw.entry==='string'&&/\.(?:html?|php)$/i.test(raw.entry)?raw.entry:'';
@@ -136,7 +137,7 @@ function dmWebRows(session){
 }
 // Prefer an existing preview group, not the editor that happens to have focus.
 // Read live columns each time: moving/closing tabs can renumber the groups.
-function preferredPreviewColumn(source=null,controller=null){
+function preferredPreviewColumn(source=null,controller=null,includeRestoredTabs=true){
   const groups=vscode.window.tabGroups?.all||[];
   const known=new Set(groups.map(g=>g.viewColumn).filter(c=>Number.isInteger(c)&&c>0));
   const valid=c=>Number.isInteger(c)&&c>0&&(!known.size||known.has(c));
@@ -150,7 +151,7 @@ function preferredPreviewColumn(source=null,controller=null){
   const counts=new Map();
   for(const s of previewSessions.values())if(!s.disposed&&s.panel){const c=columnOf(s.panel);if(usable(c))counts.set(c,(counts.get(c)||0)+1);}
   // Restored preview tabs can exist before their sessions finish initializing.
-  for(const g of groups)if(usable(g.viewColumn)){const n=(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').length;if(n)counts.set(g.viewColumn,Math.max(n,counts.get(g.viewColumn)||0));}
+  if(includeRestoredTabs)for(const g of groups)if(usable(g.viewColumn)){const n=(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').length;if(n)counts.set(g.viewColumn,Math.max(n,counts.get(g.viewColumn)||0));}
   const sourceColumn=columnOf(source?.panel)??source?.previousColumn;
   const ranked=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a)||Number(b===sourceColumn)-Number(a===sourceColumn)||a-b);
   if(ranked.length)return ranked[0];

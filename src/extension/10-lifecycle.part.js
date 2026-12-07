@@ -1,4 +1,7 @@
 let extensionShuttingDown=false;
+// VS Code can revive auxiliary windows independently of their extension host.
+// A clean session is the safer default; native restoration is opt-in.
+function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',false)===true;}
 function activate(context) {
   extensionContext = context;
   decorationType = vscode.window.createTextEditorDecorationType({
@@ -93,6 +96,6 @@ function deactivate() {
   // VS Code conserve l'onglet et le restitue via WebviewPanelSerializer.
   // On ferme seulement les serveurs locaux, qui seront recréés à la restauration.
   extensionShuttingDown=true;
-  return stopAllPreviews(false);
+  return stopAllPreviews(!restoreWebviewsOnReload());
 }
 
