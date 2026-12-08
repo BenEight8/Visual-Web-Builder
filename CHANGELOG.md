@@ -1,3 +1,10 @@
+## 1.1.4-dev.45 — privée
+
+- La commande utilise le fichier transmis par VS Code ou l’onglet actif, même si `activeTextEditor` disparaît pendant un changement de focus.
+- Les clics répétés sur le même fichier sont regroupés pendant son ouverture ; un aperçu déjà visible est réutilisé sans changement de focus ni doublon.
+- Lorsque VS Code est en arrière-plan, aucun faux message demandant d’ouvrir un fichier HTML/PHP. Les autres fichiers ne sont pas confondus avec le dernier aperçu.
+- Tests automatisés des transitions de focus, du ciblage explicite et des ouvertures concurrentes ; validation native macOS/Windows à effectuer.
+
 ## 1.1.4-dev.44 — privée
 
 - Les fichiers PHP privés dans un projet à racine public/index.php ont leur propre aperçu statique, sans redirection vers index.php, sans exécution arbitraire des méthodes, et sans dépendre de la détection Docker. Les pages publiques conservent leur vrai rendu Docker.

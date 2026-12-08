@@ -69,12 +69,66 @@ function attachPreviewPanelDispose(session, panel) {
 // Explicit URI entry point: DMMP does not change the active text editor to open a file.
 const previewOpeningByFile=new Map();
 function previewFileKey(file){const resolved=path.resolve(file);return process.platform==='win32'?resolved.toLowerCase():resolved;}
-async function openPreview() {
-  const uri=vscode.window.activeTextEditor?.document.uri;
-  if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath)){
+// Resolve the actual editor-title command resource before consulting transient focus.
+let lastPreviewCommandUri=null;
+const previewCommandByFile=new Map();
+function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php)$/i.test(uri.fsPath);}
+function previewCommandOpenUris(){
+  const uris=[...(vscode.window.visibleTextEditors||[]).map(e=>e.document?.uri)];
+  for(const g of vscode.window.tabGroups?.all||[])for(const tab of g.tabs||[])uris.push(tab.input?.uri);
+  return uris.filter(isPreviewCommandUri);
+}
+function resolvePreviewCommandUri(explicit){
+  if(explicit?.scheme)return isPreviewCommandUri(explicit)?explicit:null;
+  const group=vscode.window.tabGroups?.activeTabGroup, input=group?.activeTab?.input;
+  if(input?.uri)return isPreviewCommandUri(input.uri)?input.uri:null;
+  if(input?.viewType==='visualWebBuilderDev.preview'){
+    const sessions=[...previewSessions.values()].filter(s=>!s.disposed&&s.panel&&s.panel.viewColumn===group.viewColumn);
+    const active=sessions.find(s=>s.panel.active)||sessions.find(s=>s.panel.visible&&s.id===activeSessionId)||(sessions.filter(s=>s.panel.visible).length===1?sessions.find(s=>s.panel.visible):null);
+    if(active)return vscode.Uri.file(active.entryHtml);
+    return null;
+  }
+  if(input?.viewType)return null;
+  const editor=vscode.window.activeTextEditor;
+  if(editor)return isPreviewCommandUri(editor.document?.uri)?editor.document.uri:null;
+  // A toolbar click, terminal focus, or application switch can temporarily clear
+  // activeTextEditor. Only reuse a known target that is still open or starting.
+  const uris=previewCommandOpenUris();
+  const last=lastPreviewCommandUri;
+  if(isPreviewCommandUri(last)){
+    const key=previewFileKey(last.fsPath);
+    if(previewCommandByFile.has(key)||previewOpeningByFile.has(key)||uris.some(u=>previewFileKey(u.fsPath)===key)||
+       [...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key))return last;
+  }
+  const inGroup=(vscode.window.visibleTextEditors||[]).filter(e=>e.viewColumn===group?.viewColumn).map(e=>e.document?.uri).filter(isPreviewCommandUri);
+  const candidates=new Map((inGroup.length?inGroup:uris).map(u=>[previewFileKey(u.fsPath),u]));
+  if(candidates.size===1)return candidates.values().next().value;
+  return null;
+}
+async function openPreview(explicit) {
+  const uri=resolvePreviewCommandUri(explicit);
+  if(!uri){
+    // No false error while VS Code is inactive, or another valid tab exists.
+    if(vscode.window.state?.focused===false)return;
+    if(previewCommandOpenUris().length||previewCommandByFile.size||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
+      vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML ou PHP à prévisualiser.',2500);return;
+    }
     vscode.window.showErrorMessage('Ouvre d’abord un fichier HTML ou PHP.');return;
   }
-  try{await openPreviewForUri(uri);}catch(error){vscode.window.showErrorMessage(`Visual Web Builder : impossible d’ouvrir l’aperçu (${error?.message || error}).`);}
+  lastPreviewCommandUri=uri;
+  const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
+  if(pending)return pending;
+  const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key);
+  if(existing&&(existing.panel.visible||vscode.window.state?.focused===false)){
+    if(vscode.window.state?.focused!==false)activeSessionId=existing.id;
+    return existing;
+  }
+  const opening=(async()=>{
+    try{return await openPreviewForUri(uri);}
+    catch(error){vscode.window.showErrorMessage(`Visual Web Builder : impossible d’ouvrir l’aperçu (${error?.message || error}).`);}
+  })();
+  previewCommandByFile.set(key,opening);
+  try{return await opening;}finally{if(previewCommandByFile.get(key)===opening)previewCommandByFile.delete(key);}
 }
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
