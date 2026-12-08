@@ -1,0 +1,66 @@
+name: VWB DEV.46 - Approved private release
+on:
+  push:
+    branches:
+      - feature/vwb-dev46
+    paths:
+      - '.github/workflows/dev46-release.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vwb-private-dev46-publish
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate approved DEV version and regression tests
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4-dev.46"
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          php -v
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify scroll animations in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev37-scroll-flash-browser.py
+      - name: Package DEV.46 VSIX
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.46.vsix"
+          test -s "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.46.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-dev46-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.4-dev.46.vsix
+          if-no-files-found: error
+  release:
+    if: github.event.repository.private == true && github.ref == 'refs/heads/feature/vwb-dev46'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-dev46-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish explicitly approved private DEV.46
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4-dev.46"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create v1.1.4-dev.46 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.46.vsix" --target "$GITHUB_SHA" --prerelease --title "VWB 1.1.4-dev.46" --notes-file docs/release-notes/VWB-1.1.4-dev.46-NOTES.md
