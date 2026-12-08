@@ -1163,6 +1163,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   };
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
+  const phpLogsEnabled=${session.phpMode&&!session.phpInternalSource ? "true" : "false"};
+  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});mountPhpLogs(vscode,isTrustedHostMessage);}
   let updateAvailable=null,updateStage='none',updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
@@ -1620,6 +1622,19 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='vwb-php-logs-read'){
+      if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
+      if(session.phpLogReadPending)return;
+      const now=Date.now();if(now-(session.phpLogReadAt||0)<1000)return;
+      session.phpLogReadAt=now;session.phpLogReadPending=true;
+      try{
+        const {readPhpLogSnapshot}=require(path.join(__dirname,'..','src/extension/php-logs-popup.js'));
+        const snapshot=await readPhpLogSnapshot(session,phpChildProcess.execFile,process.platform,fs.existsSync);
+        if(!session.disposed&&session.panel===panel&&panel.visible&&vscode.workspace.isTrusted===true)await panel.webview.postMessage({command:'vwb-php-logs-result',id:message.id,...snapshot});
+      }catch(_){if(!session.disposed&&session.panel===panel&&panel.visible&&vscode.workspace.isTrusted===true)try{await panel.webview.postMessage({command:'vwb-php-logs-result',id:message.id,source:'PHP',text:'Lecture des logs impossible.'});}catch(__){}}
+      finally{session.phpLogReadPending=false;}
+      return;
+    }
     if(message.command==='source-sync-ready'){if(session.panel===panel&&!session.disposed)session.sourceSyncActive=session.sourceSyncRenders?.has(message.token)?message.token:null;return;}
     if(message.command==='source-sync-result'){
       const request=session.sourceSyncRequest;
@@ -2993,7 +3008,7 @@ async function existingPhpBackend(session,run=dockerCommand){
      if(!projectFallback||previewFileKey(webRoot)!==previewFileKey(projectFallback.root)||!isInside(webRoot,projectFallback.index))continue;
      previewEntry=projectFallback.index;
    }
-   for(const p of ports)candidates.push({port:Number(p.PublishedPort),existing:true,docker:true,webRoot,service:String(row.Service||''),...(previewEntry?{previewEntry}:{})});
+   for(const p of ports)candidates.push({port:Number(p.PublishedPort),existing:true,docker:true,webRoot,service:String(row.Service||''),dockerContainerId:String(row.ID),...(previewEntry?{previewEntry}:{})});
   }
  }
  const unique=[...new Map(candidates.map(c=>[c.port+'|'+c.webRoot,c])).values()];
@@ -3030,8 +3045,8 @@ async function startPhpPreview(session) {
   const backend={port,token,temp,child};session.phpBackend=backend;
   let failure=null,stderr='';
   child.on('error',err=>{failure=err;});
-  child.on('exit',code=>{failure=failure||new Error('Serveur PHP arrêté (code '+code+').');});
-  child.stderr.on('data',data=>{stderr=(stderr+String(data)).slice(-3000);});
+  child.on('exit',code=>{failure=failure||new Error('Serveur PHP arrêté (code '+code+').');backend.logText=(String(backend.logText||'')+'\n[PHP] Serveur arrêté (code '+code+').').slice(-65536);});
+  child.stderr.on('data',data=>{stderr=(stderr+String(data)).slice(-3000);backend.logText=(String(backend.logText||'')+String(data)).slice(-65536);});
   try{
     for(let i=0;i<60;i++){
       if(session.disposed)throw new Error('Aperçu fermé.');
@@ -3174,7 +3189,11 @@ async function servePhpPreview(req,res,session,requestUrl){
   }
   if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
   let result;
-  try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(_){return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Vérifie les logs PHP avant de réessayer.');}
+  try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(error){
+    if(isDocument){const reason=error?.message==='Le serveur PHP ne répond pas (15 s).'?'Délai de réponse PHP dépassé (15 s sans activité).':error?.message==='Réponse PHP trop volumineuse (32 Mo).'?'Réponse PHP trop volumineuse (limite 32 Mo).':/^[A-Z_0-9]{2,40}$/.test(error?.code||'')?'Connexion PHP interrompue ('+error.code+').':'Connexion PHP interrompue ou réponse incomplète.';
+      session.phpLastDiagnostic={at:new Date().toISOString(),reason};}
+    return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP avec le bouton VWB avant de réessayer.');
+  }
   // Preview-only recovery of an unambiguous relative CSS URL. Never override
   // a successful response, an external Apache route, a document or a POST.
   if(result.status===404&&!session.phpBackend.existing&&!isDocument&&['GET','HEAD'].includes(req.method)&&

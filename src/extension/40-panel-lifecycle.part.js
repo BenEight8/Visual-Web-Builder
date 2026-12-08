@@ -556,6 +556,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   };
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
+  const phpLogsEnabled=${session.phpMode&&!session.phpInternalSource ? "true" : "false"};
+  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});mountPhpLogs(vscode,isTrustedHostMessage);}
   let updateAvailable=null,updateStage='none',updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
@@ -1013,6 +1015,19 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='vwb-php-logs-read'){
+      if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
+      if(session.phpLogReadPending)return;
+      const now=Date.now();if(now-(session.phpLogReadAt||0)<1000)return;
+      session.phpLogReadAt=now;session.phpLogReadPending=true;
+      try{
+        const {readPhpLogSnapshot}=require(path.join(__dirname,'..','src/extension/php-logs-popup.js'));
+        const snapshot=await readPhpLogSnapshot(session,phpChildProcess.execFile,process.platform,fs.existsSync);
+        if(!session.disposed&&session.panel===panel&&panel.visible&&vscode.workspace.isTrusted===true)await panel.webview.postMessage({command:'vwb-php-logs-result',id:message.id,...snapshot});
+      }catch(_){if(!session.disposed&&session.panel===panel&&panel.visible&&vscode.workspace.isTrusted===true)try{await panel.webview.postMessage({command:'vwb-php-logs-result',id:message.id,source:'PHP',text:'Lecture des logs impossible.'});}catch(__){}}
+      finally{session.phpLogReadPending=false;}
+      return;
+    }
     if(message.command==='source-sync-ready'){if(session.panel===panel&&!session.disposed)session.sourceSyncActive=session.sourceSyncRenders?.has(message.token)?message.token:null;return;}
     if(message.command==='source-sync-result'){
       const request=session.sourceSyncRequest;
