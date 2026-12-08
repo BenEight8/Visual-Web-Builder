@@ -83,6 +83,7 @@ async function handleRequest(req, res, session) {
 
     const requestUrl = new URL(req.url, `http://127.0.0.1:${serverPort ?? 0}`);
     if(session?.phpMode){
+      if(session.phpInternalSource&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Aperçu statique PHP interne : aucune modification ni source HTML générée.'});
       if(req.method==='POST' && requestUrl.pathname.startsWith('/__vwb/') && !['/__vwb/ui-state','/__vwb/open-external','/__vwb/open-address','/__vwb/navigation-pages','/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'PHP dev.2 : seules les modifications CSS dédiées sont autorisées.'});
       if(!requestUrl.pathname.startsWith('/__vwb/'))return await servePhpPreview(req,res,session,requestUrl);
       if(req.method==='POST' && requestUrl.pathname==='/__vwb/php-markup-reveal'){

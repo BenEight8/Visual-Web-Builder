@@ -78,22 +78,6 @@ async function openPreview() {
 }
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
-  let preparedBackend=null;
-  if(PHP_ENTRY_RE.test(uri.fsPath)&&vscode.workspace.isTrusted===true&&fs.existsSync(uri.fsPath)){
-    const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(uri.fsPath);
-    const sibling=phpSiblingPublicEntry(uri.fsPath,workspaceRoot);
-    if(sibling){
-      const requested=uri.fsPath;
-      // The public preview is the canonical session key, so classes in the
-      // same project do not produce duplicate tabs or persisted private paths.
-      const candidate=await existingPhpBackend({entryHtml:requested,rootDir:workspaceRoot});
-      if(candidate?.previewEntry){
-        uri=vscode.Uri.file(candidate.previewEntry);
-        preparedBackend=candidate;
-        if(!placement)vscode.window.setStatusBarMessage('VWB · '+path.basename(requested)+' est interne : aperçu du projet via '+path.basename(candidate.previewEntry),5000);
-      }else if(candidate)preparedBackend=candidate;
-    }
-  }
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
   if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement){activeSessionId=restored.id;try{restored.panel.reveal(undefined,false);}catch(_){}}return restored;}}
@@ -106,7 +90,7 @@ async function openPreviewForUri(uri,placement=null){
   if(placement&&(!fs.existsSync(entryPath)||!fs.statSync(entryPath).isFile()))throw new Error("Le fichier local n’existe plus ou n’est pas enregistré.");
   const opening=(async()=>{
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
-    const session=createPreviewSession(entryPath,workspaceRoot);if(preparedBackend)session.phpPreparedBackend=preparedBackend;previewSessions.set(session.id,session);
+    const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
     try{
       if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);

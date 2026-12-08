@@ -685,22 +685,6 @@ async function openPreview() {
 }
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
-  let preparedBackend=null;
-  if(PHP_ENTRY_RE.test(uri.fsPath)&&vscode.workspace.isTrusted===true&&fs.existsSync(uri.fsPath)){
-    const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(uri.fsPath);
-    const sibling=phpSiblingPublicEntry(uri.fsPath,workspaceRoot);
-    if(sibling){
-      const requested=uri.fsPath;
-      // The public preview is the canonical session key, so classes in the
-      // same project do not produce duplicate tabs or persisted private paths.
-      const candidate=await existingPhpBackend({entryHtml:requested,rootDir:workspaceRoot});
-      if(candidate?.previewEntry){
-        uri=vscode.Uri.file(candidate.previewEntry);
-        preparedBackend=candidate;
-        if(!placement)vscode.window.setStatusBarMessage('VWB · '+path.basename(requested)+' est interne : aperçu du projet via '+path.basename(candidate.previewEntry),5000);
-      }else if(candidate)preparedBackend=candidate;
-    }
-  }
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
   if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement){activeSessionId=restored.id;try{restored.panel.reveal(undefined,false);}catch(_){}}return restored;}}
@@ -713,7 +697,7 @@ async function openPreviewForUri(uri,placement=null){
   if(placement&&(!fs.existsSync(entryPath)||!fs.statSync(entryPath).isFile()))throw new Error("Le fichier local n’existe plus ou n’est pas enregistré.");
   const opening=(async()=>{
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
-    const session=createPreviewSession(entryPath,workspaceRoot);if(preparedBackend)session.phpPreparedBackend=preparedBackend;previewSessions.set(session.id,session);
+    const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
     try{
       if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);
@@ -2804,7 +2788,57 @@ function phpSiblingPublicEntry(entry,workspace){
   }
   return null;
 }
+
+// Private file preview is deliberately static: no arbitrary method calls,
+// constructor guesses, public exposure of src, or evaluation of PHP code.
+function phpLiteralEchoes(source){
+  const out=[];let i=0,inside=false;
+  function space(){while(i<source.length){
+    if(/\s/.test(source[i])){i++;continue;}
+    if(source.startsWith('//',i)||source[i]==='#'&&source[i+1]!=='['){let n=source.indexOf('\n',i),end=source.indexOf('?>',i);if(end>=0&&(n<0||end<n)){i=end;break;}i=n<0?source.length:n;continue;}
+    if(source.startsWith('/*',i)){let n=source.indexOf('*/',i+2);i=n<0?source.length:n+2;continue;}
+    break;
+  }}
+  function quoted(){
+    const quote=source[i++];let value='',literal=true;
+    while(i<source.length){const c=source[i++];
+      if(c===quote)return {value,literal};
+      if(c==='\\'){if(i>=source.length)return null;const n=source[i++];
+        if(quote==="'"){value+=n==="'"||n==='\\'?n:'\\'+n;}
+        else if(n==='n')value+='\n';else if(n==='r')value+='\r';else if(n==='t')value+='\t';else if(n==='"'||n==='\\'||n==='$')value+=n;
+        else {literal=false;value+='\\'+n;}
+      }else{if(quote==='"'&&(c==='$'||c==='{'))literal=false;value+=c;}
+    }return null;
+  }
+  while(i<source.length&&out.length<200){
+    if(!inside){const next=source.indexOf('<?',i);if(next<0)break;i=next+2;if(source.slice(i,i+3).toLowerCase()==='php'&&/\s/.test(source[i+3]||'')){i+=3;inside=true;}else if(source[i]==='='){inside=true;i++;}else continue;}
+    space();if(source.startsWith('?>',i)){inside=false;i+=2;continue;}
+    // Conservative: do not interpret heredoc/nowdoc contents as code.
+    if(source.startsWith('<<<',i))break;
+    const c=source[i];if(c==="'"||c==='"'||c==='\x60'){quoted();continue;}
+    const word=/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*/.exec(source.slice(i));
+    if(!word){i++;continue;}
+    const at=i;i+=word[0].length;
+    if(word[0].toLowerCase()!=='echo'||/[\w$>:\\]/.test(source[at-1]||''))continue;
+    space();let paren=false;if(source[i]==='('){paren=true;i++;space();}
+    if(source[i]!=="'"&&source[i]!=='"')continue;
+    const value=quoted();if(!value)break;space();
+    if(paren){if(source[i]!==')')continue;i++;space();}
+    if(value.literal&&source[i]===';'&&value.value.length<=16000)out.push({line:source.slice(0,at).split('\n').length,text:value.value});
+  }return out;
+}
+function phpInternalPreviewHtml(session){
+  const file=fs.realpathSync(session.entryHtml),workspace=fs.realpathSync(session.rootDir);
+  if(!isInside(workspace,file)||!PHP_ENTRY_RE.test(file)||!fs.statSync(file).isFile()||fs.statSync(file).size>1024*1024)throw Error('Fichier PHP interne indisponible ou trop volumineux.');
+  const source=fs.readFileSync(file,'utf8'),rows=phpLiteralEchoes(source);
+  const title=escapeHtml(path.basename(file));
+  return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+title+'</title></head><body style="font:16px system-ui;padding:20px"><h1>'+title+'</h1><p>Aperçu des chaînes echo du fichier · analyse statique, sans exécution des méthodes.</p>'+
+    (rows.length?rows.map(r=>'<div style="margin:12px 0"><small>Ligne '+r.line+'</small><div><span data-vwb-php-text="literal" style="white-space:pre-wrap">'+escapeHtml(r.text)+'</span></div></div>').join(''):'<p>Aucun echo littéral autonome dans ce fichier. Les déclarations, interfaces et expressions dynamiques ne produisent pas de rendu seules.</p>')+
+    '</body></html>';
+}
+
 function previewEntryUrlPath(session){
+  if(session.phpInternalSource)return '/__vwb-php-source-preview';
   const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
   const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;
   if(session.phpMode&&!isInside(root,file))throw new Error('PHP : fichier interne, hors de la racine web. Ouvre le point d’entrée public du projet.');
@@ -2923,8 +2957,10 @@ function stopPhpPreview(session) {
 }
 async function startPhpPreview(session) {
   if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
-  const existing=session.phpPreparedBackend||await existingPhpBackend(session);delete session.phpPreparedBackend;
-  if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml))throw new Error('Docker est actif : ouvre '+path.basename(existing.previewEntry)+' pour afficher le projet, ce fichier PHP est interne.');
+  const sibling=phpSiblingPublicEntry(session.entryHtml,session.rootDir);
+  if(sibling){session.phpInternalSource=true;session.phpDocumentRoot=sibling.root;return;}
+  const existing=await existingPhpBackend(session);
+  if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml)){session.phpInternalSource=true;session.phpDocumentRoot=existing.webRoot;return;}
   session.phpDocumentRoot=existing?.webRoot||phpDocumentRoot(session.entryHtml,session.rootDir);
   if(existing){session.phpBackend=existing;return;}
   const configured=String(vscode.workspace.getConfiguration('visualWebBuilderDev').get('phpExecutable','php')||'php');
@@ -3046,6 +3082,13 @@ function phpPreviewRequestCookie(header,session){
 async function servePhpPreview(req,res,session,requestUrl){
   const injectSessionBuilder=(html,config)=>injectBuilder(html,config,session);
   if(vscode.workspace.isTrusted!==true)return send(res,403,'text/plain; charset=utf-8','Workspace PHP non approuvé.');
+  if(session.phpInternalSource){
+    if(!['GET','HEAD'].includes(req.method)||requestUrl.pathname!=='/__vwb-php-source-preview')return send(res,404,'text/plain; charset=utf-8','Aperçu de fichier PHP interne : route non disponible.');
+    try{
+      const html=phpInternalPreviewHtml(session);
+      return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{phpPreview:true,phpInternalSource:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0}));
+    }catch(error){return send(res,404,'text/plain; charset=utf-8','Aperçu PHP interne indisponible.');}
+  }
   if(!session.phpBackend)return send(res,503,'text/plain; charset=utf-8','Serveur PHP indisponible.');
   if(!['GET','HEAD','POST'].includes(req.method))return send(res,405,'text/plain; charset=utf-8','PHP : méthode HTTP non prise en charge.');
   const relative=decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
@@ -3795,6 +3838,7 @@ async function handleRequest(req, res, session) {
 
     const requestUrl = new URL(req.url, `http://127.0.0.1:${serverPort ?? 0}`);
     if(session?.phpMode){
+      if(session.phpInternalSource&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Aperçu statique PHP interne : aucune modification ni source HTML générée.'});
       if(req.method==='POST' && requestUrl.pathname.startsWith('/__vwb/') && !['/__vwb/ui-state','/__vwb/open-external','/__vwb/open-address','/__vwb/navigation-pages','/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'PHP dev.2 : seules les modifications CSS dédiées sont autorisées.'});
       if(!requestUrl.pathname.startsWith('/__vwb/'))return await servePhpPreview(req,res,session,requestUrl);
       if(req.method==='POST' && requestUrl.pathname==='/__vwb/php-markup-reveal'){
@@ -6522,6 +6566,22 @@ function clientScript(config = {}) {
   const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
   const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
   const PHP_PREVIEW = !!CONFIG.phpPreview;
+  // Make naked PHP response text selectable without changing saved sources.
+  function wrapPhpRenderedText(){
+    if(!PHP_PREVIEW||NATIVE_DM||CONFIG.phpInternalSource||!document.body)return;
+    const parents=[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')];
+    let count=0;
+    for(const parent of parents){
+      if(parent!==document.body&&(!parent.children.length||parent.closest('pre,code,textarea,select,script,style,[contenteditable],[data-vwb-ui]')))continue;
+      for(const node of Array.from(parent.childNodes)){
+        if(count>=2000)return;
+        if(node.nodeType!==3||!node.nodeValue.trim())continue;
+        const span=document.createElement('span');span.setAttribute('data-vwb-php-text','rendered');
+        node.parentNode.replaceChild(span,node);span.appendChild(node);count++;
+      }
+    }
+  }
+  if(PHP_PREVIEW&&!NATIVE_DM){if(document.body)wrapPhpRenderedText();else document.addEventListener('DOMContentLoaded',wrapPhpRenderedText,{once:true});}
   let INSPECT_ONLY = (!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0');
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
@@ -9990,7 +10050,7 @@ function clientScript(config = {}) {
 
   const editToggle=root.querySelector('#__vwb_toggle');
   function canInspect(){return !root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
-  function canPhpCss(){if(NATIVE_DM)return PHP_PREVIEW&&!!nativeState?.editable&&!!STATE.selected;return PHP_PREVIEW&&INSPECT_ONLY&&!root.classList.contains('__vwb_narrow')&&STATE.selected&&selectionTargets().length===1&&STATE.phpSource?.target===STATE.selected&&!STATE.phpCssBusy;}
+  function canPhpCss(){if(CONFIG.phpInternalSource||!NATIVE_DM&&STATE.selected?.hasAttribute('data-vwb-php-text'))return false;if(NATIVE_DM)return PHP_PREVIEW&&!!nativeState?.editable&&!!STATE.selected;return PHP_PREVIEW&&INSPECT_ONLY&&!root.classList.contains('__vwb_narrow')&&STATE.selected&&selectionTargets().length===1&&STATE.phpSource?.target===STATE.selected&&!STATE.phpCssBusy;}
   function canCssMutate(){if(NATIVE_DM)return !!nativeState?.editable&&!!STATE.selected&&!root.classList.contains('__vwb_narrow');return canMutate()||canPhpCss();}
   function canPhpGesture(){return canPhpCss()&&STATE.phpSource.count===1&&!STATE.phpSource.rule.ancestors.length;}
   function canVisualGesture(){return !NATIVE_DM&&(canMutate()||canPhpGesture());}
@@ -11805,7 +11865,7 @@ function clientScript(config = {}) {
   }
   function crumbLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).crumb;
-    if(!el||!el.tagName)return'';let part=el.tagName.toLowerCase();
+    if(!el||!el.tagName)return'';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'echo':'texte PHP';let part=el.tagName.toLowerCase();
     if(el.id)part+='#'+el.id;
     else{
       const cls=[].slice.call(el.classList||[]).filter(function(c){return !c.startsWith('__vwb_');});
@@ -13288,7 +13348,8 @@ function clientScript(config = {}) {
     if(NATIVE_DM){b.disabled=!nativeState?.source;b.title='Ouvrir la source dans VS Code';return;}
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
-      if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
+      if(CONFIG.phpInternalSource||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
+      else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
       else if(!STATE.selected)reason='Source indisponible : sélectionne un élément HTML généré.';
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
     }else if(EXTERNAL_READONLY)reason='Source indisponible : ce site externe ne possède pas de fichier source local associé.';
@@ -13301,6 +13362,7 @@ function clientScript(config = {}) {
     if(NATIVE_DM)return;
     const generation=++phpRuleGeneration;
     if(!PHP_PREVIEW||!INSPECT_ONLY||!STATE.selected)return;
+    if(CONFIG.phpInternalSource||STATE.selected.hasAttribute('data-vwb-php-text')){STATE.phpSource=null;STATE.phpSourceReason='Texte PHP de prévisualisation : aucune règle source directe.';syncSourceButton();return;}
     const target=STATE.selected;
     const pending={target,generation};
     if(vwbUiHost.classList.contains('__vwb_dm_native_agent'))dmPhpRulePending=pending;
@@ -15162,7 +15224,7 @@ function clientScript(config = {}) {
     if(options.additive){let list=selectionTargets();const exists=list.includes(el);if(options.toggle&&exists){list=list.filter(function(x){return x!==el;});if(!list.length){clearSelection('canvas');return;}setSelectionElements(list,{primary:STATE.selected===el?list[list.length-1]:STATE.selected});return;}list=list.concat([el]);setSelectionElements(list,{primary:el});return;}
     setSelectionElements([el],{primary:el});
   }
-  function labelFor(el){const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
+  function labelFor(el){if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'<span> · echo':'<span> · texte PHP';const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
   function updateBox(){
     if(NATIVE_DM){box.style.display='none';return;}
     if(!STATE.selected||!document.contains(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';if(!(STATE.liveHoverTarget&&document.contains(STATE.liveHoverTarget)))hideHoverBox();if(STATE.previewOverlayTarget&&document.contains(STATE.previewOverlayTarget))positionPreviewBox(STATE.previewOverlayTarget);else if(STATE.previewOverlayTarget)hidePreviewBox();return;}
@@ -15246,6 +15308,7 @@ function clientScript(config = {}) {
   function domSearchLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).label;
     let label=el.tagName.toLowerCase();
+    if(el.hasAttribute('data-vwb-php-text'))return label+(el.getAttribute('data-vwb-php-text')==='literal'?' · echo':' · texte PHP');
     if(el.id)label+='#'+el.id;
     const classes=Array.from(el.classList||[]).filter(function(cls){return !cls.startsWith('__vwb_');});
     if(classes.length)label+='.'+classes.slice(0,3).join('.');

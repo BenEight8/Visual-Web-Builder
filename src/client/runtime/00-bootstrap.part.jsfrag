@@ -39,6 +39,22 @@ function clientScript(config = {}) {
   const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
   const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
   const PHP_PREVIEW = !!CONFIG.phpPreview;
+  // Make naked PHP response text selectable without changing saved sources.
+  function wrapPhpRenderedText(){
+    if(!PHP_PREVIEW||NATIVE_DM||CONFIG.phpInternalSource||!document.body)return;
+    const parents=[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')];
+    let count=0;
+    for(const parent of parents){
+      if(parent!==document.body&&(!parent.children.length||parent.closest('pre,code,textarea,select,script,style,[contenteditable],[data-vwb-ui]')))continue;
+      for(const node of Array.from(parent.childNodes)){
+        if(count>=2000)return;
+        if(node.nodeType!==3||!node.nodeValue.trim())continue;
+        const span=document.createElement('span');span.setAttribute('data-vwb-php-text','rendered');
+        node.parentNode.replaceChild(span,node);span.appendChild(node);count++;
+      }
+    }
+  }
+  if(PHP_PREVIEW&&!NATIVE_DM){if(document.body)wrapPhpRenderedText();else document.addEventListener('DOMContentLoaded',wrapPhpRenderedText,{once:true});}
   let INSPECT_ONLY = (!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0');
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');

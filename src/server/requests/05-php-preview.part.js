@@ -66,7 +66,57 @@ function phpSiblingPublicEntry(entry,workspace){
   }
   return null;
 }
+
+// Private file preview is deliberately static: no arbitrary method calls,
+// constructor guesses, public exposure of src, or evaluation of PHP code.
+function phpLiteralEchoes(source){
+  const out=[];let i=0,inside=false;
+  function space(){while(i<source.length){
+    if(/\s/.test(source[i])){i++;continue;}
+    if(source.startsWith('//',i)||source[i]==='#'&&source[i+1]!=='['){let n=source.indexOf('\n',i),end=source.indexOf('?>',i);if(end>=0&&(n<0||end<n)){i=end;break;}i=n<0?source.length:n;continue;}
+    if(source.startsWith('/*',i)){let n=source.indexOf('*/',i+2);i=n<0?source.length:n+2;continue;}
+    break;
+  }}
+  function quoted(){
+    const quote=source[i++];let value='',literal=true;
+    while(i<source.length){const c=source[i++];
+      if(c===quote)return {value,literal};
+      if(c==='\\'){if(i>=source.length)return null;const n=source[i++];
+        if(quote==="'"){value+=n==="'"||n==='\\'?n:'\\'+n;}
+        else if(n==='n')value+='\n';else if(n==='r')value+='\r';else if(n==='t')value+='\t';else if(n==='"'||n==='\\'||n==='$')value+=n;
+        else {literal=false;value+='\\'+n;}
+      }else{if(quote==='"'&&(c==='$'||c==='{'))literal=false;value+=c;}
+    }return null;
+  }
+  while(i<source.length&&out.length<200){
+    if(!inside){const next=source.indexOf('<?',i);if(next<0)break;i=next+2;if(source.slice(i,i+3).toLowerCase()==='php'&&/\s/.test(source[i+3]||'')){i+=3;inside=true;}else if(source[i]==='='){inside=true;i++;}else continue;}
+    space();if(source.startsWith('?>',i)){inside=false;i+=2;continue;}
+    // Conservative: do not interpret heredoc/nowdoc contents as code.
+    if(source.startsWith('<<<',i))break;
+    const c=source[i];if(c==="'"||c==='"'||c==='\x60'){quoted();continue;}
+    const word=/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*/.exec(source.slice(i));
+    if(!word){i++;continue;}
+    const at=i;i+=word[0].length;
+    if(word[0].toLowerCase()!=='echo'||/[\w$>:\\]/.test(source[at-1]||''))continue;
+    space();let paren=false;if(source[i]==='('){paren=true;i++;space();}
+    if(source[i]!=="'"&&source[i]!=='"')continue;
+    const value=quoted();if(!value)break;space();
+    if(paren){if(source[i]!==')')continue;i++;space();}
+    if(value.literal&&source[i]===';'&&value.value.length<=16000)out.push({line:source.slice(0,at).split('\n').length,text:value.value});
+  }return out;
+}
+function phpInternalPreviewHtml(session){
+  const file=fs.realpathSync(session.entryHtml),workspace=fs.realpathSync(session.rootDir);
+  if(!isInside(workspace,file)||!PHP_ENTRY_RE.test(file)||!fs.statSync(file).isFile()||fs.statSync(file).size>1024*1024)throw Error('Fichier PHP interne indisponible ou trop volumineux.');
+  const source=fs.readFileSync(file,'utf8'),rows=phpLiteralEchoes(source);
+  const title=escapeHtml(path.basename(file));
+  return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+title+'</title></head><body style="font:16px system-ui;padding:20px"><h1>'+title+'</h1><p>Aperçu des chaînes echo du fichier · analyse statique, sans exécution des méthodes.</p>'+
+    (rows.length?rows.map(r=>'<div style="margin:12px 0"><small>Ligne '+r.line+'</small><div><span data-vwb-php-text="literal" style="white-space:pre-wrap">'+escapeHtml(r.text)+'</span></div></div>').join(''):'<p>Aucun echo littéral autonome dans ce fichier. Les déclarations, interfaces et expressions dynamiques ne produisent pas de rendu seules.</p>')+
+    '</body></html>';
+}
+
 function previewEntryUrlPath(session){
+  if(session.phpInternalSource)return '/__vwb-php-source-preview';
   const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
   const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;
   if(session.phpMode&&!isInside(root,file))throw new Error('PHP : fichier interne, hors de la racine web. Ouvre le point d’entrée public du projet.');
@@ -185,8 +235,10 @@ function stopPhpPreview(session) {
 }
 async function startPhpPreview(session) {
   if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
-  const existing=session.phpPreparedBackend||await existingPhpBackend(session);delete session.phpPreparedBackend;
-  if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml))throw new Error('Docker est actif : ouvre '+path.basename(existing.previewEntry)+' pour afficher le projet, ce fichier PHP est interne.');
+  const sibling=phpSiblingPublicEntry(session.entryHtml,session.rootDir);
+  if(sibling){session.phpInternalSource=true;session.phpDocumentRoot=sibling.root;return;}
+  const existing=await existingPhpBackend(session);
+  if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml)){session.phpInternalSource=true;session.phpDocumentRoot=existing.webRoot;return;}
   session.phpDocumentRoot=existing?.webRoot||phpDocumentRoot(session.entryHtml,session.rootDir);
   if(existing){session.phpBackend=existing;return;}
   const configured=String(vscode.workspace.getConfiguration('visualWebBuilderDev').get('phpExecutable','php')||'php');
@@ -308,6 +360,13 @@ function phpPreviewRequestCookie(header,session){
 async function servePhpPreview(req,res,session,requestUrl){
   const injectSessionBuilder=(html,config)=>injectBuilder(html,config,session);
   if(vscode.workspace.isTrusted!==true)return send(res,403,'text/plain; charset=utf-8','Workspace PHP non approuvé.');
+  if(session.phpInternalSource){
+    if(!['GET','HEAD'].includes(req.method)||requestUrl.pathname!=='/__vwb-php-source-preview')return send(res,404,'text/plain; charset=utf-8','Aperçu de fichier PHP interne : route non disponible.');
+    try{
+      const html=phpInternalPreviewHtml(session);
+      return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{phpPreview:true,phpInternalSource:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0}));
+    }catch(error){return send(res,404,'text/plain; charset=utf-8','Aperçu PHP interne indisponible.');}
+  }
   if(!session.phpBackend)return send(res,503,'text/plain; charset=utf-8','Serveur PHP indisponible.');
   if(!['GET','HEAD','POST'].includes(req.method))return send(res,405,'text/plain; charset=utf-8','PHP : méthode HTTP non prise en charge.');
   const relative=decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
