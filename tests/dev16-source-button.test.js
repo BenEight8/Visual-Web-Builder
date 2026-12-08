@@ -4,11 +4,13 @@ const read=name=>fs.readFileSync(path.join(__dirname,'../src/client/runtime',nam
 const click=read('04-floating-panel.part.jsfrag').split("  root.querySelector('#__vwb_reveal').onclick=")[1].split('\n\n  textbar.addEventListener')[0];
 const sync=read('09-inspector-tabs.part.jsfrag').split('  function syncSourceButton(){')[1].split('  // PHP: resolve')[0];
 (async()=>{
- const calls=[],button={disabled:false,setAttribute(){}},notice={textContent:''},target={classList:['notice','__vwb_selected'],localName:'p',parentElement:{localName:'section'},childElementCount:0,textContent:'Merci',getAttribute:n=>n==='class'?'notice __vwb_selected':null};
+ const calls=[],button={disabled:false,setAttribute(){}},notice={textContent:''},target={classList:['notice','__vwb_selected'],localName:'p',parentElement:{localName:'section'},childElementCount:0,textContent:'Merci',hasAttribute:n=>false,getAttribute:n=>n==='class'?'notice __vwb_selected':null};
  const state={selected:target,phpSource:{target,rule:{selector:'.notice'},digest:'valid'},nodeId:'html:1/body:1/p:1'};
- const sandbox={root:{querySelector:()=>button},STATE:state,NATIVE_DM:false,PHP_PREVIEW:true,INSPECT_ONLY:true,EXTERNAL_READONLY:false,notice,location:{pathname:'/contact.php'},postJson:async(url,payload)=>{calls.push({url,payload});return sandbox.results.shift();},results:[]};
+ const sandbox={CONFIG:{phpInternalSource:false},root:{querySelector:()=>button},STATE:state,NATIVE_DM:false,PHP_PREVIEW:true,INSPECT_ONLY:true,EXTERNAL_READONLY:false,notice,location:{pathname:'/contact.php'},postJson:async(url,payload)=>{calls.push({url,payload});return sandbox.results.shift();},results:[]};
  vm.createContext(sandbox);vm.runInContext('function syncSourceButton(){'+sync+'\nroot.querySelector(\'#__vwb_reveal\').onclick='+click,sandbox);
  sandbox.syncSourceButton();assert(!button.disabled);assert.match(button.title,/Shift/);
+ sandbox.CONFIG.phpInternalSource=true;sandbox.syncSourceButton();assert(button.disabled);sandbox.CONFIG.phpInternalSource=false;
+ target.hasAttribute=n=>n==='data-vwb-php-text';sandbox.syncSourceButton();assert(button.disabled);target.hasAttribute=n=>false;sandbox.syncSourceButton();assert(!button.disabled);
  sandbox.results=[{ok:true,file:'contact.php',line:28}];await button.onclick({altKey:false});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');assert.equal(calls.at(-1).payload.attrs.class,'notice');assert.equal(calls.at(-1).payload.parentTag,'section');assert.match(notice.textContent,/contact.php:28/);
  sandbox.results=[{ok:true,file:'style.css',line:22}];await button.onclick({shiftKey:true});assert.equal(calls.at(-1).url,'/__vwb/php-css-reveal');
  sandbox.results=[{ok:true,file:'contact.php',line:28}];await button.onclick({altKey:true});assert.equal(calls.at(-1).url,'/__vwb/php-markup-reveal');
