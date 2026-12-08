@@ -50,9 +50,26 @@ function phpDocumentRoot(entry, workspaceRoot) {
   }
   return workspace;
 }
+// An internal class/template is not a URL. Find a public front controller
+// in the nearest enclosing project, without searching unrelated projects.
+function phpSiblingPublicEntry(entry,workspace){
+  const root=fs.realpathSync(workspace),file=fs.realpathSync(entry);
+  if(!isInside(root,file))return null;
+  for(let dir=path.dirname(file);isInside(root,dir);dir=path.dirname(dir)){
+    try{
+      const pub=fs.realpathSync(path.join(dir,'public'));
+      const index=fs.realpathSync(path.join(pub,'index.php'));
+      if(isInside(dir,pub)&&isInside(pub,index)&&fs.statSync(index).isFile()&&!isInside(pub,file))
+        return {root:pub,index,project:dir};
+    }catch(_){}
+    if(dir===root)break;
+  }
+  return null;
+}
 function previewEntryUrlPath(session){
   const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
   const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;
+  if(session.phpMode&&!isInside(root,file))throw new Error('PHP : fichier interne, hors de la racine web. Ouvre le point d’entrée public du projet.');
   return '/'+toWebPath(path.relative(root,file)).split('/').map(encodeURIComponent).join('/');
 }
 function phpFreePort() {
@@ -102,10 +119,13 @@ async function existingPhpBackend(session,run=dockerCommand){
  if(cfg.get('phpAutoDocker',true)===false)return null;
  const workspace=fs.realpathSync(session.rootDir),entry=fs.realpathSync(session.entryHtml);
  const configured=String(cfg.get('phpDocumentRoot','')||'').trim();
- const inferred=phpDocumentRoot(entry,workspace);
+ const sibling=phpSiblingPublicEntry(entry,workspace);
+ const inferred=phpDocumentRoot(sibling?.index||entry,workspace);
  let dir=path.dirname(entry),compose='';
  while(isInside(workspace,dir)){compose=['compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'].map(n=>path.join(dir,n)).find(n=>fs.existsSync(n));if(compose||dir===workspace)break;dir=path.dirname(dir);}
  if(!compose)return null;
+ const projectFallback=sibling&&isInside(dir,sibling.project)?sibling:null;
+ let recognizedPrivateRoot=false;
  const rows=composeRows(await run(['compose','-f',compose,'ps','--format','json'],dir));const candidates=[];
  for(const row of rows){
   if(row.State!=='running'||!row.ID)continue;
@@ -117,7 +137,8 @@ async function existingPhpBackend(session,run=dockerCommand){
    const destination=dockerDocumentRootPath(mount.Destination);
    if(mount.Type!=='bind'||!['/var/www/html','/var/www/html/public','/app/public'].includes(destination))continue;
    let source;try{source=fs.realpathSync(mount.Source);}catch(_){continue;}
-   if(isInside(workspace,source)&&isInside(source,entry))mounts.push({source,destination});
+   // A direct public bind need not contain the private PHP source file.
+   if(isInside(workspace,source)&&(isInside(source,entry)||projectFallback&&isInside(source,projectFallback.root)))mounts.push({source,destination});
   }
   if(!mounts.length)continue;
   const detected=configured?null:await dockerDocumentRoot(run,String(row.ID),dir);
@@ -129,7 +150,7 @@ async function existingPhpBackend(session,run=dockerCommand){
     if(root===destination||root.startsWith(destination+'/')){
      try{
       const mapped=fs.realpathSync(path.join(source,path.posix.relative(destination,root)));
-      if(!isInside(source,mapped)||!isInside(mapped,entry)||!fs.statSync(mapped).isDirectory())continue;
+      if(!isInside(source,mapped)||!fs.statSync(mapped).isDirectory())continue;
       webRoot=mapped;
      }catch(_){continue;}
     }else if(detected.kind==='environment'){
@@ -137,10 +158,20 @@ async function existingPhpBackend(session,run=dockerCommand){
      continue;
     }
    }
-   for(const p of ports)candidates.push({port:Number(p.PublishedPort),existing:true,docker:true,webRoot,service:String(row.Service||'')});
+   // Only the confirmed document root is routable. If the source lives
+   // outside it, use its project's public index, never /../src or a wider root.
+   if(!isInside(source,webRoot))continue;
+   let previewEntry=null;
+   if(!isInside(webRoot,entry)){
+     recognizedPrivateRoot=true;
+     if(!projectFallback||previewFileKey(webRoot)!==previewFileKey(projectFallback.root)||!isInside(webRoot,projectFallback.index))continue;
+     previewEntry=projectFallback.index;
+   }
+   for(const p of ports)candidates.push({port:Number(p.PublishedPort),existing:true,docker:true,webRoot,service:String(row.Service||''),...(previewEntry?{previewEntry}:{})});
   }
  }
  const unique=[...new Map(candidates.map(c=>[c.port+'|'+c.webRoot,c])).values()];
+ if(!unique.length&&recognizedPrivateRoot)throw new Error('Docker est actif, mais ce fichier PHP est interne à une racine web non accessible. Ouvre le point d’entrée public du projet.');
  if(unique.length!==1)throw new Error('Docker Compose détecté : '+(unique.length?'plusieurs serveurs web possibles':'aucun serveur web actif avec montage reconnu')+'. Démarre Docker ou configure visualWebBuilderDev.phpExistingServerUrl et phpDocumentRoot.');
  return unique[0];
 }
@@ -154,9 +185,10 @@ function stopPhpPreview(session) {
 }
 async function startPhpPreview(session) {
   if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
-  session.phpDocumentRoot=phpDocumentRoot(session.entryHtml,session.rootDir);
-  const existing=await existingPhpBackend(session);
-  if(existing){if(existing.webRoot)session.phpDocumentRoot=existing.webRoot;session.phpBackend=existing;return;}
+  const existing=session.phpPreparedBackend||await existingPhpBackend(session);delete session.phpPreparedBackend;
+  if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml))throw new Error('Docker est actif : ouvre '+path.basename(existing.previewEntry)+' pour afficher le projet, ce fichier PHP est interne.');
+  session.phpDocumentRoot=existing?.webRoot||phpDocumentRoot(session.entryHtml,session.rootDir);
+  if(existing){session.phpBackend=existing;return;}
   const configured=String(vscode.workspace.getConfiguration('visualWebBuilderDev').get('phpExecutable','php')||'php');
   const executable=configured==='php'&&process.platform==='darwin'?(['/opt/homebrew/bin/php','/usr/local/bin/php'].find(p=>fs.existsSync(p))||'php'):configured;
   const port=await phpFreePort();
