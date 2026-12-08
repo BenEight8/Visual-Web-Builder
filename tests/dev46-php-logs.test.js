@@ -10,9 +10,9 @@ const {boundedPhpLog,readPhpLogSnapshot,mountPhpLogs}=require('../src/extension/
  session.phpBackend={existing:true};assert.match((await readPhpLogSnapshot(session,run,'linux',()=>false)).text,/manuellement/);
  session.phpBackend={logText:'\x1b[31mFatal\x1b[0m\x00'};assert.equal((await readPhpLogSnapshot(session,run,'linux',()=>false)).text,'Fatal');
  assert.equal(boundedPhpLog('x'.repeat(70000)).length,65536);assert.equal(boundedPhpLog(Array(300).fill('line').join('\n')).split('\n').length,200);
- const handlers={},sent=[],nodes={};const make=tag=>({tag,hidden:false,textContent:'',append(...children){this.children=children;},appendChild(){},setAttribute(){},focus(){},scrollHeight:100,scrollTop:0,clientHeight:100,set id(v){nodes[v]=this;}});
+ const handlers={},sent=[],nodes={};const make=tag=>({tag,hidden:false,textContent:'',style:{},classList:{add(){},remove(){}},addEventListener(){},contains(){return false;},append(...children){this.children=children;},appendChild(){},setAttribute(){},focus(){},scrollHeight:100,scrollTop:0,clientHeight:100,set id(v){nodes[v]=this;}});
  global.document={createElement:make,head:make('head'),body:make('body'),visibilityState:'visible',addEventListener(){}};
- global.window={addEventListener:(name,fn)=>handlers[name]=fn};
+ global.window={innerWidth:1000,innerHeight:800,matchMedia:()=>({matches:true}),addEventListener:(name,fn)=>handlers[name]=fn};
  mountPhpLogs({postMessage:m=>sent.push(m)},e=>e.trusted===true);
  const button=nodes['vwb-php-logs-launcher'],popup=nodes['vwb-php-logs-popup'];
  try{button.onclick({isTrusted:false});assert.equal(sent.length,0);button.onclick({isTrusted:true});assert.equal(sent.length,1);
