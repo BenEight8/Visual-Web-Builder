@@ -238,7 +238,7 @@
     let developerStep=0,developerStepUntil=0,developerHold=null,developerFrame=0,developerClickStart=null,developerShakeTimer=0;
     let developerPinOpen=false,developerReturning=false,developerProgress=0,developerPinValue='';
     const developerPinLength=4,developerPinSalt='3768588c72fab4e07170025061f104fb',developerPinDigest='3a6ef27e037091f269bf0367e0614a60184c3657c491e2ba126af8c41fb57d5c';
-    let developerPinAttempt=0,developerPinChecking=false;
+    let developerPinAttempt=0,developerPinChecking=false,developerPinFailures=0,developerPinLockedUntil=0,developerPinTerminal=false,pinEndTimer=0,pinShake=null,pinEnergy=0,pinLastEnter=0,pinLastPaint=0,pinCalmTimer=0;
     async function verifyDeveloperPin(value){
       if(!/^[0-9]{4}$/.test(value))return false;
       const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode(value),'PBKDF2',false,['deriveBits']);
@@ -246,13 +246,36 @@
       return Array.from(new Uint8Array(bits),byte=>byte.toString(16).padStart(2,'0')).join('')===developerPinDigest;
     }
     const pinOverlay=document.createElement('div');pinOverlay.id='__vwb_developer_pin';pinOverlay.hidden=true;
-    pinOverlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="__vwb_pin_title" class="vwb-pin-card"><svg class="vwb-pin-ring" aria-hidden="true"><rect x="1" y="1" rx="16" pathLength="100"/></svg><button type="button" class="vwb-pin-close" aria-label="Annuler">×</button><h2 id="__vwb_pin_title">Mode Développeur</h2><p>Entre le code d’accès pour ouvrir le laboratoire.</p><div class="vwb-pin-dots" role="status" aria-live="polite"></div><div class="vwb-pin-error" role="status"></div><div class="vwb-pin-grid"></div></section>';
+    pinOverlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="__vwb_pin_title" class="vwb-pin-card"><svg class="vwb-pin-ring" aria-hidden="true"><rect x="1" y="1" rx="16" pathLength="100"/></svg><button type="button" class="vwb-pin-close" aria-label="Annuler">×</button><h2 id="__vwb_pin_title">Mode Développeur</h2><p>Entre le code d’accès pour ouvrir le laboratoire.</p><div class="vwb-pin-dots" role="status" aria-live="polite"></div><div class="vwb-pin-attempts" role="status"></div><div class="vwb-pin-error" role="status"></div><div class="vwb-pin-grid"></div><div class="vwb-pin-terminal" aria-hidden="true"><div class="vwb-pin-orbit"></div><div class="vwb-pin-orbit second"></div><div class="vwb-pin-scan"></div><strong>ACCÈS INTERROMPU</strong><span>PROTOCOLE DE SÉCURITÉ · 03</span><i>◆ ━ ━ ━ ◆</i></div></section>';
     vwbUiMount.appendChild(pinOverlay);
     const pinDots=pinOverlay.querySelector('.vwb-pin-dots'),pinError=pinOverlay.querySelector('.vwb-pin-error'),pinGrid=pinOverlay.querySelector('.vwb-pin-grid'),pinClose=pinOverlay.querySelector('.vwb-pin-close');
-    function updatePin(){pinDots.textContent=Array.from({length:developerPinLength},(_,i)=>i<developerPinValue.length?'●':'○').join(' ');pinDots.setAttribute('aria-label',developerPinValue.length+' chiffres saisis sur '+developerPinLength);}
-    function closePin(accepted){developerPinAttempt++;developerPinChecking=false;developerPinOpen=false;pinOverlay.hidden=true;pinOverlay.classList.remove('open');developerPinValue='';pinError.textContent='';developerStep=0;developerStepUntil=0;brandName.focus?.({preventScroll:true});if(accepted){setDeveloperEnabled(true);paintDeveloperTitle(1);clearTimeout(developerShakeTimer);brandName.classList.add('__vwb_developer_confirm');developerShakeTimer=setTimeout(()=>brandName.classList.remove('__vwb_developer_confirm'),620);notice.textContent='Mode Développeur activé · accès confirmé';}else{returnDeveloperTitle(0);}}
+    const pinCard=pinOverlay.querySelector('.vwb-pin-card'),pinAttempts=pinOverlay.querySelector('.vwb-pin-attempts'),pinTerminal=pinOverlay.querySelector('.vwb-pin-terminal');
+    for(const name of ['contextmenu','selectstart','copy','cut','paste','dragstart','drop'])pinOverlay.addEventListener(name,e=>{e.preventDefault();e.stopPropagation();},true);
+    function updatePin(){
+      pinDots.replaceChildren();for(let i=0;i<developerPinLength;i++){const dot=document.createElement('span');dot.className='vwb-pin-dot'+(i<developerPinValue.length?' filled':'');dot.setAttribute('aria-hidden','true');pinDots.appendChild(dot);}
+      pinDots.setAttribute('aria-label',developerPinValue.length+' chiffres saisis sur '+developerPinLength);
+      const left=Math.max(0,3-developerPinFailures);pinAttempts.textContent=left+' tentative'+(left===1?'':'s')+' restante'+(left===1?'':'s');pinAttempts.dataset.left=String(left);
+    }
+    function calmPin(){clearTimeout(pinCalmTimer);pinCalmTimer=0;pinEnergy=0;pinLastEnter=0;pinLastPaint=0;pinShake?.cancel();pinShake=null;pinCard.style.removeProperty('--vwb-pin-energy');}
+    function excitePin(){
+      const now=performance.now();pinEnergy=Math.min(12,(now-pinLastEnter<650?pinEnergy:0)+2);pinLastEnter=now;
+      clearTimeout(pinCalmTimer);pinCalmTimer=setTimeout(calmPin,700);pinCard.style.setProperty('--vwb-pin-energy',String(pinEnergy/12));
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches||now-pinLastPaint<75)return;pinLastPaint=now;
+      pinShake?.cancel();const a=pinEnergy,b=Math.min(2,a/6);
+      pinShake=pinCard.animate?.([{transform:'translate(0,0)'},{transform:'translate('+(-a)+'px, -2px) rotate('+(-b)+'deg)'},{transform:'translate('+a+'px, 2px) rotate('+b+'deg)'},{transform:'translate('+(-a*.65)+'px, 0) rotate('+(-b*.5)+'deg)'},{transform:'translate('+a*.35+'px, 1px)'},{transform:'translate(0,0)'}],{duration:280,easing:'ease-out'});
+    }
+    function closePin(accepted){
+      clearTimeout(pinEndTimer);pinEndTimer=0;calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=false;developerPinTerminal=false;pinOverlay.hidden=true;pinOverlay.classList.remove('open','vwb-pin-lockout');pinTerminal.setAttribute('aria-hidden','true');developerPinValue='';pinError.textContent='';developerStep=0;developerStepUntil=0;for(const b of pinOverlay.querySelectorAll('button'))b.disabled=false;brandName.focus?.({preventScroll:true});
+      if(accepted){developerPinFailures=0;developerPinLockedUntil=0;setDeveloperEnabled(true);paintDeveloperTitle(1);clearTimeout(developerShakeTimer);brandName.classList.add('__vwb_developer_confirm');developerShakeTimer=setTimeout(()=>brandName.classList.remove('__vwb_developer_confirm'),620);notice.textContent='Mode Développeur activé · accès confirmé';}else{returnDeveloperTitle(0);}
+    }
+    function pinLockout(){
+      developerPinTerminal=true;developerPinLockedUntil=Date.now()+30000;calmPin();pinError.textContent='Accès verrouillé · 30 secondes';updatePin();
+      for(const b of pinOverlay.querySelectorAll('button'))b.disabled=true;pinTerminal.setAttribute('aria-hidden','false');pinOverlay.classList.add('vwb-pin-lockout');
+      pinEndTimer=setTimeout(()=>{if(!developerPinTerminal)return;closePin(false);notice.textContent='Mode Développeur · accès temporairement verrouillé';},matchMedia('(prefers-reduced-motion: reduce)').matches?400:1750);
+    }
     async function pinAction(key){
-      if(!developerPinOpen)return;if(key==='cancel'){closePin(false);return;}if(developerPinChecking)return;
+      if(!developerPinOpen||developerPinTerminal)return;if(key==='cancel'){closePin(false);return;}if(developerPinChecking)return;
+      if(key==='confirm'&&developerPinValue.length!==developerPinLength){pinError.textContent='Entre les 4 chiffres avant de valider.';excitePin();return;}
       pinError.textContent='';
       if(key==='delete'){developerPinValue=developerPinValue.slice(0,-1);}
       else if(key==='confirm'){
@@ -260,14 +283,15 @@
         try{valid=await verifyDeveloperPin(developerPinValue);}catch(_){failed=true;}
         if(attempt!==developerPinAttempt||!developerPinOpen)return;
         developerPinChecking=false;if(valid){closePin(true);return;}
-        developerPinValue='';pinError.textContent=failed?'Vérification indisponible. Recharge VWB.':'Code incorrect. Réessaie.';
-        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)pinOverlay.querySelector('.vwb-pin-card').animate?.([{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:220});
-      }else if(developerPinValue.length<developerPinLength)developerPinValue+=key;updatePin();
+        developerPinValue='';if(!failed)developerPinFailures++;
+        if(developerPinFailures>=3){pinLockout();return;}
+        pinError.textContent=failed?'Vérification indisponible. Recharge VWB.':'Code incorrect. Réessaie.';excitePin();
+      }else if(/^[0-9]$/.test(key)&&developerPinValue.length<developerPinLength)developerPinValue+=key;updatePin();
     }
     for(const key of ['1','2','3','4','5','6','7','8','9','delete','0','confirm']){const b=document.createElement('button');b.type='button';b.dataset.key=key;b.textContent=key==='delete'?'←':key==='confirm'?'→':key;b.setAttribute('aria-label',key==='delete'?'Effacer un chiffre':key==='confirm'?'Confirmer le code':key);b.onclick=()=>pinAction(key);pinGrid.appendChild(b);}
     pinClose.onclick=()=>pinAction('cancel');
-    function openPin(){developerPinAttempt++;developerPinChecking=false;developerPinOpen=true;developerPinValue='';pinError.textContent='';updatePin();pinOverlay.hidden=false;pinOverlay.classList.add('open');pinGrid.firstElementChild.focus({preventScroll:true});paintDeveloperTitle(1);}
-    window.addEventListener('keydown',e=>{if(!developerPinOpen)return;if(e.key==='Tab'){const buttons=Array.from(pinOverlay.querySelectorAll('button')),i=buttons.indexOf(vwbUiMount.activeElement);e.preventDefault();e.stopImmediatePropagation();buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true});return;}e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')pinAction('cancel');else if(e.key==='Backspace'||e.key==='Delete')pinAction('delete');else if(e.key==='Enter')pinAction('confirm');else if(/^[0-9]$/.test(e.key))pinAction(e.key);else if(e.key===' '&&vwbUiMount.activeElement?.tagName==='BUTTON')vwbUiMount.activeElement.click();},true);
+    function openPin(){const wait=developerPinLockedUntil-Date.now();if(wait>0){notice.textContent='Mode Développeur · réessaie dans '+Math.ceil(wait/1000)+' s';returnDeveloperTitle(0);return;}if(developerPinLockedUntil){developerPinFailures=0;developerPinLockedUntil=0;}calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=true;developerPinValue='';pinError.textContent='';updatePin();pinOverlay.hidden=false;pinOverlay.classList.add('open');pinGrid.firstElementChild.focus({preventScroll:true});paintDeveloperTitle(1);}
+    window.addEventListener('keydown',e=>{if(!developerPinOpen)return;if(developerPinTerminal){e.preventDefault();e.stopImmediatePropagation();return;}if(e.key==='Tab'){const buttons=Array.from(pinOverlay.querySelectorAll('button')),i=buttons.indexOf(vwbUiMount.activeElement);e.preventDefault();e.stopImmediatePropagation();buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true});return;}e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')pinAction('cancel');else if(e.key==='Backspace'||e.key==='Delete')pinAction('delete');else if(e.key==='Enter')pinAction('confirm');else if(/^[0-9]$/.test(e.key))pinAction(e.key);else if(e.key===' '&&vwbUiMount.activeElement?.tagName==='BUTTON')vwbUiMount.activeElement.click();},true);
     function returnDeveloperTitle(target){cancelAnimationFrame(developerFrame);const from=developerProgress;developerReturning=true;const start=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.max(120,Math.abs(target-from)*450);function tick(now){const f=duration?Math.min(1,(now-start)/duration):1;paintDeveloperTitle(from+(target-from)*(1-Math.pow(1-f,2)));if(f<1){developerFrame=requestAnimationFrame(tick);return;}developerReturning=false;developerFrame=0;paintDeveloperTitle(target);if(!developerEnabled)scheduleBrand();}developerFrame=requestAnimationFrame(tick);}
 
     function paintDeveloperTitle(progress){

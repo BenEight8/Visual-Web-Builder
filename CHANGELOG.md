@@ -24,6 +24,11 @@
 
 - Outils d’aperçu : Responsive et Logs PHP regroupés dans un lanceur discret en haut au centre, déployé au survol ou au focus ; les deux panneaux restent ouverts indépendamment. Disposition côte à côte sur les grands aperçus, empilée sur les petits, avec redimensionnement des logs adapté à la place disponible. Le contenu des logs reste dans la Webview de confiance.
 
+- Responsive : fenêtre ancrée sous son bouton et disposition simultanée avec les logs sans chevauchement prévu.
+- Paramètres : Apparence limitée à la couleur principale (presets et hex personnalisé), autres options déplacées dans Interface, annulation des modifications non appliquées et tooltip animé, menu contextuel natif bloqué. La couleur d’accent s’applique au contour animé de survol HTML.
+- Fonds de l’Update Center, des paramètres et du sélecteur DM harmonisés avec les recherches CSS/HTML. Sélection des résultats bloquée ; les champs de recherche restent éditables.
+- PIN développeur : quatre points de diamètre identique, sélection/copier/coller bloqués, trois erreurs complètes autorisées, Entrée incomplète sans consommation de tentative avec agitation progressive plafonnée. Troisième erreur : séquence HUD et fermeture, verrouillage de 30 secondes dans le document courant. Réduction des mouvements respectée. Les DevTools et le lanceur d’outils ne changent pas.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.

@@ -2254,3 +2254,34 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_root #__vwb_brand button#__vwb_settings:focus-visible{outline:2px solid #73baff!important;outline-offset:2px!important}
 #__vwb_root #__vwb_brand button#__vwb_settings:active,#__vwb_root #__vwb_brand button#__vwb_update:active{transform:none!important;margin:0!important;padding:0!important}
 @media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_brand button#__vwb_settings{transition:none!important}}
+
+/* DEV.48: selected accent follows the actual animated HTML hover outline. */
+#__vwb_hover_box::after,#__vwb_preview_box::after{--vwb-moving-dash:var(--vwb-accent,#5aa2ff)}
+#__vwb_hover_box{background:color-mix(in srgb,var(--vwb-accent,#5aa2ff) 6%,transparent)!important;box-shadow:0 0 0 1px #05121eea,inset 0 0 0 1px #ffffff22,0 0 16px color-mix(in srgb,var(--vwb-accent,#5aa2ff) 18%,transparent)!important}
+#__vwb_preview_box{background:color-mix(in srgb,var(--vwb-accent,#5aa2ff) 9%,transparent)!important;box-shadow:0 0 0 1px #040f19f5,inset 0 0 0 1px #ffffff2e,0 0 18px color-mix(in srgb,var(--vwb-accent,#5aa2ff) 25%,transparent)!important}
+#__vwb_hover_info{border-color:color-mix(in srgb,var(--vwb-accent,#5aa2ff) 55%,transparent)!important}
+#__vwb_search_panel,#__vwb_search_panel *,#__vwb_dom_search_panel,#__vwb_dom_search_panel *{-webkit-user-select:none!important;user-select:none!important}
+#__vwb_search_panel input,#__vwb_dom_search_panel input{-webkit-user-select:text!important;user-select:text!important}
+/* PIN: uniform circular indicators, bounded energy and one terminal HUD sequence. */
+#__vwb_developer_pin,#__vwb_developer_pin *{-webkit-user-select:none!important;user-select:none!important;-webkit-user-drag:none!important}
+#__vwb_developer_pin .vwb-pin-dots{display:flex!important;align-items:center;justify-content:center;gap:12px;min-height:26px;letter-spacing:0}
+#__vwb_developer_pin .vwb-pin-dot{box-sizing:border-box;display:block;width:14px;height:14px;flex:0 0 14px;border:1.5px solid #ff7d89;border-radius:50%;background:transparent;transition:background .12s,box-shadow .12s}
+#__vwb_developer_pin .vwb-pin-dot.filled{background:#ff7d89;box-shadow:0 0 8px #ff7d8944}
+#__vwb_developer_pin .vwb-pin-attempts{font:600 10px/1.4 system-ui;color:#ffc0c7;margin:4px 0 2px}
+#__vwb_developer_pin .vwb-pin-attempts[data-left="1"],#__vwb_developer_pin .vwb-pin-attempts[data-left="0"]{color:#ff7788}
+#__vwb_developer_pin .vwb-pin-card{box-shadow:0 0 calc(30px + 30px * var(--vwb-pin-energy,0)) rgb(255 68 85 / calc(.20 + .25 * var(--vwb-pin-energy,0))),0 18px 70px #0009}
+#__vwb_developer_pin .vwb-pin-terminal{display:none;position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:inherit;place-content:center;justify-items:center;gap:9px;color:#c7f5ff;background:radial-gradient(ellipse at center,#153844,#10161e 67%);z-index:5}
+#__vwb_developer_pin .vwb-pin-terminal strong{font:700 13px/1.4 system-ui;letter-spacing:.14em;color:#d4f7ff;z-index:1}
+#__vwb_developer_pin .vwb-pin-terminal span,#__vwb_developer_pin .vwb-pin-terminal i{font:10px/1.4 ui-monospace,monospace;letter-spacing:.12em;color:#83dcf6;z-index:1}
+#__vwb_developer_pin .vwb-pin-orbit{position:absolute;top:50%;left:50%;width:180px;height:180px;border:1px dashed #73d6ef77;border-radius:50%;translate:-50% -50%;animation:vwb-pin-orbit 1.15s linear infinite}
+#__vwb_developer_pin .vwb-pin-orbit.second{width:218px;height:218px;border:2px solid transparent;border-left-color:#8ae9ff88;border-right-color:#8ae9ff88;animation-direction:reverse;animation-duration:1.6s}
+#__vwb_developer_pin .vwb-pin-scan{position:absolute;inset:0;background:linear-gradient(transparent 46%,#a7f2ff35 50%,transparent 54%);animation:vwb-pin-scan 1.1s ease-in-out both}
+#__vwb_developer_pin.vwb-pin-lockout .vwb-pin-card{animation:vwb-pin-collapse 1.75s cubic-bezier(.2,.8,.2,1) both;pointer-events:none}
+#__vwb_developer_pin.vwb-pin-lockout .vwb-pin-terminal{display:grid;animation:vwb-pin-hud 1.75s ease both}
+#__vwb_developer_pin.vwb-pin-lockout{animation:vwb-pin-overlay-out 1.75s ease both}
+@keyframes vwb-pin-orbit{to{rotate:360deg}}
+@keyframes vwb-pin-scan{from{transform:translateY(-65%)}to{transform:translateY(65%)}}
+@keyframes vwb-pin-hud{0%,19%{opacity:0;clip-path:inset(48% 0)}32%,79%{opacity:1;clip-path:inset(0)}100%{opacity:0;clip-path:inset(49% 0)}}
+@keyframes vwb-pin-collapse{0%{transform:none;filter:none}7%{transform:translateX(-9px) skewX(-5deg);filter:drop-shadow(6px 0 #ff556788)}14%{transform:translateX(6px) skewX(4deg);filter:drop-shadow(-5px 0 #ff9a6b88)}23%{transform:none;filter:none}76%{transform:scale(1);opacity:1}90%{transform:scaleX(1.05) scaleY(.1);opacity:.8}100%{transform:scaleX(.25) scaleY(.012);opacity:0}}
+@keyframes vwb-pin-overlay-out{0%,78%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){#__vwb_developer_pin.vwb-pin-lockout,#__vwb_developer_pin.vwb-pin-lockout .vwb-pin-card,#__vwb_developer_pin .vwb-pin-terminal,#__vwb_developer_pin .vwb-pin-orbit,#__vwb_developer_pin .vwb-pin-scan{animation:none!important;transition:none!important}}

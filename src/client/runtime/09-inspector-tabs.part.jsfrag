@@ -366,11 +366,12 @@
   const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
   function applyVwbAppearance(){
     const accent=CONFIG.appearanceAccent||'blue',radius=String(CONFIG.appearanceRadius??14);
-    root.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
-    vwbUiHost.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
+    const color=Object.hasOwn(vwbAccentChoices,accent)?vwbAccentChoices[accent]:/^#[0-9a-f]{6}$/i.test(accent)?accent:vwbAccentChoices.blue;
+    root.style.setProperty('--vwb-accent',color);
+    vwbUiHost.style.setProperty('--vwb-accent',color);
     root.style.setProperty('--vwb-custom-radius',['6','10','14','20'].includes(radius)?radius+'px':'14px');
   }
-  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbSettingsAppearance!==true)return;const {accent,radius}=e.data;if(!Object.hasOwn(vwbAccentChoices,accent)||![6,10,14,20].includes(radius))return;CONFIG.appearanceAccent=accent;CONFIG.appearanceRadius=radius;applyVwbAppearance();});
+  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbSettingsAppearance!==true)return;const {accent,radius}=e.data;if(typeof accent!=='string'||(!Object.hasOwn(vwbAccentChoices,accent)&&!/^#[0-9a-f]{6}$/i.test(accent))||![6,10,14,20].includes(radius))return;CONFIG.appearanceAccent=accent;CONFIG.appearanceRadius=radius;applyVwbAppearance();});
   function vwbToolNode(tag,cls,text){
     const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
   }
