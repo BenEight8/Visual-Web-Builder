@@ -83,9 +83,9 @@ test('only the trusted parent handles popup actions and child sends only open or
  const path=require('node:path');
  const read=p=>fs.readFile(path.join(__dirname,'..',p),'utf8');
  const [classic,dm,child,manager]=await Promise.all(['src/extension/40-panel-lifecycle.part.js','src/extension/45-detached-mode.part.js','src/client/runtime/00-bootstrap.part.jsfrag','src/extension/update-manager.js'].map(read));
- assert.ok(classic.includes("if(!isTrustedHostMessage(e))return;\n      if(e.data.open===true&&!updatePopup)"));
+ assert.match(classic,/if\(e\.data\?\.command==='vwb-update-popup'\)\{\s*if\(!isTrustedHostMessage\(e\)\)return;\s*if\(e\.data\.open===true\)settingsPopup\?\.dismiss\(\);\s*if\(e\.data\.open===true&&!updatePopup\)/);
  assert.ok(classic.includes("executeCommand('visualWebBuilderDev.updatePopupAction',panel,message.instance,message.action)"));
- assert.ok(dm.includes("if(e.source!==window&&e.origin===window.origin){if(d.open===true&&!updatePopup"));
+ assert.match(dm,/if\(d\.type==='vwb-update-popup'\)\{if\(e\.source!==window&&e\.origin===window\.origin\)\{if\(d\.open===true\)settingsPopup\?\.dismiss\(\);if\(d\.open===true&&!updatePopup/);
  assert.ok(child.includes("panelTop:p.top,panelBottom:p.bottom"));
  assert.ok(!child.includes('vwb-update-popup-action'));assert.ok(!manager.includes('createWebviewPanel'));
  assert.ok(manager.includes('target!==panel||!popupInstance||instance!==popupInstance'));
