@@ -1,0 +1,48 @@
+# VWB 1.1.4-dev.48 — Historique des mises à jour
+
+- Update Center affiche les notes de toutes les versions publiées entre la version installée (exclue) et la dernière version téléchargeable (incluse), du plus récent au plus ancien.
+- Nombre de versions concernées affiché ; séparation par version, historique défilable et conservé après le téléchargement.
+- Installation directe du dernier VSIX ; aucune installation intermédiaire nécessaire. Canaux DEV/Public séparés ; brouillons exclus, doublons éliminés et limites de taille explicites.
+- Récapitulatif de compatibilité DEV.43 à DEV.47 dans les notes de la DEV.48 pour les anciens Update Centers (qui ne savent afficher que la dernière release). Le nouvel Update Center ignore ce récapitulatif pour éviter les répétitions.
+
+## Historique de compatibilité (versions précédentes)
+
+Récapitulatif DEV.43 à DEV.47 pour les versions antérieures à la DEV.48. Certaines versions peuvent déjà être installées sur ton ordinateur.
+
+### VWB 1.1.4-dev.47 — Interface des logs PHP
+
+- Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.
+- Bouton d’accès et boutons Actualiser/Fermer avec les couleurs, hover et transitions du centre de mises à jour VWB.
+- Texte non sélectionnable hors zone de logs ; sélection et copie des logs préservées pendant les actualisations.
+- Poignée en bas à gauche : largeur et hauteur indépendantes, limites minimales 360 × 220 px (adaptées à la fenêtre), maximum selon la place disponible ; bord supérieur et droit fixes. Dimensions retenues lors de la fermeture et réouverture dans le même aperçu. Flèches clavier disponibles sur la poignée.
+- Tests automatisés des gestes et des animations ; validation visuelle dans VS Code natif nécessaire.
+
+### VWB 1.1.4-dev.46 — Logs PHP intégrés
+
+- Bouton « PHP · Consulter les logs » dans le cadre natif des aperçus PHP exécutés, disponible même sur une erreur HTTP 502.
+- Fenêtre VWB indépendante du site, actualisation automatique toutes les 2,5 s pendant son ouverture et bouton Actualiser.
+- Logs du conteneur Docker reconnu (stdout et stderr), ou derniers messages du serveur PHP intégré ; indication explicite pour un serveur configuré manuellement.
+- Limites de 200 lignes et 64 K caractères, pas de route HTTP donnant accès aux logs. Les logs restent locaux et peuvent contenir des données sensibles. Diagnostic VWB : délai, réponse trop volumineuse et erreur de connexion.
+- Validation Docker réelle et VS Code natif à effectuer.
+
+### VWB 1.1.4-dev.45 — Ouverture fiable des aperçus
+
+- La commande utilise le fichier transmis par VS Code ou l’onglet actif, même si `activeTextEditor` disparaît pendant un changement de focus.
+- Les clics répétés sur le même fichier sont regroupés pendant son ouverture ; un aperçu déjà visible est réutilisé sans changement de focus ni doublon.
+- Lorsque VS Code est en arrière-plan, aucun faux message demandant d’ouvrir un fichier HTML/PHP. Les autres fichiers ne sont pas confondus avec le dernier aperçu.
+- Tests automatisés des transitions de focus, du ciblage explicite et des ouvertures concurrentes ; validation native macOS/Windows à effectuer.
+
+### VWB 1.1.4-dev.44 — Aperçus PHP internes et textes echo
+
+- Les fichiers PHP privés dans un projet à racine public/index.php ont leur propre aperçu statique, sans redirection vers index.php, sans exécution arbitraire des méthodes, et sans dépendre de la détection Docker. Les pages publiques conservent leur vrai rendu Docker.
+- Extraction conservative des chaînes littérales echo (sans interpolation ni expressions), affichage du fichier et des lignes ; absence de rendu expliquée pour les classes/interfaces sans echo littéral. Aucun changement de code source ni exposition du dossier src.
+- Dans les vrais rendus PHP, les textes nus de body et des conteneurs mixtes sont encapsulés dans des spans de prévisualisation sélectionnables, recherchables et présents dans la ligne familiale (DM inclus via l’arbre existant). Des sorties adjacentes sans séparateur restent un même nœud de texte.
+- Les éléments synthétiques ne sont pas éditables comme des balises source ; CSS/source protégés. Rendu natif Docker et comportement visuel à valider.
+
+### VWB 1.1.4-dev.43 — Docker PHP : fichiers internes
+
+- Détection du DocumentRoot Docker indépendante du fait que le fichier PHP sélectionné soit publiquement accessible.
+- Depuis un fichier interne (par exemple www/src/App/Thief.php), ouverture du point d’entrée www/public/index.php du même projet si le montage et la racine web sont reconnus.
+- Réutilisation de la session publique existante, sans doublons ; les pages PHP effectivement accessibles restent ouvertes directement.
+- Prise en charge du montage du dossier www ou du dossier public seul. Aucun élargissement de la racine web ni URL de traversée de répertoires ; racines ambiguës ou non vérifiables restent refusées.
+- Tests avec structure php02, Docker simulé et serveur HTTP réel. Test Docker natif nécessaire.

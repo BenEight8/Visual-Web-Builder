@@ -1,3 +1,10 @@
+## 1.1.4-dev.48 — privée
+
+- Update Center affiche les notes de toutes les versions publiées entre la version installée (exclue) et la dernière version téléchargeable (incluse), du plus récent au plus ancien.
+- Nombre de versions concernées affiché ; séparation par version, historique défilable et conservé après le téléchargement.
+- Installation directe du dernier VSIX ; aucune installation intermédiaire nécessaire. Canaux DEV/Public séparés ; brouillons exclus, doublons éliminés et limites de taille explicites.
+- Récapitulatif de compatibilité DEV.43 à DEV.47 dans les notes de la DEV.48 pour les anciens Update Centers (qui ne savent afficher que la dernière release). Le nouvel Update Center ignore ce récapitulatif pour éviter les répétitions.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.
