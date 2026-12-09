@@ -20,6 +20,8 @@
 
 - Paramètres : catégories remplacées par une barre d’onglets horizontale, recherche transversale, transitions directionnelles et hauteur plafonnée avec contenu défilable. Responsive : menu et sélecteur de formats personnalisés avec animations d’ouverture/fermeture et navigation clavier.
 
+- Boutons Update et Paramètres alignés sur les mêmes dimensions 23 × 19 px, sans déplacement au clic ni nouveau fond au survol ; infobulle masquée pendant l’ouverture de la popup et restaurée au second clic si le pointeur reste sur le bouton.
+
 ## Historique de compatibilité (versions précédentes)
 
 Récapitulatif DEV.43 à DEV.47 pour les versions antérieures à la DEV.48. Certaines versions peuvent déjà être installées sur ton ordinateur.

@@ -7414,14 +7414,14 @@ function clientScript(config = {}) {
   function dismissSettingsPopup(){if(!settingsPopupOpen)return;settingsPopupOpen=false;settingsButton.setAttribute('aria-expanded','false');if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettingsDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-dismiss'},'*');}
   document.addEventListener('pointerdown',e=>{if(e.isTrusted&&settingsPopupOpen&&!vwbEventInside(e,settingsButton))dismissSettingsPopup();},true);
   document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&settingsPopupOpen){dismissSettingsPopup();e.preventDefault();e.stopImmediatePropagation();}},true);
-  settingsButton.addEventListener('click',e=>{if(!e.isTrusted)return;e.preventDefault();e.stopPropagation();const b=settingsButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettings:true,anchor},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-request',anchor},'*');});
+  settingsButton.addEventListener('click',e=>{if(!e.isTrusted)return;e.preventDefault();e.stopPropagation();if(settingsPopupOpen){dismissSettingsPopup();return;}const b=settingsButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettings:true,anchor},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-request',anchor},'*');});
   window.addEventListener('message',function(event){if(event.source!==window.parent||event.data?.__vwbUpdateStatus!==true||typeof event.data.available!=='boolean')return;const available=event.data.available;const stage=available&&['install','reload'].includes(event.data.stage)?event.data.stage:available?'download':'none';if(updateStatusButton.dataset.vwbUpdateStage===stage)return;updateStatusButton.dataset.vwbUpdateStage=stage;updateStatusButton.classList.toggle('vwb-update-available',available);updateStatusButton.classList.toggle('vwb-update-ready',stage==='install'||stage==='reload');const label=stage==='install'?'Mises à jour VWB · Prête à installer':stage==='reload'?'Mises à jour VWB · Recharger VS Code':stage==='download'?'Mises à jour VWB · Disponible au téléchargement':'Mises à jour VWB';updateStatusButton.setAttribute('data-vwb-action-tip',label);updateStatusButton.setAttribute('aria-label',label);});
   let updatePopupOpen=false;
   window.addEventListener('message',e=>{if(e.source===window.parent&&e.data?.__vwbUpdatePopupOpen===true&&typeof e.data.open==='boolean')updatePopupOpen=e.data.open;});
   function dismissUpdatePopup(){if(!updatePopupOpen)return;updatePopupOpen=false;if(NATIVE_DM)window.parent.postMessage({__vwbNativeUpdateDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'update-dismiss'},'*');}
   document.addEventListener('pointerdown',e=>{if(e.isTrusted&&updatePopupOpen&&!vwbEventInside(e,updateStatusButton))dismissUpdatePopup();},true);
   document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&updatePopupOpen){dismissUpdatePopup();e.preventDefault();e.stopImmediatePropagation();}},true);
-  updateStatusButton.addEventListener('click',function(event){if(!event.isTrusted)return;event.preventDefault();event.stopPropagation();const b=updateStatusButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true,anchor},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request',anchor},'*');}});
+  updateStatusButton.addEventListener('click',function(event){if(!event.isTrusted)return;event.preventDefault();event.stopPropagation();if(updatePopupOpen){dismissUpdatePopup();return;}const b=updateStatusButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true,anchor},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request',anchor},'*');}});
   // Mode de sécurité : l'interface existante reste montée et conserve son état.
   // L'écran explicatif est le seul élément interactif du shell en aperçu étroit.
   const narrowGuard=document.createElement('section');
@@ -10933,7 +10933,7 @@ function clientScript(config = {}) {
   document.addEventListener('pointerdown',rememberOpacityPointer,true);
   document.addEventListener('pointerout',e=>{if(!e.relatedTarget){opacityTipPointerX=NaN;opacityTipPointerY=NaN;}},true);
   window.addEventListener('blur',()=>{opacityTipPointerX=NaN;opacityTipPointerY=NaN;menuTipSerial++;});
-  function menuTipButton(target){return target===opacityToggle||target===searchToggle||target===domSearchButton;}
+  function menuTipButton(target){return target===opacityToggle||target===searchToggle||target===domSearchButton||target===settingsButton;}
   function menuButtonActuallyHovered(target){
     if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(target);
     if(!target||!target.isConnected||document.hidden||!Number.isFinite(opacityTipPointerX))return false;
@@ -10943,8 +10943,8 @@ function clientScript(config = {}) {
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
   function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
-  function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
-  function actionTipBlocked(target){return !!(target===updateTipButton&&updatePopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
+  function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===settingsButton?settingsActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
+  function actionTipBlocked(target){return !!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
     if(!target||!target.isConnected||actionTipBlocked(target))return;
     if(menuTipButton(target)){
@@ -11071,28 +11071,36 @@ function clientScript(config = {}) {
   reloadTipObserver.observe(navReload,{attributes:true,attributeFilter:['aria-label']});
   const actionTipScope=root;
   const updateTipButton=root.querySelector('#__vwb_update');
-  let updateTipNeedsMove=false,updateHoverPoint=null;
-  function updateActuallyHovered(){
-    if(!updateHoverPoint||document.hidden||updatePopupOpen||updateTipNeedsMove)return false;
-    const {x,y}=updateHoverPoint,r=updateTipButton.getBoundingClientRect();
+  let updateHoverPoint=null,settingsHoverPoint=null;
+  function popupButtonHovered(target,point){
+    if(!point||document.hidden||actionTipBlocked(target))return false;
+    const {x,y}=point,r=target.getBoundingClientRect();
     if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;
     const hit=vwbUiHitAt(x,y);
-    return hit?hit===updateTipButton||updateTipButton.contains(hit):vwbUiHovered(updateTipButton);
+    return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
-  function noteUpdateHover(e){
-    if(!e.isTrusted||e.pointerType==='touch'||updatePopupOpen)return;
-    if(updateTipNeedsMove&&e.type!=='pointermove')return;
-    updateTipNeedsMove=false;updateHoverPoint={x:e.clientX,y:e.clientY};
-    if(updateActuallyHovered())activateActionTooltip(updateTipButton,65);
+  function updateActuallyHovered(){return popupButtonHovered(updateTipButton,updateHoverPoint);}
+  function settingsActuallyHovered(){return popupButtonHovered(settingsButton,settingsHoverPoint);}
+  function bindPopupTooltip(button,isOpen,getPoint,setPoint,messageKey){
+    let restoreSerial=0;
+    const hide=()=>{if(actionTipTarget===button)hideActionTooltip();};
+    function note(e){if(!e.isTrusted||e.pointerType==='touch')return;setPoint({x:e.clientX,y:e.clientY});if(!isOpen()&&popupButtonHovered(button,getPoint()))activateActionTooltip(button,65);}
+    function clear(){restoreSerial++;setPoint(null);hide();}
+    function restore(){
+      const serial=++restoreSerial;
+      const attempt=()=>{if(serial!==restoreSerial||isOpen()||!popupButtonHovered(button,getPoint()))return;if(actionTipTarget===button&&actionTooltip.classList.contains('show'))return;activateActionTooltip(button,0);};
+      setTimeout(attempt,90);setTimeout(attempt,185);
+    }
+    button.addEventListener('pointerenter',note);
+    button.addEventListener('pointermove',note);
+    button.addEventListener('pointerleave',clear);
+    button.addEventListener('click',e=>{if(!e.isTrusted)return;restoreSerial++;setPoint({x:e.clientX,y:e.clientY});hide();if(isOpen())restore();},true);
+    window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.[messageKey]!==true||typeof e.data.open!=='boolean')return;restoreSerial++;if(e.data.open)hide();else restore();});
+    window.addEventListener('blur',clear);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
   }
-  function clearUpdateHover(){updateHoverPoint=null;if(actionTipTarget===updateTipButton)hideActionTooltip();}
-  updateTipButton.addEventListener('click',()=>{updateTipNeedsMove=true;clearUpdateHover();},true);
-  updateTipButton.addEventListener('pointerenter',noteUpdateHover);
-  updateTipButton.addEventListener('pointermove',noteUpdateHover);
-  updateTipButton.addEventListener('pointerleave',()=>{updateTipNeedsMove=false;clearUpdateHover();});
-  window.addEventListener('blur',()=>{updateTipNeedsMove=true;clearUpdateHover();});
-  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbUpdatePopupOpen!==true)return;updateTipNeedsMove=true;clearUpdateHover();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){updateTipNeedsMove=true;clearUpdateHover();}});
+  bindPopupTooltip(updateTipButton,()=>updatePopupOpen,()=>updateHoverPoint,p=>updateHoverPoint=p,'__vwbUpdatePopupOpen');
+  bindPopupTooltip(settingsButton,()=>settingsPopupOpen,()=>settingsHoverPoint,p=>settingsHoverPoint=p,'__vwbSettingsPopupOpen');
   const updateTipObserver=new MutationObserver(()=>{if(actionTipTarget===updateTipButton&&updateActuallyHovered()&&actionTooltip.classList.contains('show')){renderActionTipContent(updateTipButton,actionTipText(updateTipButton));scheduleActionTipPosition();}});
   updateTipObserver.observe(updateTipButton,{attributes:true,attributeFilter:['data-vwb-action-tip']});
   actionTipScope.querySelectorAll('[title]').forEach(syncActionTitle);
@@ -11107,13 +11115,13 @@ function clientScript(config = {}) {
     // the moving grip. They must not replace its already visible tooltip.
     if(STATE.menuResizing&&target!==resizeHandle)return;
     if(!target||!target.isConnected||target===actionTipTarget||actionTipBlocked(target))return;
-    if(target===updateTipButton&&!updateActuallyHovered())return;
+    if(target===updateTipButton&&!updateActuallyHovered()||target===settingsButton&&!settingsActuallyHovered())return;
     hideActionTooltip();actionTipTarget=target;
     const isVersion=target.id==='__vwb_brand_version';
     if(isVersion)beginVersionGlow(target);
     const reveal=function(){
       if(actionTipTarget!==target||!target.isConnected||actionTipBlocked(target))return;
-      if(target===updateTipButton&&!updateActuallyHovered()){hideActionTooltip();return;}
+      if(target===updateTipButton&&!updateActuallyHovered()||target===settingsButton&&!settingsActuallyHovered()){hideActionTooltip();return;}
       if(target.id==='__vwb_environment'&&!environmentActuallyHovered())return;
       const tip=actionTipText(target);if(!tip)return;
       if(isVersion){
@@ -11252,7 +11260,7 @@ function clientScript(config = {}) {
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&(event.target===actionTipTarget||actionTipTarget.contains(event.target))&&!actionTipTarget.contains(event.relatedTarget))hideActionTooltip();
   });
-  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&b!==updateTipButton&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
+  actionTipScope.addEventListener('focusin',function(event){const b=event.target.closest&&event.target.closest('[data-vwb-action-tip]');if(b&&b.id!=='__vwb_brand_version'&&b.id!=='__vwb_environment'&&b!==opacityToggle&&b!==updateTipButton&&b!==settingsButton&&!actionTipBlocked(b)){if(actionTipTarget===b&&actionTooltip.classList.contains('show'))return;hideActionTooltip();actionTipTarget=b;renderActionTipContent(b,actionTipText(b));vwbUiMount.appendChild(actionTooltip);positionActionTooltip(b);actionTipAppear();}});
   actionTipScope.addEventListener('focusout',function(e){
     if(STATE.menuResizing&&actionTipTarget===resizeHandle)return;
     if(actionTipTarget&&vwbUiHovered(actionTipTarget))return;hideActionTooltip();

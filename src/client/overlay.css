@@ -2247,9 +2247,10 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 @media(max-width:550px){#__vwb_root .__vwb_box_layer{grid-template-columns:36px minmax(0,1fr) 36px;padding:3px;gap:2px}}
 @media(prefers-reduced-motion:reduce){#__vwb_root .__vwb_experiment *{animation:none!important;transition:none!important}}
 
-/* DEV.48: settings launcher inside the compact brand row. */
-#__vwb_root #__vwb_brand #__vwb_settings{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 24px!important;width:24px!important;min-width:24px!important;height:24px!important;padding:3px!important;color:#9ac9ff!important;transition:background .16s ease,color .16s ease,border-color .16s ease,transform .12s ease!important}
-#__vwb_root #__vwb_settings svg{width:15px!important;height:15px!important;pointer-events:none}
-#__vwb_root #__vwb_settings:is(:hover,[aria-expanded=true]){background:#30445c!important;border-color:#7199c9!important;color:#dcecff!important}
-#__vwb_root #__vwb_settings:active{transform:scale(.96)!important}
-@media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_settings{transition:none!important}}
+/* DEV.48: same geometry and passive hover for the two brand actions. */
+#__vwb_root #__vwb_brand button#__vwb_settings{display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;flex:0 0 23px!important;width:23px!important;min-width:23px!important;max-width:23px!important;height:19px!important;min-height:19px!important;max-height:19px!important;margin:0!important;padding:0!important;line-height:1!important;border:1px solid var(--vwb-border)!important;border-radius:5px!important;color:#9ac9ff!important;background:var(--vwb-bg2)!important;box-shadow:none!important;cursor:pointer!important;transition:border-color .16s ease,color .16s ease!important;transform:none!important}
+#__vwb_root #__vwb_brand button#__vwb_settings svg{display:block!important;width:13px!important;height:13px!important;pointer-events:none!important}
+#__vwb_root #__vwb_brand button#__vwb_settings:hover,#__vwb_root #__vwb_brand button#__vwb_update:hover{border-color:#6aaeff!important;background:var(--vwb-bg2)!important}
+#__vwb_root #__vwb_brand button#__vwb_settings:focus-visible{outline:2px solid #73baff!important;outline-offset:2px!important}
+#__vwb_root #__vwb_brand button#__vwb_settings:active,#__vwb_root #__vwb_brand button#__vwb_update:active{transform:none!important;margin:0!important;padding:0!important}
+@media(prefers-reduced-motion:reduce){#__vwb_root #__vwb_brand button#__vwb_settings{transition:none!important}}

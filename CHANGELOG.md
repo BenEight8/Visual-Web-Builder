@@ -20,6 +20,8 @@
 
 - Paramètres : catégories remplacées par une barre d’onglets horizontale, recherche transversale, transitions directionnelles et hauteur plafonnée avec contenu défilable. Responsive : menu et sélecteur de formats personnalisés avec animations d’ouverture/fermeture et navigation clavier.
 
+- Boutons Update et Paramètres alignés sur les mêmes dimensions 23 × 19 px, sans déplacement au clic ni nouveau fond au survol ; infobulle masquée pendant l’ouverture de la popup et restaurée au second clic si le pointeur reste sur le bouton.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.
