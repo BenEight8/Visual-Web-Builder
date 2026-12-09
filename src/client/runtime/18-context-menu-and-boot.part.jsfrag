@@ -870,6 +870,7 @@
     }catch(error){notice.textContent='⚠ DM : '+String(error?.message||error);}
     finally{dmBusy=false;dmSnapshot();}
   });
+  applyVwbAppearance();
   if(dmBootPending)window.parent.postMessage({__vwbHost:'dm-boot-request',dockToken:navigationDockToken},'*');
 })();`;
 }

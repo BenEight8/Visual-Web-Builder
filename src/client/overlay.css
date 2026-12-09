@@ -2211,3 +2211,38 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 :host(.__vwb_dm_native_ui) #__vwb_statusbar:not(.expanded):not(.dragging){top:var(--vwb-dm-notice-top,14px)!important;}
 :host(.__vwb_dm_native_ui) #__vwb_notice_stack{top:var(--vwb-dm-notice-top,14px)!important;transition:top .32s cubic-bezier(.22,.8,.25,1),opacity .20s ease,transform .28s cubic-bezier(.22,.8,.25,1),visibility 0s linear .28s;}
 @media(prefers-reduced-motion:reduce){:host(.__vwb_dm_native_ui) #__vwb_notice_stack{transition:none!important;}}
+
+/* DEV.48 experimental inspector tools: scoped to VWB's Shadow DOM. */
+#__vwb_root #__vwb_shell{border-radius:var(--vwb-custom-radius,14px)}
+#__vwb_root .__vwb_experiment{border:1px solid var(--vwb-border);border-radius:10px;padding:10px;background:var(--vwb-bg2);display:grid;gap:8px;min-width:0}
+#__vwb_root details.__vwb_experiment:not([open])>:not(summary){display:none}
+#__vwb_root .__vwb_experiment summary{cursor:pointer;font-weight:650;color:var(--vwb-text);padding:3px;transition:color .18s ease,background .18s ease}
+#__vwb_root .__vwb_experiment summary:hover{color:var(--vwb-accent)}
+#__vwb_root .__vwb_experiment[open]>div,#__vwb_root .__vwb_experiment[open]>label{animation:__vwb_exp_in .18s ease both}
+#__vwb_root .__vwb_experiment small{color:var(--vwb-muted);font-size:10px}
+#__vwb_root .__vwb_exp_colors{display:flex;flex-wrap:wrap;gap:7px;padding-top:7px}
+#__vwb_root .__vwb_exp_swatch{width:26px;height:26px;border-radius:50%;background:var(--swatch);border:2px solid transparent;transition:transform .16s,border-color .16s}
+#__vwb_root .__vwb_exp_swatch:hover{transform:translateY(-2px);border-color:#fff}
+#__vwb_root .__vwb_exp_swatch[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 2px var(--swatch)}
+#__vwb_root .__vwb_exp_setting{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+#__vwb_root .__vwb_box_layer{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;grid-template-rows:auto 26px minmax(36px,auto) 26px;gap:3px;padding:5px;border-radius:7px;border:1px solid #ac8353;color:#f5f7fa;background:#45372c;min-width:0}
+#__vwb_root .__vwb_box_layer.border{background:#47422b;border-color:#a89b53}
+#__vwb_root .__vwb_box_layer.padding{background:#254139;border-color:#5c9b7c}
+#__vwb_root .__vwb_box_caption{grid-row:1;grid-column:1/-1;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+#__vwb_root .__vwb_box_value{width:100%;min-width:0;text-align:center;padding:3px;font:10px ui-monospace,monospace}
+#__vwb_root .__vwb_box_value.top{grid-area:2/2}
+#__vwb_root .__vwb_box_value.right{grid-area:3/3;align-self:center}
+#__vwb_root .__vwb_box_value.bottom{grid-area:4/2}
+#__vwb_root .__vwb_box_value.left{grid-area:3/1;align-self:center}
+#__vwb_root .__vwb_box_inner{grid-area:3/2}
+#__vwb_root .__vwb_box_content{display:grid;place-items:center;min-height:44px;background:#243c57;border:1px solid #5b86b3;border-radius:5px;color:#cde4ff;font-size:11px;text-align:center}
+#__vwb_root .__vwb_compare_buttons{display:flex;gap:6px;margin:7px 0}
+#__vwb_root .__vwb_compare_grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#__vwb_root .__vwb_compare_side{min-width:0;display:grid;gap:5px;border:1px solid var(--vwb-border);padding:6px;border-radius:7px;overflow:hidden}
+#__vwb_root .__vwb_compare_swatch{min-width:0;max-width:100%;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+#__vwb_root .__vwb_compare_diff{font:10px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:var(--vwb-accent);padding:3px 0}
+#__vwb_root .__vwb_favorite_filtered{display:none!important}
+#__vwb_root .__vwb_color_control .__vwb_eye_dropper{flex:0 0 26px;min-width:26px;padding:3px;color:var(--vwb-accent)}
+@keyframes __vwb_exp_in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:550px){#__vwb_root .__vwb_box_layer{grid-template-columns:36px minmax(0,1fr) 36px;padding:3px;gap:2px}}
+@media(prefers-reduced-motion:reduce){#__vwb_root .__vwb_experiment *{animation:none!important;transition:none!important}}

@@ -5,7 +5,7 @@ function clientScript(config = {}) {
   const NATIVE_DM=CONFIG.detachedNative===true;
   const IDLE_DM=NATIVE_DM&&CONFIG.detachedIdle===true;
   // about:srcdoc can have no persistent storage in sandboxed Webviews.
-  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab']);
+  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
   let preferencePatch={},preferenceTimer=0;

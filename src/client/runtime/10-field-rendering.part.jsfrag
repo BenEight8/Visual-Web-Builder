@@ -222,7 +222,12 @@
     text.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
     picker.addEventListener('input',function(){text.value=picker.value;previewCss(prop,text.value);scheduleCommit(prop,text.value);});
     picker.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
-    wrap.appendChild(text);wrap.appendChild(picker);lab.appendChild(wrap);
+    const eye=document.createElement('button');eye.type='button';eye.className='__vwb_eye_dropper';eye.title='Pipette de couleur (Chromium)';eye.setAttribute('aria-label','Prélever une couleur');eye.textContent='⌖';
+    eye.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();if(!e.isTrusted||!canCssMutate()||!STATE.selected)return;const target=STATE.selected,scope=STATE.selector+'|'+STATE.pseudo+'|'+STATE.media;
+      if(typeof window.EyeDropper!=='function'){notice.textContent='Pipette indisponible dans ce moteur : utilise le sélecteur de couleur.';return;}
+      try{const result=await new window.EyeDropper().open();if(STATE.selected!==target||scope!==STATE.selector+'|'+STATE.pseudo+'|'+STATE.media||!canCssMutate()||!eye.isConnected)return;if(!/^#[0-9a-f]{6}$/i.test(result.sRGBHex))return;text.value=result.sRGBHex;syncColorPicker(picker,text.value);cancelScheduled(prop);void commitCss(prop,text.value);}catch(error){if(error?.name!=='AbortError')notice.textContent='Pipette indisponible : utilise le sélecteur de couleur.';}
+    });
+    wrap.appendChild(text);wrap.appendChild(picker);wrap.appendChild(eye);lab.appendChild(wrap);
     addHint(lab,'HEX, RGB, HSL, HWB, LAB, LCH, OKLAB, OKLCH, var()…');
   }
 

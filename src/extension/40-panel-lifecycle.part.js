@@ -581,11 +581,13 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     }
   }
   let currentSafe=false, errorCount=0, toastTimeout=0;
+  const responsiveTool=(${require(path.join(__dirname,'..','src/extension/viewport-tools.js')).mountViewportTools.toString()})(()=>fit());
   function fit(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
     const vv=window.visualViewport;
     const w=Math.max(1,Math.ceil(vv&&vv.width?vv.width:document.documentElement.clientWidth||innerWidth));
     const h=Math.max(1,Math.ceil(vv&&vv.height?vv.height:document.documentElement.clientHeight||innerHeight));
-    for(const frame of [f,pendingFrame])if(frame){frame.style.width=w+'px';frame.style.height=h+'px';frame.style.minWidth=w+'px';frame.style.minHeight=h+'px';}
+    const viewport=responsiveTool?responsiveTool.fit(w,h):{width:w,height:h};
+    for(const frame of [f,pendingFrame])if(frame){frame.style.width=viewport.width+'px';frame.style.height=viewport.height+'px';frame.style.minWidth=viewport.width+'px';frame.style.minHeight=viewport.height+'px';}
     window.__vwbDevtoolsFit?.();
   });}
   // Direct native navigation: keep an inert visual copy of both docks above

@@ -69,6 +69,7 @@
   function refreshFields(){
     if(vwbUiHost.classList.contains('__vwb_dm_native_agent'))return;
     if(!STATE.selected||STATE.tab==='HTML'||STATE.tab==='Avancé'||STATE.tab==='Modifs'||STATE.tab===DEVELOPER_TAB)return;
+    updateVwbBoxModel();
     let cs;try{cs=getComputedStyle(STATE.selected,STATE.pseudo.startsWith('::')?STATE.pseudo:null);}catch(e){cs=getComputedStyle(STATE.selected);}
     fields.querySelectorAll('label[data-field-prop]').forEach(function(lab){
       const p=lab.dataset.fieldProp;const computed=NATIVE_DM?(nativeState?.values?.[p]?.value||''):cs.getPropertyValue(p).trim();const authored=authoredStyleInfo(p);

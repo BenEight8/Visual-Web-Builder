@@ -11,6 +11,10 @@
 
 - Update Center : historique dépliable par version, date réelle de publication quand disponible, recherche dans les notes et libellés indicatifs (correction, interface, optimisation, nouveauté). La version la plus récente est ouverte par défaut.
 
+- Outils expérimentaux : responsive avec dimensions CSS réelles de l’iframe (smartphone, tablette, ordinateur, personnalisé, rotation ; limité à l’espace VS Code), accents et arrondis personnalisables dans Essentiel.
+- Onglet Espacement : Box Model interactif et comparateur CSS avant/après de l’élément sélectionné, représentation simplifiée en lecture seule (pas une capture complète de la page). Les valeurs du Box Model passent par le moteur CSS existant.
+- Pipette Chromium dans les champs couleur avec repli sur le sélecteur natif ; filtre de recherche dans les favoris CSS existants. Notifications et opacité existantes conservées.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.

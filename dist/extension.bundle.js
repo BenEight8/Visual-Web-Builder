@@ -387,9 +387,11 @@ function queueWorkspaceDocumentChange(...args){
   const task=()=>noteWorkspaceDocumentChange(...args);
   const next=sessionQueue.then(task,task);sessionQueue=next.catch(()=>undefined);return next;
 }
-const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab']);
+const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
 function preferenceValue(key,value){
   if(typeof value!=='string'||value.length>120)return false;
+  if(key==='__vwb_accent_v1')return ['blue','violet','green','orange','pink','neutral'].includes(value);
+  if(key==='__vwb_radius_v1')return ['6','10','14','20'].includes(value);
   if(key==='__vwb_tab')return ['Essentiel','Position','Espacement','Flex','Grid','Texte','Fond','Effets','Bordure','Transform','Listes/Table','Interaction','HTML','Avancé','Modifs','Favoris'].includes(value);
   if(key.endsWith('_position_v1'))return ['bottom','top','top-left','top-right'].includes(value);
   if(key==='__vwb_fab_pos'){try{const p=JSON.parse(value);return p&&[p.left,p.top].every(n=>Number.isFinite(n)&&n>=0&&n<=16384);}catch(_){return false;}}
@@ -1188,11 +1190,13 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     }
   }
   let currentSafe=false, errorCount=0, toastTimeout=0;
+  const responsiveTool=(${require(path.join(__dirname,'..','src/extension/viewport-tools.js')).mountViewportTools.toString()})(()=>fit());
   function fit(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
     const vv=window.visualViewport;
     const w=Math.max(1,Math.ceil(vv&&vv.width?vv.width:document.documentElement.clientWidth||innerWidth));
     const h=Math.max(1,Math.ceil(vv&&vv.height?vv.height:document.documentElement.clientHeight||innerHeight));
-    for(const frame of [f,pendingFrame])if(frame){frame.style.width=w+'px';frame.style.height=h+'px';frame.style.minWidth=w+'px';frame.style.minHeight=h+'px';}
+    const viewport=responsiveTool?responsiveTool.fit(w,h):{width:w,height:h};
+    for(const frame of [f,pendingFrame])if(frame){frame.style.width=viewport.width+'px';frame.style.height=viewport.height+'px';frame.style.minWidth=viewport.width+'px';frame.style.minHeight=viewport.height+'px';}
     window.__vwbDevtoolsFit?.();
   });}
   // Direct native navigation: keep an inert visual copy of both docks above
@@ -6605,7 +6609,7 @@ function clientScript(config = {}) {
   const NATIVE_DM=CONFIG.detachedNative===true;
   const IDLE_DM=NATIVE_DM&&CONFIG.detachedIdle===true;
   // about:srcdoc can have no persistent storage in sandboxed Webviews.
-  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab']);
+  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
   let preferencePatch={},preferenceTimer=0;
@@ -13495,6 +13499,91 @@ function clientScript(config = {}) {
     const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(!PHP_PREVIEW)fields.prepend(banner);
     fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
   }
+  // Experimental, local inspector tools. No independent source mutation path.
+  const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
+  function applyVwbAppearance(){
+    const accent=localStorage.getItem('__vwb_accent_v1')||'blue',radius=localStorage.getItem('__vwb_radius_v1')||'14';
+    root.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
+    vwbUiHost.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
+    root.style.setProperty('--vwb-custom-radius',['6','10','14','20'].includes(radius)?radius+'px':'14px');
+  }
+  function vwbToolNode(tag,cls,text){
+    const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
+  }
+  function renderVwbAppearance(){
+    const details=vwbToolNode('details','full __vwb_experiment');details.appendChild(vwbToolNode('summary','','Apparence de VWB'));
+    const controls=vwbToolNode('div','__vwb_exp_colors');
+    for(const [key,color] of Object.entries(vwbAccentChoices)){
+      const b=vwbToolNode('button','__vwb_exp_swatch');b.type='button';b.style.setProperty('--swatch',color);b.title=key;b.setAttribute('aria-label','Accent '+key);b.setAttribute('aria-pressed',String((localStorage.getItem('__vwb_accent_v1')||'blue')===key));
+      b.onclick=e=>{if(!e.isTrusted)return;localStorage.setItem('__vwb_accent_v1',key);applyVwbAppearance();for(const el of controls.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));};
+      controls.appendChild(b);
+    }
+    const label=vwbToolNode('label','__vwb_exp_setting','Arrondis du panneau'),radius=vwbToolNode('select');
+    for(const r of ['6','10','14','20']){const opt=vwbToolNode('option','',r+' px');opt.value=r;radius.appendChild(opt);}
+    radius.value=localStorage.getItem('__vwb_radius_v1')||'14';radius.onchange=()=>{localStorage.setItem('__vwb_radius_v1',radius.value);applyVwbAppearance();};label.appendChild(radius);
+    details.append(controls,label,vwbToolNode('small','','Les accents utilisent les couleurs VWB existantes ; l’opacité reste réglable avec son bouton habituel.'));fields.appendChild(details);
+  }
+  function renderVwbBoxModel(){
+    if(NATIVE_DM||!STATE.selected||selectionTargets().length!==1)return;
+    const target=STATE.selected,card=vwbToolNode('section','full __vwb_experiment __vwb_boxmodel'),title=vwbToolNode('strong','','Box Model · expérimental');
+    card.appendChild(title);
+    let inner=vwbToolNode('div','__vwb_box_content');inner.dataset.boxContent='1';
+    for(const kind of ['padding','border','margin']){
+      const layer=vwbToolNode('div','__vwb_box_layer '+kind);
+      layer.appendChild(vwbToolNode('span','__vwb_box_caption',kind));
+      for(const side of ['top','right','bottom','left']){
+        const prop=kind==='border'?'border-'+side+'-width':kind+'-'+side;
+        const input=vwbToolNode('input','__vwb_box_value '+side);
+        input.type='text';input.dataset.boxProp=prop;input.title=prop;input.setAttribute('aria-label',prop);input.spellcheck=false;
+        input.addEventListener('change',()=>{if(STATE.selected!==target||selectionTargets().length!==1||!canCssMutate()||!propertyApplicability(prop).active)return;const value=input.value.trim();if(cssValueSupported(prop,value))void commitCss(prop,value);else{notice.textContent='⚠ Valeur CSS invalide : '+prop;updateVwbBoxModel();}});
+        layer.appendChild(input);
+      }
+      inner.classList.add('__vwb_box_inner');layer.appendChild(inner);inner=layer;
+    }
+    card.append(inner,vwbToolNode('small','','Valeurs CSS calculées. Modifie un côté pour enregistrer via le moteur CSS habituel.'));fields.appendChild(card);updateVwbBoxModel();
+  }
+  function updateVwbBoxModel(){
+    const card=fields.querySelector('.__vwb_boxmodel'),target=STATE.selected;if(!card||!target||NATIVE_DM)return;
+    let cs;try{cs=getComputedStyle(target);}catch(_){return;}
+    for(const input of card.querySelectorAll('input[data-box-prop]')){
+      const prop=input.dataset.boxProp;input.disabled=!canCssMutate()||!propertyApplicability(prop).active;
+      if(vwbUiMount.activeElement!==input)input.value=cs.getPropertyValue(prop).trim();
+    }
+    const rect=target.getBoundingClientRect(),content=card.querySelector('[data-box-content]');
+    if(content)content.textContent=Math.round(rect.width)+' × '+Math.round(rect.height)+' px';
+  }
+  // Snapshot of the selected element's visible text and safe computed CSS.
+  // Never clone active nodes, attributes, URLs or event handlers.
+  let vwbComparison=null;
+  const vwbCompareProps=['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','border-top-width','border-right-width','border-bottom-width','border-left-width','border-top-style','border-right-style','border-bottom-style','border-left-style','border-radius','font-family','font-size','font-weight','font-style','line-height','letter-spacing','text-align','text-decoration-line','white-space','display','flex-direction','justify-content','align-items','gap','padding-top','padding-right','padding-bottom','padding-left','margin-top','margin-right','margin-bottom','margin-left','opacity','box-sizing'];
+  function vwbSnapshot(target){
+    const cs=getComputedStyle(target),rect=target.getBoundingClientRect(),styles={};
+    for(const p of vwbCompareProps)styles[p]=cs.getPropertyValue(p).trim();
+    return {text:String(target.innerText||target.textContent||'').trim().slice(0,500),width:Math.round(rect.width),height:Math.round(rect.height),styles};
+  }
+  function renderVwbComparison(){
+    if(NATIVE_DM||!STATE.selected||selectionTargets().length!==1)return;
+    const target=STATE.selected,card=vwbToolNode('details','full __vwb_experiment __vwb_compare');card.appendChild(vwbToolNode('summary','','Comparateur CSS avant / après · expérimental'));
+    const buttons=vwbToolNode('div','__vwb_compare_buttons'),capture=vwbToolNode('button','','Capturer avant'),compare=vwbToolNode('button','','Comparer maintenant'),result=vwbToolNode('div','__vwb_compare_result');
+    capture.type=compare.type='button';buttons.append(capture,compare);card.append(buttons,result,vwbToolNode('small','','Comparaison visuelle simplifiée d’un élément et de ses propriétés CSS, sans images ni descendants complexes. Le code source reste intact. Le point avant reste en mémoire dans ce document.'));
+    const same=()=>STATE.selected===target&&target.isConnected&&selectionTargets().length===1;
+    function draw(){
+      result.replaceChildren();if(!vwbComparison||vwbComparison.target!==target){result.textContent='Capture l’état avant, modifie le CSS de l’élément puis compare.';return;}
+      const before=vwbComparison.snapshot,after=vwbSnapshot(target),grid=vwbToolNode('div','__vwb_compare_grid');
+      for(const [name,s] of [['Avant',before],['Après',after]]){
+        const side=vwbToolNode('div','__vwb_compare_side'),swatch=vwbToolNode('div','__vwb_compare_swatch',s.text||'Élément sans texte');
+        for(const [p,v] of Object.entries(s.styles))if(!['display','flex-direction','justify-content','align-items','margin-top','margin-right','margin-bottom','margin-left'].includes(p)&&v)swatch.style.setProperty(p,v);
+        swatch.style.setProperty('min-height','44px');swatch.style.setProperty('max-height','180px');swatch.style.setProperty('overflow','auto');swatch.style.setProperty('overflow-wrap','anywhere');
+        side.append(vwbToolNode('strong','',name+' · '+s.width+'×'+s.height),swatch);grid.appendChild(side);
+      }
+      result.appendChild(grid);
+      const changed=vwbCompareProps.filter(p=>before.styles[p]!==after.styles[p]);
+      if(!changed.length)result.appendChild(vwbToolNode('small','','Aucune différence parmi les propriétés comparées.'));
+      for(const p of changed)result.appendChild(vwbToolNode('div','__vwb_compare_diff',p+' : '+before.styles[p]+' → '+after.styles[p]));
+    }
+    capture.onclick=e=>{if(!e.isTrusted||!same())return;vwbComparison={target,snapshot:vwbSnapshot(target)};draw();};
+    compare.onclick=e=>{if(e.isTrusted&&same())draw();};fields.appendChild(card);draw();
+  }
   function renderFields(){
     ++phpRuleGeneration;
     if(!PHP_PREVIEW||!INSPECT_ONLY||STATE.phpSource?.target!==STATE.selected||!['HTML','Avancé','Modifs'].includes(STATE.tab)){STATE.phpSource=null;STATE.phpSourceReason='';}syncSourceButton();
@@ -13531,6 +13620,8 @@ function clientScript(config = {}) {
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();
     const defs=GROUPS[STATE.tab]||[];
+    if(STATE.tab==='Essentiel')renderVwbAppearance();
+    if(STATE.tab==='Espacement'){renderVwbBoxModel();renderVwbComparison();}
     if(STATE.tab==='Favoris'){renderCssFavoriteFields(defs);}
     else defs.forEach(function(def){fields.appendChild(cssField(def[0],def[1]));});
     refreshFields();
@@ -13547,6 +13638,8 @@ function clientScript(config = {}) {
       empty.innerHTML='<span class="__vwb_favorites_empty_star" aria-hidden="true">☆</span><strong>Aucun favori CSS</strong><span>Clique sur l’étoile à côté de !important dans une catégorie pour retrouver la propriété ici.</span>';
       fields.appendChild(empty);return;
     }
+    const filter=vwbToolNode('input','full __vwb_favorite_filter');filter.type='search';filter.placeholder='Filtrer les '+defs.length+' favoris CSS…';filter.setAttribute('aria-label','Filtrer les favoris CSS');fields.appendChild(filter);
+    filter.addEventListener('input',()=>{const q=filter.value.trim().toLowerCase();for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.toggle('__vwb_favorite_filtered',!!q&&!((row.dataset.favoriteRow||'')+' '+(row.querySelector('.__vwb_label_text')?.textContent||'')).toLowerCase().includes(q));});
     // Les poignées et les flèches ne modifient que l'ordre GLOBAL des raccourcis CSS.
     // Aucune valeur CSS, règle source, sélection ni priorité !important n'est copiée.
     defs.forEach(function(def,index){
@@ -14102,7 +14195,12 @@ function clientScript(config = {}) {
     text.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
     picker.addEventListener('input',function(){text.value=picker.value;previewCss(prop,text.value);scheduleCommit(prop,text.value);});
     picker.addEventListener('change',function(){cancelScheduled(prop);commitCss(prop,text.value);});
-    wrap.appendChild(text);wrap.appendChild(picker);lab.appendChild(wrap);
+    const eye=document.createElement('button');eye.type='button';eye.className='__vwb_eye_dropper';eye.title='Pipette de couleur (Chromium)';eye.setAttribute('aria-label','Prélever une couleur');eye.textContent='⌖';
+    eye.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();if(!e.isTrusted||!canCssMutate()||!STATE.selected)return;const target=STATE.selected,scope=STATE.selector+'|'+STATE.pseudo+'|'+STATE.media;
+      if(typeof window.EyeDropper!=='function'){notice.textContent='Pipette indisponible dans ce moteur : utilise le sélecteur de couleur.';return;}
+      try{const result=await new window.EyeDropper().open();if(STATE.selected!==target||scope!==STATE.selector+'|'+STATE.pseudo+'|'+STATE.media||!canCssMutate()||!eye.isConnected)return;if(!/^#[0-9a-f]{6}$/i.test(result.sRGBHex))return;text.value=result.sRGBHex;syncColorPicker(picker,text.value);cancelScheduled(prop);void commitCss(prop,text.value);}catch(error){if(error?.name!=='AbortError')notice.textContent='Pipette indisponible : utilise le sélecteur de couleur.';}
+    });
+    wrap.appendChild(text);wrap.appendChild(picker);wrap.appendChild(eye);lab.appendChild(wrap);
     addHint(lab,'HEX, RGB, HSL, HWB, LAB, LCH, OKLAB, OKLCH, var()…');
   }
 
@@ -14458,6 +14556,7 @@ function clientScript(config = {}) {
   function refreshFields(){
     if(vwbUiHost.classList.contains('__vwb_dm_native_agent'))return;
     if(!STATE.selected||STATE.tab==='HTML'||STATE.tab==='Avancé'||STATE.tab==='Modifs'||STATE.tab===DEVELOPER_TAB)return;
+    updateVwbBoxModel();
     let cs;try{cs=getComputedStyle(STATE.selected,STATE.pseudo.startsWith('::')?STATE.pseudo:null);}catch(e){cs=getComputedStyle(STATE.selected);}
     fields.querySelectorAll('label[data-field-prop]').forEach(function(lab){
       const p=lab.dataset.fieldProp;const computed=NATIVE_DM?(nativeState?.values?.[p]?.value||''):cs.getPropertyValue(p).trim();const authored=authoredStyleInfo(p);
@@ -16512,6 +16611,7 @@ function clientScript(config = {}) {
     }catch(error){notice.textContent='⚠ DM : '+String(error?.message||error);}
     finally{dmBusy=false;dmSnapshot();}
   });
+  applyVwbAppearance();
   if(dmBootPending)window.parent.postMessage({__vwbHost:'dm-boot-request',dockToken:navigationDockToken},'*');
 })();`;
 }
