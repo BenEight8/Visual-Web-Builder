@@ -16,3 +16,9 @@ test('inspector additions reuse existing CSS commit and avoid active clone',()=>
  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8'),s=read('src/client/runtime/09-inspector-tabs.part.jsfrag'),p=read('src/client/runtime/10-field-rendering.part.jsfrag');
  assert.match(s,/commitCss\(prop,value\)/);assert.match(s,/function renderVwbComparison/);assert.match(s,/function vwbSnapshot/);assert.match(s,/__vwb_favorite_filtered/);assert.match(p,/new window.EyeDropper\(\).open\(\)/);assert.match(p,/STATE.selected!==target/);
 });
+
+test('preview tools share a reveal rail and independently remain open',()=>{
+ const s=fs.readFileSync(path.join(__dirname,'../src/extension/viewport-tools.js'),'utf8'),l=fs.readFileSync(path.join(__dirname,'../src/extension/php-logs-popup.js'),'utf8');
+ assert.match(s,/actions\.appendChild\(launcher\)/);assert.match(s,/actions\.appendChild\(logsLauncher\)/);assert.match(s,/both&&w<720/);assert.match(s,/__vwbAuxToolsBounds/);assert.doesNotMatch(s,/if\(!host\.contains\(e\.target\)\)toggleMenu\(false\)/);
+ assert.match(l,/shared\?\.width/);assert.match(l,/vwb-aux-tools-layout/);
+});

@@ -22,6 +22,8 @@
 
 - Boutons Update et Paramètres alignés sur les mêmes dimensions 23 × 19 px, sans déplacement au clic ni nouveau fond au survol ; infobulle masquée pendant l’ouverture de la popup et restaurée au second clic si le pointeur reste sur le bouton.
 
+- Outils d’aperçu : Responsive et Logs PHP regroupés dans un lanceur discret en haut au centre, déployé au survol ou au focus ; les deux panneaux restent ouverts indépendamment. Disposition côte à côte sur les grands aperçus, empilée sur les petits, avec redimensionnement des logs adapté à la place disponible. Le contenu des logs reste dans la Webview de confiance.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.
