@@ -290,6 +290,30 @@
           "type": "boolean",
           "default": true,
           "description": "Recrée des aperçus HTML/PHP neufs pour les fichiers ouverts dans la session précédente, sans restaurer le DM ni les anciennes Webviews. Nécessite un workspace approuvé. La restauration native expérimentale, si activée, prend priorité."
+        },
+        "visualWebBuilderDev.appearanceAccent": {
+          "type": "string",
+          "enum": [
+            "blue",
+            "violet",
+            "green",
+            "orange",
+            "pink",
+            "neutral"
+          ],
+          "default": "blue",
+          "description": "Couleur d’accent du panneau VWB, commune aux aperçus du workspace."
+        },
+        "visualWebBuilderDev.appearanceRadius": {
+          "type": "integer",
+          "enum": [
+            6,
+            10,
+            14,
+            20
+          ],
+          "default": 14,
+          "description": "Rayon des coins du panneau VWB en pixels."
         }
       }
     },

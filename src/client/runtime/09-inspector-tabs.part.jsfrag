@@ -365,26 +365,14 @@
   // Experimental, local inspector tools. No independent source mutation path.
   const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
   function applyVwbAppearance(){
-    const accent=localStorage.getItem('__vwb_accent_v1')||'blue',radius=localStorage.getItem('__vwb_radius_v1')||'14';
+    const accent=CONFIG.appearanceAccent||'blue',radius=String(CONFIG.appearanceRadius??14);
     root.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
     vwbUiHost.style.setProperty('--vwb-accent',vwbAccentChoices[accent]||vwbAccentChoices.blue);
     root.style.setProperty('--vwb-custom-radius',['6','10','14','20'].includes(radius)?radius+'px':'14px');
   }
+  window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbSettingsAppearance!==true)return;const {accent,radius}=e.data;if(!Object.hasOwn(vwbAccentChoices,accent)||![6,10,14,20].includes(radius))return;CONFIG.appearanceAccent=accent;CONFIG.appearanceRadius=radius;applyVwbAppearance();});
   function vwbToolNode(tag,cls,text){
     const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
-  }
-  function renderVwbAppearance(){
-    const details=vwbToolNode('details','full __vwb_experiment');details.appendChild(vwbToolNode('summary','','Apparence de VWB'));
-    const controls=vwbToolNode('div','__vwb_exp_colors');
-    for(const [key,color] of Object.entries(vwbAccentChoices)){
-      const b=vwbToolNode('button','__vwb_exp_swatch');b.type='button';b.style.setProperty('--swatch',color);b.title=key;b.setAttribute('aria-label','Accent '+key);b.setAttribute('aria-pressed',String((localStorage.getItem('__vwb_accent_v1')||'blue')===key));
-      b.onclick=e=>{if(!e.isTrusted)return;localStorage.setItem('__vwb_accent_v1',key);applyVwbAppearance();for(const el of controls.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));};
-      controls.appendChild(b);
-    }
-    const label=vwbToolNode('label','__vwb_exp_setting','Arrondis du panneau'),radius=vwbToolNode('select');
-    for(const r of ['6','10','14','20']){const opt=vwbToolNode('option','',r+' px');opt.value=r;radius.appendChild(opt);}
-    radius.value=localStorage.getItem('__vwb_radius_v1')||'14';radius.onchange=()=>{localStorage.setItem('__vwb_radius_v1',radius.value);applyVwbAppearance();};label.appendChild(radius);
-    details.append(controls,label,vwbToolNode('small','','Les accents utilisent les couleurs VWB existantes ; l’opacité reste réglable avec son bouton habituel.'));fields.appendChild(details);
   }
   function renderVwbBoxModel(){
     if(NATIVE_DM||!STATE.selected||selectionTargets().length!==1)return;
@@ -483,7 +471,6 @@
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();
     const defs=GROUPS[STATE.tab]||[];
-    if(STATE.tab==='Essentiel')renderVwbAppearance();
     if(STATE.tab==='Espacement'){renderVwbBoxModel();renderVwbComparison();}
     if(STATE.tab==='Favoris'){renderCssFavoriteFields(defs);}
     else defs.forEach(function(def){fields.appendChild(cssField(def[0],def[1]));});

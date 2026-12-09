@@ -104,6 +104,8 @@ function getVwbConfiguration() {
   const config = vscode.workspace.getConfiguration('visualWebBuilderDev');
   return {
     openPreviewBeside: config.get('openPreviewBeside', false),
+    appearanceAccent: config.get('appearanceAccent','blue'),
+    appearanceRadius: config.get('appearanceRadius',14),
     panelWidth: config.get('panelWidth', 1480),
     panelHeight: config.get('panelHeight', 400),
     panelOpacity: config.get('panelOpacity', 0.96),
@@ -124,6 +126,8 @@ function clientConfiguration() {
   const c = getVwbConfiguration();
   return {
     extensionVersion: require('./package.json').version,
+    appearanceAccent:c.appearanceAccent,
+    appearanceRadius:c.appearanceRadius,
     panelWidth: Number(c.panelWidth) || 1480,
     panelHeight: Number(c.panelHeight) || 400,
     panelOpacity: Math.max(0.6, Math.min(1, Number(c.panelOpacity) || 0.96)),

@@ -98,6 +98,16 @@ async function restoreFreshPreviewFiles(state){
 
 function activate(context) {
   extensionContext = context;
+  require(path.join(__dirname,'..','src/extension/settings-center.js')).register(vscode,context,keys=>{
+    if(keys.includes('highlightSourceChanges')&&!getVwbConfiguration().highlightSourceChanges){decorationByFile.clear();refreshDecorations();}
+    const c=getVwbConfiguration();
+    for(const s of previewSessions.values())if(!s.disposed){
+      const appearance={command:'vwb-settings-appearance',accent:c.appearanceAccent,radius:c.appearanceRadius};
+      try{void s.panel?.webview.postMessage(appearance);}catch(_){}
+      try{void s.detached?.panel?.webview.postMessage(appearance);}catch(_){}
+    }
+    if(keys.some(k=>!['appearanceAccent','appearanceRadius','phpExecutable','phpDocumentRoot','phpExistingServerUrl','phpAutoDocker','port','openPreviewBeside','restoreFreshPreviewsOnReload','restoreWebviewsOnReload','macNativeHoverExit'].includes(k)))bumpAllPreviewVersions(false);
+  });
   decorationType = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     borderWidth: '0 0 0 2px',
@@ -120,7 +130,11 @@ function activate(context) {
     vscode.commands.registerCommand('visualWebBuilderDev.undo', async () => withActivePreviewSession(() => undoBuilderChange(true))),
     vscode.commands.registerCommand('visualWebBuilderDev.redo', async () => withActivePreviewSession(() => redoBuilderChange(true))),
     vscode.commands.registerCommand('visualWebBuilderDev.showLastChange', async () => withActivePreviewSession(() => revealLastChange())),
-    vscode.commands.registerCommand('visualWebBuilderDev.openSettings', () => openSettingsPanel(context)),
+    vscode.commands.registerCommand('visualWebBuilderDev.openSettings', () => {
+      const session=[...previewSessions.values()].find(s=>!s.disposed&&(s.panel?.active||s.detached?.native&&s.detached.panel?.active));
+      const target=session?.detached?.native&&session.detached.panel.active?session.detached.panel:session?.panel;
+      return vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterOpen',target,target===session?.detached?.panel?'dm':'classic',null,session?.entryHtml?vscode.Uri.file(session.entryHtml):vscode.window.activeTextEditor?.document.uri);
+    }),
     // Les DevTools natifs de VS Code inspectent le moteur de la Webview VWB.
     vscode.commands.registerCommand('visualWebBuilderDev.openDevTools', openNativeDevTools),
     vscode.commands.registerCommand('visualWebBuilderDev.openNativeDevTools', openNativeDevTools),
