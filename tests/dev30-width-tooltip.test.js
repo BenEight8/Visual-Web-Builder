@@ -23,29 +23,34 @@ test('horizontal resize uses latest sample once per frame without persisting dur
  assert.equal(props.get('--vwb-panel-width'),'860px');assert.equal(layouts,1);assert.equal(docks,1);assert.equal(categories,0);assert.equal(stored,0);
  vm.runInContext('persistPanelWidth()',sandbox);assert.equal(stored,1);
 });
-test('update tooltip needs real hover, hides on popup open, click or blur',()=>{
+test('both popup tooltips require real hover, hide while open and return without pointer movement',()=>{
  const s=read('src/client/runtime/04-floating-panel.part.jsfrag');
- assert.ok(s.includes('b!==opacityToggle&&b!==updateTipButton&&!actionTipBlocked(b)'));
+ assert.ok(s.includes('b!==opacityToggle&&b!==updateTipButton&&b!==settingsButton&&!actionTipBlocked(b)'));
  assert.ok(s.includes('target===updateTipButton&&!updateActuallyHovered()'));
  const a=s.indexOf('  const updateTipButton='),b=s.indexOf("  actionTipScope.querySelectorAll('[title]')",a);
  assert.ok(a>=0&&b>a);
- const handlers={},windowHandlers={},docHandlers={};let hide=0,activate=0;
- const button={addEventListener:(type,fn)=>handlers[type]=fn,getBoundingClientRect:()=>({left:10,right:30,top:10,bottom:30}),contains:()=>false};
- const ctx={root:{querySelector:()=>button},window:{parent:{},addEventListener:(type,fn)=>windowHandlers[type]=fn},document:{hidden:false,addEventListener:(type,fn)=>docHandlers[type]=fn},updatePopupOpen:false,actionTipTarget:button,hideActionTooltip:()=>hide++,activateActionTooltip:()=>activate++,vwbUiHitAt:()=>button,vwbUiHovered:()=>true,MutationObserver:class{observe(){}}};
+ const wh={},dh={},timers=[];let hit=null,hide=0,activated=[];
+ const make=()=>({handlers:{},addEventListener(type,fn){this.handlers[type]=fn;},getBoundingClientRect:()=>({left:10,right:30,top:10,bottom:30}),contains:()=>false});
+ const u=make(),p=make();
+ const listen=(store,type,fn)=>(store[type]??=[]).push(fn);
+ const ctx={root:{querySelector:()=>u},settingsButton:p,window:{parent:{},addEventListener:(type,fn)=>listen(wh,type,fn)},document:{hidden:false,addEventListener:(type,fn)=>listen(dh,type,fn)},updatePopupOpen:false,settingsPopupOpen:false,actionTipTarget:null,actionTooltip:{classList:{contains:()=>false}},hideActionTooltip(){},activateActionTooltip(){},vwbUiHitAt:()=>hit,vwbUiHovered:()=>false,actionTipBlocked:target=>target===u?ctx.updatePopupOpen:ctx.settingsPopupOpen,MutationObserver:class{observe(){}},setTimeout:fn=>timers.push(fn)};
+ ctx.activateActionTooltip=target=>{activated.push(target);ctx.actionTipTarget=target;};ctx.hideActionTooltip=()=>{hide++;ctx.actionTipTarget=null;};
  vm.createContext(ctx);vm.runInContext(s.slice(a,b),ctx);
  const event=(type,opts={})=>({type,isTrusted:true,pointerType:'mouse',clientX:20,clientY:20,...opts});
- handlers.pointerenter(event('pointerenter'));assert.equal(activate,1);
- handlers.click();assert.equal(hide,1);handlers.pointerenter(event('pointerenter'));assert.equal(activate,1);
- handlers.pointermove(event('pointermove',{isTrusted:false}));assert.equal(activate,1);
- handlers.pointermove(event('pointermove',{clientX:90}));assert.equal(activate,1);
- handlers.pointermove(event('pointermove'));assert.equal(activate,2);
- ctx.updatePopupOpen=true;windowHandlers.message({source:ctx.window.parent,data:{__vwbUpdatePopupOpen:true,open:true}});assert.equal(hide,2);
- handlers.pointermove(event('pointermove'));assert.equal(activate,2);
- ctx.updatePopupOpen=false;windowHandlers.message({source:ctx.window.parent,data:{__vwbUpdatePopupOpen:true,open:false}});
- handlers.pointerenter(event('pointerenter'));assert.equal(activate,2);
- handlers.pointermove(event('pointermove'));assert.equal(activate,3);
- windowHandlers.blur();handlers.pointermove(event('pointermove',{pointerType:'touch'}));assert.equal(activate,3);
- handlers.pointermove(event('pointermove'));assert.equal(activate,4);
+ const message=(key,open)=>wh.message.forEach(fn=>fn({source:ctx.window.parent,data:{[key]:true,open}}));
+ const flush=()=>{while(timers.length)timers.shift()();};
+ for(const [button,key,flag] of [[u,'__vwbUpdatePopupOpen','updatePopupOpen'],[p,'__vwbSettingsPopupOpen','settingsPopupOpen']]){
+  hit=button;button.handlers.pointerenter(event('pointerenter'));assert.equal(activated.at(-1),button);
+  button.handlers.click(event('click'));assert.equal(ctx.actionTipTarget,null);
+  ctx[flag]=true;message(key,true);const before=activated.length;
+  button.handlers.pointermove(event('pointermove'));assert.equal(activated.length,before);
+  button.handlers.click(event('click'));ctx[flag]=false;message(key,false);flush();assert.ok(activated.length>before);assert.equal(activated.at(-1),button);
+  button.handlers.pointerleave(event('pointerleave'));const after=activated.length;
+  button.handlers.pointermove(event('pointermove',{isTrusted:false}));button.handlers.pointermove(event('pointermove',{clientX:90}));assert.equal(activated.length,after);
+  message(key,false);flush();assert.equal(activated.length,after);
+  button.handlers.pointermove(event('pointermove'));wh.blur.forEach(fn=>fn());assert.equal(ctx.actionTipTarget,null);
+ }
+ assert.ok(hide>=4);
 });
 test('update button uses shared tooltip label, popup text is not selectable',()=>{
  const client=read('src/client/runtime/00-bootstrap.part.jsfrag'),popup=read('src/extension/update-popup.js');
