@@ -28,3 +28,8 @@ test('settings launcher is between update and environment; only the outer host s
  assert.match(read('src/extension/10-lifecycle.part.js'),/registerCommand\('visualWebBuilderDev.openSettings',[\s\S]*?executeCommand\('visualWebBuilderDev.settingsCenterOpen'/);
  assert.doesNotMatch(read('src/client/runtime/09-inspector-tabs.part.jsfrag'),/renderVwbAppearance\(/);
 });
+
+test('settings use one tab at a time with directional transitions and a bounded scroll area',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/extension/settings-center.js'),'utf8');
+ assert.match(src,/setAttribute\('role','tablist'\)/);assert.match(src,/g\.el\.hidden=!on/);assert.match(src,/next>prev\?'in-right':'in-left'/);assert.match(src,/height:min\(430px,calc\(100% - 16px\)\)/);assert.match(src,/\.content\{flex:1 1 0;min-height:0;overflow:auto/);assert.doesNotMatch(src,/node\('details','group'\)/);
+});

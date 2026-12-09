@@ -18,6 +18,8 @@
 - Nouveau centre de paramètres VWB : bouton sliders entre Update et le badge HTML/PHP, fenêtre isolée au style Update Center, catégories repliables, recherche, réinitialisation par réglage et application groupée. Les 22 réglages VS Code existants et les deux nouveaux réglages d’apparence sont réunis ; l’engrenage VS Code ouvre le même centre (onglet de secours sans aperçu actif).
 - Couleur d’accent et arrondis déplacés depuis Essentiel vers les paramètres du workspace, communs aux aperçus. Les changements d’apparence sont relayés directement ; les autres options utilisent l’actualisation habituelle, les options serveur nécessitent une réouverture.
 
+- Paramètres : catégories remplacées par une barre d’onglets horizontale, recherche transversale, transitions directionnelles et hauteur plafonnée avec contenu défilable. Responsive : menu et sélecteur de formats personnalisés avec animations d’ouverture/fermeture et navigation clavier.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.
