@@ -9,6 +9,8 @@
 - Lorsque VWB est à jour, affichage des notes de la version installée, sans répétition du récapitulatif de compatibilité.
 - Suppression du délai de 500 ms entre les ouvertures de l’Update Center ; gestion des réouvertures rapides pendant les animations, maintien de la protection des requêtes GitHub et des téléchargements.
 
+- Update Center : historique dépliable par version, date réelle de publication quand disponible, recherche dans les notes et libellés indicatifs (correction, interface, optimisation, nouveauté). La version la plus récente est ouverte par défaut.
+
 ## 1.1.4-dev.47 — privée
 
 - Animations fade/slide à l’ouverture et à la fermeture, y compris fermeture rapide et réouverture ; respect du réglage de mouvement réduit.

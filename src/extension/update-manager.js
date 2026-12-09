@@ -64,6 +64,20 @@ function releaseNotesBetween(releases,current,target){
  });
  return {notes:sections.join('\n\n'),notesCount:ordered.length};
 }
+// A bounded, text-only catalog for the richer Update Center. The serialized
+// string preserves stable state equality during automatic refreshes.
+function releaseCatalog(releases,current,target){
+ const channel=channelFor(current),end=target||current,rows=new Map();
+ if(!channel||channel!==channelFor(end)||!Array.isArray(releases))return '[]';
+ for(const r of releases){
+  if(!r||r.draft!==false||r.prerelease!==(channel==='dev')||typeof r.tag_name!=='string'||!r.tag_name.startsWith('v'))continue;
+  const version=r.tag_name.slice(1);if(channelFor(version)!==channel||rows.has(version)||compare(version,end)>0||(target?compare(version,current)<=0:version!==current))continue;
+  const own=ownReleaseNotes(r),date=typeof r.published_at==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(r.published_at)&&Number.isFinite(Date.parse(r.published_at))?r.published_at:null;
+  rows.set(version,{version,date,body:own.slice(0,12000)+(own.length>12000?'\n\nNotes tronquées : consulte la release GitHub.':'')});
+ }
+ let budget=240000;
+ return JSON.stringify([...rows.values()].sort((a,b)=>compare(b.version,a.version)).map(r=>{const body=r.body.slice(0,budget);budget-=body.length;return {...r,body:body+(body.length<r.body.length?'\nNotes tronquées : limite de taille atteinte.':'')};}));
+}
 function redirectAllowed(url){return url.protocol==='https:'&&!url.username&&!url.password&&(!url.port||url.port==='443')&&['release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'].includes(url.hostname);}
 function headers(token,accept){return {'Accept':accept,...(token?{'Authorization':'Bearer '+token}:{}),'X-GitHub-Api-Version':'2022-11-28','User-Agent':'VWB-Update-Manager'};}
 async function request(url,token,accept,signal,fetchImpl=fetch){
@@ -113,7 +127,7 @@ function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
  let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
- let state={phase:'checking',current,channel:channelLabel,available:false,indicator:'none',version:null,notes:'',notesCount:0,progress:0,message:'Recherche des mises à jour…'};
+ let state={phase:'checking',current,channel:channelLabel,available:false,indicator:'none',version:null,notes:'',notesCount:0,notesCatalog:'[]',progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
  function badgeMessage(kind){return {[kind==='dm'?'type':'command']:'vwb-update-status',available:state.available,stage:state.indicator};}
@@ -147,7 +161,7 @@ function register(vscode,context,options={}){
     if(token)nextSlowCheck=0;
     if(disposed||installing||pendingVersion)return;
     selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();
-    const patch={phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'};
+    const patch={phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),notesCatalog:releaseCatalog(releases,current,selected?.version),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'};
     const before=state.indicator;
     if(interactive||Object.keys(patch).some(k=>state[k]!==patch[k]))set(patch);
     // Refresh the badge even if the state did not change: a newly loaded iframe may have missed it.
@@ -167,7 +181,7 @@ function register(vscode,context,options={}){
    token=token.trim();set({phase:'checking',message:'Vérification de la connexion…'});
    const releases=await list(token);await context.secrets.store(SECRET,token);
    selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();nextSlowCheck=0;retryAt=0;
-   set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
+   set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),notesCatalog:releaseCatalog(releases,current,selected?.version),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
   }catch(e){set({phase:'auth',message:'Connexion impossible : '+safeError(e)});}
   finally{authBusy=false;}
  }
@@ -233,7 +247,7 @@ function register(vscode,context,options={}){
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible)return;
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
-  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,notes:'',notesCount:0,message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
+  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
   if(actionName==='connect'){await authenticate();return;}
   if(actionName==='download'){const requested=selected;if(checkTask)await checkTask;if(disposed||target!==panel||instance!==popupInstance||!target.active||!target.visible)return;if(!selected||!requested||selected.version!==requested.version||selected.asset.id!==requested.asset.id||selected.asset.digest!==requested.asset.digest){sendPopup(target);return;}await prepare();return;}
@@ -248,4 +262,4 @@ function register(vscode,context,options={}){
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
  return service;
 }
-module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,releaseNotesBetween,installedReleaseNotes,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
+module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,releaseNotesBetween,installedReleaseNotes,releaseCatalog,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};

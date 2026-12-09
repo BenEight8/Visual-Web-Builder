@@ -22,8 +22,8 @@ test('up-to-date state has installed notes; rapid toggle does not restart checks
  }finally{service.dispose();}
 });
 test('popup renders current notes, exact SVG, animated note rows and immediate close without stale timer',async()=>{
- const children=[],emitted=[],styles=[];const make=tag=>{const el={tag,className:'',textContent:'',style:{setProperty(){}},children:[],classList:{add(){},remove(){}},setAttribute(){},addEventListener(){},append(...a){this.children.push(...a);},appendChild(n){this.children.push(n);if(n.tag==='style')styles.push(n.textContent);},replaceChildren(){this.children=[];},remove(){this.removed=true;},attachShadow(){const s=make('shadow');this.shadow=s;return s;}};return el;};
- global.document={createElement:make,body:{appendChild(n){children.push(n);}}};
+ const children=[],emitted=[],styles=[];const make=tag=>{const el={tag,className:'',textContent:'',style:{setProperty(){}},children:[],classList:{add(){},remove(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(){},append(...a){this.children.push(...a);},appendChild(n){this.children.push(n);if(n.tag==='style')styles.push(n.textContent);},replaceChildren(){this.children=[];},remove(){this.removed=true;},attachShadow(){const s=make('shadow');this.shadow=s;return s;}};return el;};
+ global.document={createElement:make,createElementNS:(_ns,tag)=>make(tag),body:{appendChild(n){children.push(n);}}};
  global.window={innerWidth:1000,innerHeight:800,addEventListener(){}};global.matchMedia=()=>({matches:false});
  const walk=n=>[n,...n.children.flatMap(walk)];const snapshot=()=>walk(children[0].shadow).filter(n=>!n.removed);
  try{
@@ -31,7 +31,7 @@ test('popup renders current notes, exact SVG, animated note rows and immediate c
   p.receive({open:true,instance:'one',state});
   let all=snapshot();assert(all.some(n=>n.textContent==='Nouveautés de cette version'));assert(all.some(n=>n.textContent==='Nouvelle interface'&&n.className==='note-line'));
   assert(!all.some(n=>n.className==='meta'));assert(!all.some(n=>n.textContent==='Télécharger'));
-  const icon=all.find(n=>n.className==='icon');const bootstrap=fs.readFileSync(path.join(__dirname,'../src/client/runtime/00-bootstrap.part.jsfrag'),'utf8');const svg=bootstrap.match(/<button id="__vwb_update"[^>]*>(<svg[^>]*>[\s\S]*?<\/svg>)<\/button>/)[1];assert.equal(icon.innerHTML,svg);
+  const icon=all.find(n=>n.className==='icon');const bootstrap=fs.readFileSync(path.join(__dirname,'../src/client/runtime/00-bootstrap.part.jsfrag'),'utf8');const svg=bootstrap.match(/<button id="__vwb_update"[^>]*>(<svg[^>]*>[\s\S]*?<\/svg>)<\/button>/)[1];assert.equal(icon.children[0].attrs.viewBox,'0 0 24 24');assert.equal(icon.children[0].children[0].attrs.d,svg.match(/<path d="([^"]+)"/)[1]);
   assert.match(styles[0],/\.note-line:hover\{color:#9ac9ff;background-color:#83b9ff18;transform:translateY\(-2px\)/);
   p.dismiss();assert.deepEqual(emitted,[['close','one']]);p.receive({open:false,instance:'one'});p.receive({open:true,instance:'two',state});await new Promise(r=>setTimeout(r,190));assert.equal(children[0].style.display,'block');p.dismiss();assert.deepEqual(emitted.at(-1),['close','two']);await new Promise(r=>setTimeout(r,190));
  }finally{delete global.document;delete global.window;delete global.matchMedia;}

@@ -9,6 +9,8 @@
 - Lorsque VWB est à jour, affichage des notes de la version installée, sans répétition du récapitulatif de compatibilité.
 - Suppression du délai de 500 ms entre les ouvertures de l’Update Center ; gestion des réouvertures rapides pendant les animations, maintien de la protection des requêtes GitHub et des téléchargements.
 
+- Update Center : historique dépliable par version, date réelle de publication quand disponible, recherche dans les notes et libellés indicatifs (correction, interface, optimisation, nouveauté). La version la plus récente est ouverte par défaut.
+
 ## Historique de compatibilité (versions précédentes)
 
 Récapitulatif DEV.43 à DEV.47 pour les versions antérieures à la DEV.48. Certaines versions peuvent déjà être installées sur ton ordinateur.
