@@ -33,3 +33,7 @@ test('settings use one tab at a time with directional transitions and a bounded 
  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/extension/settings-center.js'),'utf8');
  assert.match(src,/setAttribute\('role','tablist'\)/);assert.match(src,/g\.el\.hidden=!on/);assert.match(src,/next>prev\?'in-right':'in-left'/);assert.match(src,/height:min\(430px,calc\(100% - 16px\)\)/);assert.match(src,/\.content\{flex:1 1 0;min-height:0;overflow:auto/);assert.doesNotMatch(src,/node\('details','group'\)/);
 });
+
+test('appearance only contains accent, with validated custom colors and all layout options retained in Interface',()=>{
+ const groups=settingsGroups(schema);assert.deepEqual(groups[0].keys,['appearanceAccent']);assert(groups[1].keys.includes('panelOpacity'));assert(validate('appearanceAccent','#12aBef',schema));assert(validate('appearanceAccent','violet',schema));assert(!validate('appearanceAccent','red;url(https://example.com)',schema));
+});

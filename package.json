@@ -293,16 +293,9 @@
         },
         "visualWebBuilderDev.appearanceAccent": {
           "type": "string",
-          "enum": [
-            "blue",
-            "violet",
-            "green",
-            "orange",
-            "pink",
-            "neutral"
-          ],
           "default": "blue",
-          "description": "Couleur d’accent du panneau VWB, commune aux aperçus du workspace."
+          "description": "Couleur d’accent du panneau et du survol HTML : nom prédéfini ou code hexadécimal #RRGGBB.",
+          "pattern": "^(blue|violet|green|orange|pink|neutral|#[0-9a-fA-F]{6})$"
         },
         "visualWebBuilderDev.appearanceRadius": {
           "type": "integer",

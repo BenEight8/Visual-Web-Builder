@@ -42,12 +42,16 @@ function mountViewportTools(onChange){
   if(!rail)return;
   const logsOpen=logsLauncher?.getAttribute('aria-expanded')==='true';
   const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight),both=menuOpen&&logsOpen;
-  const stacked=both&&w<720;
-  const top=48,available=Math.max(1,h-top-12);
+  const anchor=launcher.getBoundingClientRect(),cardWidth=Math.min(320,Math.max(1,w-24));
+  const top=Math.max(8,Math.round(anchor.bottom+10)),left=Math.max(12,Math.min(w-cardWidth-12,Math.round(anchor.left+(anchor.width-cardWidth)/2)));
+  host.style.left=left+'px';host.style.top=top+'px';
+  const remaining=w-left-cardWidth-20;
+  const stacked=both&&(w<720||remaining<360);
+  const available=Math.max(1,h-top-12);
   const cardCap=stacked?Math.max(1,Math.floor(available*.46)):available;
   card.style.maxHeight=cardCap+'px';
   const logsTop=stacked?top+Math.min(cardCap,card.getBoundingClientRect().height)+8:top;
-  const logWidth=both&&!stacked?Math.max(1,w-356):Math.max(1,w-24);
+  const logWidth=both&&!stacked?Math.max(1,remaining):Math.max(1,w-24);
   const logHeight=Math.max(1,h-logsTop-12);
   if(logsPopup){logsPopup.style.top=logsTop+'px';logsPopup.style.maxWidth=logWidth+'px';logsPopup.style.maxHeight=logHeight+'px';}
   window.__vwbAuxToolsBounds=()=>({width:logWidth,height:logHeight});
@@ -75,7 +79,7 @@ function mountViewportTools(onChange){
   handle.onclick=e=>{if(!e.isTrusted)return;if(!menuOpen&&logsLauncher?.getAttribute('aria-expanded')!=='true')showRail(!railOpen);};
   // Click into the page or the other tool without dismissing either panel.
   window.addEventListener('resize',layoutTools,{passive:true});
-  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(layoutTools);observer.observe(card);}
+  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(layoutTools);observer.observe(card);observer.observe(rail);}
   if(logsLauncher&&typeof MutationObserver==='function'){const observer=new MutationObserver(layoutTools);observer.observe(logsLauncher,{attributes:true,attributeFilter:['aria-expanded']});}
   layoutTools();
  }
