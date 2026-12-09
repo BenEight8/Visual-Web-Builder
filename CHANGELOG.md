@@ -15,7 +15,7 @@
 - Onglet Espacement : Box Model interactif et comparateur CSS avant/après de l’élément sélectionné, représentation simplifiée en lecture seule (pas une capture complète de la page). Les valeurs du Box Model passent par le moteur CSS existant.
 - Pipette Chromium dans les champs couleur avec repli sur le sélecteur natif ; filtre de recherche dans les favoris CSS existants. Notifications et opacité existantes conservées.
 
-- Nouveau centre de paramètres VWB : bouton sliders après le badge HTML/PHP, fenêtre isolée au style Update Center, catégories repliables, recherche, réinitialisation par réglage et application groupée. Les 22 réglages VS Code existants et les deux nouveaux réglages d’apparence sont réunis ; l’engrenage VS Code ouvre le même centre (onglet de secours sans aperçu actif).
+- Nouveau centre de paramètres VWB : bouton sliders entre Update et le badge HTML/PHP, fenêtre isolée au style Update Center, catégories repliables, recherche, réinitialisation par réglage et application groupée. Les 22 réglages VS Code existants et les deux nouveaux réglages d’apparence sont réunis ; l’engrenage VS Code ouvre le même centre (onglet de secours sans aperçu actif).
 - Couleur d’accent et arrondis déplacés depuis Essentiel vers les paramètres du workspace, communs aux aperçus. Les changements d’apparence sont relayés directement ; les autres options utilisent l’actualisation habituelle, les options serveur nécessitent une réouverture.
 
 ## 1.1.4-dev.47 — privée

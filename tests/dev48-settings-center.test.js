@@ -17,10 +17,10 @@ test('only active trusted panel with current nonce can apply allowlisted setting
  service.open(panel,'classic');assert.equal(messages.at(-1).open,false);await service.action(panel,id,'apply',[{key:'panelWidth',value:800}]);assert.equal(writes.length,3);
 });
 
-test('settings launcher is after environment; only the outer host sends actions',()=>{
+test('settings launcher is between update and environment; only the outer host sends actions',()=>{
  const fs=require('node:fs'),path=require('node:path'),read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
  const child=read('src/client/runtime/00-bootstrap.part.jsfrag'),classic=read('src/extension/40-panel-lifecycle.part.js'),dm=read('src/extension/45-detached-mode.part.js');
- assert.match(child,/<span id="__vwb_environment"[^>]*><\/span><button id="__vwb_settings"/);
+ assert.match(child,/<button id="__vwb_update"[^>]*>[\s\S]*?<\/button><button id="__vwb_settings"[^>]*>[\s\S]*?<\/button><span id="__vwb_environment"/);
  assert.ok(!child.includes('vwb-settings-action'));
  assert.match(classic,/if\(e\.data\?\.command==='vwb-settings-popup'\)\{\s*if\(!isTrustedHostMessage\(e\)\)return;/);
  assert.match(dm,/if\(d\.command==='vwb-settings-popup'\)\{if\(e\.source!==window&&e\.origin===window\.origin\)/);
