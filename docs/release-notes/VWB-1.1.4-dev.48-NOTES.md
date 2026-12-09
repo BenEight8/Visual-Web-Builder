@@ -5,6 +5,10 @@
 - Installation directe du dernier VSIX ; aucune installation intermédiaire nécessaire. Canaux DEV/Public séparés ; brouillons exclus, doublons éliminés et limites de taille explicites.
 - Récapitulatif de compatibilité DEV.43 à DEV.47 dans les notes de la DEV.48 pour les anciens Update Centers (qui ne savent afficher que la dernière release). Le nouvel Update Center ignore ce récapitulatif pour éviter les répétitions.
 
+- Interface Update Center : icône SVG identique au bouton de mise à jour, suppression des badges redondants, survol bleu animé de chaque note (montée/descente et transition de fond).
+- Lorsque VWB est à jour, affichage des notes de la version installée, sans répétition du récapitulatif de compatibilité.
+- Suppression du délai de 500 ms entre les ouvertures de l’Update Center ; gestion des réouvertures rapides pendant les animations, maintien de la protection des requêtes GitHub et des téléchargements.
+
 ## Historique de compatibilité (versions précédentes)
 
 Récapitulatif DEV.43 à DEV.47 pour les versions antérieures à la DEV.48. Certaines versions peuvent déjà être installées sur ton ordinateur.

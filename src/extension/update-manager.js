@@ -26,6 +26,18 @@ function selectRelease(releases,current){
 // Release notes are independent of the downloadable asset: show published
 // changes within the chosen upgrade range, even if an intermediate VSIX is gone.
 const COMPAT_HISTORY_HEADING='## Historique de compatibilité (versions précédentes)';
+function ownReleaseNotes(r){
+ const raw=typeof r?.body==='string'?r.body:'';
+ const lines=raw.split(/\r?\n/),legacy=lines.findIndex(line=>line.trim()===COMPAT_HISTORY_HEADING);
+ return (legacy<0?raw:lines.slice(0,legacy).join('\n')).trim();
+}
+function installedReleaseNotes(releases,current){
+ const channel=channelFor(current);
+ if(!channel||!Array.isArray(releases))return {notes:'',notesCount:0};
+ const release=releases.find(r=>r&&r.draft===false&&r.prerelease===(channel==='dev')&&r.tag_name==='v'+current);
+ const body=ownReleaseNotes(release);
+ return {notes:body.slice(0,12000)+(body.length>12000?'\n\nNotes tronquées : consulte la release GitHub pour le détail.':''),notesCount:release?1:0};
+}
 function releaseNotesBetween(releases,current,target){
  const channel=channelFor(current);
  if(!channel||channel!==channelFor(target)||compare(target,current)<=0||!Array.isArray(releases))return {notes:'',notesCount:0};
@@ -36,9 +48,7 @@ function releaseNotesBetween(releases,current,target){
   if(channelFor(version)!==channel||compare(version,current)<=0||compare(version,target)>0||versions.has(version))continue;
   // DEV.48's one-time compatibility recap is for old clients only.
   // Never repeat earlier notes when the new client can retrieve each release.
-  const raw=typeof r.body==='string'?r.body:'';
-  const lines=raw.split(/\r?\n/),legacy=lines.findIndex(line=>line.trim()===COMPAT_HISTORY_HEADING);
-  const own=(legacy<0?raw:lines.slice(0,legacy).join('\n')).trim();
+  const own=ownReleaseNotes(r);
   versions.set(version,own||'Aucune note publiée pour cette version.');
  }
  const ordered=[...versions.entries()].sort((a,b)=>compare(b[0],a[0]));
@@ -102,7 +112,7 @@ const ANONYMOUS_INTERVAL=120*1000;
 function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
- let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastOpen=0,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
+ let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
  let state={phase:'checking',current,channel:channelLabel,available:false,indicator:'none',version:null,notes:'',notesCount:0,progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
@@ -137,7 +147,7 @@ function register(vscode,context,options={}){
     if(token)nextSlowCheck=0;
     if(disposed||installing||pendingVersion)return;
     selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();
-    const patch={phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...releaseNotesBetween(releases,current,selected?.version),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'};
+    const patch={phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'};
     const before=state.indicator;
     if(interactive||Object.keys(patch).some(k=>state[k]!==patch[k]))set(patch);
     // Refresh the badge even if the state did not change: a newly loaded iframe may have missed it.
@@ -157,7 +167,7 @@ function register(vscode,context,options={}){
    token=token.trim();set({phase:'checking',message:'Vérification de la connexion…'});
    const releases=await list(token);await context.secrets.store(SECRET,token);
    selected=selectRelease(releases,current);authToken=token;lastSuccess=Date.now();nextSlowCheck=0;retryAt=0;
-   set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...releaseNotesBetween(releases,current,selected?.version),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
+   set({phase:selected?'available':'current',available:!!selected,version:selected?.version||null,...(selected?releaseNotesBetween(releases,current,selected.version):installedReleaseNotes(releases,current)),progress:0,message:selected?'Nouvelle version disponible':'VWB est à jour !'});
   }catch(e){set({phase:'auth',message:'Connexion impossible : '+safeError(e)});}
   finally{authBusy=false;}
  }
@@ -211,7 +221,6 @@ function register(vscode,context,options={}){
   if(!target)target=[...watchers.keys()].find(p=>p.active&&p.visible);
   if(!target||!watchers.has(target)||!target.visible){if(!explicit)vscode.window.setStatusBarMessage?.('VWB · Ouvre un aperçu pour afficher Update Center.',3500);return;}
   if(panel===target){if(explicit&&toggle)closePopup();else sendPopup(panel);return;}
-  if(explicit&&Date.now()-lastOpen<500)return;lastOpen=Date.now();
   if(panel)closePopup();
   panel=target;popupInstance=crypto.randomBytes(24).toString('hex');popupAnchor=safeAnchor(anchor);
   sendPopup(panel);
@@ -239,4 +248,4 @@ function register(vscode,context,options={}){
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
  return service;
 }
-module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,releaseNotesBetween,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
+module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,releaseNotesBetween,installedReleaseNotes,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
