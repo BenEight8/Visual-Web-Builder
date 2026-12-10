@@ -1,12 +1,12 @@
-# Visual Web Builder — 1.1.4-dev.49 · DM Multi-Preview
+# Visual Web Builder — 1.1.4-dev.50 · DM Multi-Preview
 
 Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version privée expérimentale prolonge la 1.1.3 PUBLIC (correctif anti-flash inclus), avec DM V3 et DM V2 de secours. Le PHP reste en bêta.
 
 ## Installation
 
 - VS Code 1.95 ou supérieur ; installation locale depuis **Extensions → … → Installer à partir d’un VSIX**.
-- Ou `code --install-extension Visual-Web-Builder-1.1.4-dev.49.vsix --force`.
-- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La DEV `1.1.4-dev.49` remplace la version installée. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
+- Ou `code --install-extension Visual-Web-Builder-1.1.4-dev.50.vsix --force`.
+- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La DEV `1.1.4-dev.50` remplace la version installée. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
 - Ouvrez uniquement un espace de travail de confiance, puis un fichier HTML ou PHP. Lancez **Visual Web Builder : Ouvrir l’aperçu dans VS Code** (Ctrl/Cmd + Alt + B).
 
 ## Detached Mode V3 (expérimental)
@@ -52,7 +52,7 @@ Les réglages d’interface autorisés sont sauvegardés par projet et fichier d
 
 ## Centre de mise à jour et paramètres
 
-Le centre de mise à jour distingue les canaux DEV et Public, affiche les notes cumulées et vérifie la taille et le SHA-256 du paquet avant installation explicite. Le centre de paramètres VWB regroupe les réglages accessibles, avec recherche et réinitialisation. Responsive et les logs PHP disposent de fenêtres flottantes ; le Box Model et le comparateur CSS sont temporairement masqués, leur implémentation est conservée.
+Le centre de mise à jour distingue les canaux DEV et Public, permet à une DEV de passer volontairement à une version stable au moins égale à sa version de base (sans retour en arrière), affiche les notes cumulées et vérifie la taille et le SHA-256 du paquet avant installation explicite. Le centre de paramètres VWB regroupe les réglages accessibles, avec recherche et réinitialisation. Responsive et les logs PHP disposent de fenêtres flottantes ; le Box Model et le comparateur CSS sont temporairement masqués, leur implémentation est conservée.
 
 ## PHP — bêta
 
