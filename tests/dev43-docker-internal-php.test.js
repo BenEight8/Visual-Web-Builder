@@ -3,7 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const file=path.resolve(__dirname,'../dist/extension.bundle.js'),vscode=require('./php-vscode-stub')();
 let config={};vscode.workspace.getConfiguration=()=>({get:(k,v)=>config[k]??v});
 const mod=new Module(file,module);mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file));const orig=mod.require.bind(mod);mod.require=id=>id==='vscode'?vscode:orig(id);
-mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={openPreviewForUri,existingPhpBackend,previewEntryUrlPath,previewSessions,stopAllPreviews,phpSiblingPublicEntry};',file);const t=mod.exports.test;
+// The Docker helper captures execFile on module load. Retain the real gateway test while forwarding to the test's later CLI mock.
+const realExec=cp.execFile;const forwardExec=(...args)=>(cp.execFile===forwardExec?realExec:cp.execFile)(...args);
+cp.execFile=forwardExec;try{mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={openPreviewForUri,existingPhpBackend,previewEntryUrlPath,previewSessions,stopAllPreviews,phpSiblingPublicEntry};',file);}finally{cp.execFile=realExec;}
+const t=mod.exports.test;
 (async()=>{
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vwb-php02-internal-'))),www=path.join(root,'www'),pub=path.join(www,'public'),index=path.join(pub,'index.php'),nested=path.join(pub,'pages','contact.php'),thief=path.join(www,'src','App','Thief.php'),wizard=path.join(www,'src','App','Wizard.php');
 for(const f of [index,nested,thief,wizard]){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,f===thief?'<?php class Thief { function steal(){ echo "Le personnage vole."; } }':f===wizard?'<?php interface IWriterDevice { public function write(string $message): void; }':'<?php /* fixture */');}

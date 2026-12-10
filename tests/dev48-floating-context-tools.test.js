@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('BODY is a general page context in both modes and selected BODY has neutral heading',()=>{
  const s=read('src/client/runtime/18-context-menu-and-boot.part.jsfrag');
  assert.match(s,/const emptyCanvas=!target\|\|target===document.documentElement\|\|bodyContext/);
- assert.match(s,/selectedBody=STATE.selected===document.body/);assert.match(s,/restrictedContext\?\(selectedBody\?'Commandes générales'/);
+ assert.match(s,/selectedBody=STATE.selected===document.body/);assert.match(s,/restrictedContext\?\(selectedBody\|\|bodyContext\|\|STATE\.selected\|\|phpStaticEditLocked\(\)\|\|!\(STATE\.edit\|\|INSPECT_ONLY\)\?'Commandes générales'/);
 });
 test('context tools only open in visible current preview with exact origin and PHP availability',()=>{
  const s=read('src/client/runtime/18-context-menu-and-boot.part.jsfrag'),h=read('src/extension/40-panel-lifecycle.part.js');

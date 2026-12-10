@@ -3,7 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const file=path.resolve(__dirname,'../dist/extension.bundle.js'),vscode=require('./php-vscode-stub')();
 let config={};vscode.workspace.getConfiguration=()=>({get:(k,v)=>config[k]??v});
 const mod=new Module(file,module);mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file));const orig=mod.require.bind(mod);mod.require=id=>id==='vscode'?vscode:orig(id);
-mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={createPreviewSession,startPreviewServer,closePreviewSession,previewSessions,existingPhpBackend,phpDocumentRoot,previewEntryUrlPath};',file);const t=mod.exports.test;
+// The Docker helper captures execFile on module load. Retain the real gateway test while forwarding to the test's later CLI mock.
+const realExec=cp.execFile;const forwardExec=(...args)=>(cp.execFile===forwardExec?realExec:cp.execFile)(...args);
+cp.execFile=forwardExec;try{mod._compile(fs.readFileSync(file,'utf8')+'\nmodule.exports.test={createPreviewSession,startPreviewServer,closePreviewSession,previewSessions,existingPhpBackend,phpDocumentRoot,previewEntryUrlPath};',file);}finally{cp.execFile=realExec;}
+const t=mod.exports.test;
 (async()=>{
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'vwb-php02-')),www=path.join(root,'www'),pub=path.join(www,'public'),entry=path.join(pub,'index.php');
 fs.mkdirSync(pub,{recursive:true});fs.writeFileSync(entry,'<?php echo "fixture";');fs.writeFileSync(path.join(root,'docker-compose.yml'),'services:\n  www:\n    environment:\n      - WEB_DOCUMENT_ROOT="/var/www/html/public"\n    volumes:\n      - ./www:/var/www/html\n    ports:\n      - "80:80"\n');

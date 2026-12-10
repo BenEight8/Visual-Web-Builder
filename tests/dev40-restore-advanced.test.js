@@ -1,19 +1,20 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-test('clean reload disposes only restored VWB panels by default; opt-in remains available',async()=>{
+test('native restore is default; explicit fresh mode disposes old VWB panels',async()=>{
  const src=read('src/extension/40-panel-lifecycle.part.js'),dm=read('src/extension/45-detached-mode.part.js'),life=read('src/extension/10-lifecycle.part.js');
- const p=require('../package.json');assert.equal(p.contributes.configuration.properties['visualWebBuilderDev.restoreWebviewsOnReload'].default,false);
- let enabled=false,closed=0,stopped=null;
- const ctx={vscode:{workspace:{getConfiguration:()=>({get:()=>enabled})}},stopAllPreviews:v=>{stopped=v},extensionShuttingDown:false};
+ const p=require('../package.json');assert.equal(p.contributes.configuration.properties['visualWebBuilderDev.restoreWebviewsOnReload'].default,true);
+ let enabled=undefined,closed=0,stopped=null;
+ const ctx={vscode:{workspace:{isTrusted:true,getConfiguration:()=>({get:(_k,d)=>enabled??d})}},stopAllPreviews:v=>{stopped=v},extensionShuttingDown:false,restorableEntry:v=>v,restorableFile:v=>v==='/test/index.php',previewFileKey:v=>v,previewOpeningByFile:new Map(),previewSessions:new Map()};
  vm.createContext(ctx);
  vm.runInContext(life.slice(life.indexOf('function restoreWebviewsOnReload('),life.indexOf('function activate('))+'\n'+life.slice(life.indexOf('function deactivate()')),ctx);
  const panel={dispose(){closed++}};
  const restore=vm.runInContext('('+src.slice(src.indexOf('async function restorePreviewPanel('),src.indexOf('async function restorePreviewPanelImpl(')).trim()+')',ctx);
  const restoreDm=vm.runInContext('('+dm.slice(dm.indexOf('async function restoreDetachedPanel('),dm.indexOf('function detachedAction(')).trim()+')',ctx);
+ assert.equal(ctx.restoreWebviewsOnReload(),true);enabled=false;
  await restore(panel,{});await restoreDm(panel,{});assert.equal(closed,2);
  ctx.deactivate();assert.equal(stopped,true);enabled=true;ctx.deactivate();assert.equal(stopped,false);
- ctx.restorePreviewPanelImpl=()=>42;assert.equal(await restore(panel,{}),42);assert.equal(closed,2);
+ ctx.extensionShuttingDown=false;ctx.restorePreviewPanelImpl=()=>42;const state={vwbPanel:{version:1,entryHtml:'/test/index.php'}};assert.equal(await restore(panel,state),42);assert.equal(closed,2);assert.equal(ctx.previewOpeningByFile.size,0);
  assert.ok(!src.includes('preview-renderer-probe'));
  assert.ok(src.includes('preferredPreviewColumn(null,null,false)'));
  assert.ok(src.indexOf('panel.webview.onDidReceiveMessage(async message')<src.indexOf('panel.webview.html=session.previewShell;'));
