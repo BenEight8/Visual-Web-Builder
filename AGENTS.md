@@ -5,6 +5,11 @@
 - Stable release: `1.1.4`, based on validated DEV.49. Keep development builds separate from the stable channel. Never treat a successful build as approval to release.
 - The user prefers targeted changes, preservation of existing behavior, and concrete tests. Report failures, skipped checks and native VS Code limitations honestly.
 
+## AI contribution attribution
+- Keep the actual commit author and the maintainer's approval process unchanged. For substantive changes made with ChatGPT through the GitHub connector, credit the AI assistance in the commit message, after a blank line, with the following trailer:
+  `Co-authored-by: chatgpt-codex-connector[bot] <199175422+chatgpt-codex-connector[bot]@users.noreply.github.com>`
+- Use this attribution only for real AI-assisted contributions, not unrelated human-only changes, empty commits, or retrospective history rewrites. Other tools should be credited accurately with their own applicable identities. This attribution does not imply official OpenAI endorsement or project ownership.
+
 ## Architecture
 - `extension.js` loads `dist/extension.bundle.js`. Edit the ordered fragments in `src/`, never the generated bundle directly.
 - `src/extension/`: VS Code integration, session lifecycle, settings and DM controller; `src/server/`: local HTTP/PHP, source mapping, mutations/history; `src/client/runtime/`: a single ordered browser closure; `src/client/overlay.css`: shared UI; `src/client/version-easter-egg.js`: title animations.

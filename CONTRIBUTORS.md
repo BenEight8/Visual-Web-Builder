@@ -8,7 +8,13 @@ GitHub : [BenEight8](https://github.com/BenEight8).
 ## ChatGPT (OpenAI)
 Assistance au développement : architecture, implémentation, corrections, débogage, tests, documentation et préparation des publications, sous la direction du mainteneur.
 
-Cette mention reconnaît l'assistance d'une IA ; elle ne constitue pas un compte GitHub, une affiliation ou un soutien officiel d'OpenAI au projet.
+Les contributions réalisées avec ChatGPT via le connecteur GitHub peuvent être créditées dans les messages de commit par la mention suivante :
+
+```text
+Co-authored-by: chatgpt-codex-connector[bot] <199175422+chatgpt-codex-connector[bot]@users.noreply.github.com>
+```
+
+Cette identité de bot sert à attribuer l'assistance d'une IA ; elle ne constitue pas un compte personnel de ChatGPT, une affiliation ou un soutien officiel d'OpenAI au projet. L'affichage dans la liste native des contributeurs dépend de GitHub.
 
 ---
 
