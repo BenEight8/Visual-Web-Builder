@@ -1,0 +1,100 @@
+name: VWB DEV.49 - Approved private release
+on:
+  push:
+    branches:
+      - feature/vwb-dev49
+    paths:
+      - '.github/workflows/dev49-release.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vwb-private-dev49-publish
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate approved DEV version and regression tests
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4-dev.49"
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          php -v
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify scroll animations in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev37-scroll-flash-browser.py
+      - name: Package DEV.49 VSIX
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.49.vsix"
+          test -s "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.49.vsix"
+      - name: Verify installed runtime matches locally approved DEV.49
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          expected = {
+              'dist/extension.bundle.js': '80cd60ad8c00255a39b6f7311d7ca6a9d5966373',
+              'package.json': '66a91a315c46d51984c5a425a51eb888fcd8a515',
+              'dynamic-dom-delete.js': '3ea0779a96fefd8d2a0eca69a2db3516595d3d55',
+              'dynamic-duplicate.js': '60306992cc72aa685a32301fd821cc63e18bce85',
+              'extension.js': '96e479b1b4e3d27c6d4e382d97a00722842cd0d2',
+              'src/client/overlay.css': 'c6cf2e067945359558ba1c3b6790994fb35c1766',
+              'src/client/version-easter-egg.js': '067b982df1f37017058d9e5df27cb59e0cdc223e',
+              'src/extension/php-logs-popup.js': '881f2e4a08bdac1f90636aab2335e3c8e02c4c62',
+              'src/extension/settings-center.js': '4365316d241a46956ae8ad877e322c5a45a631f4',
+              'src/extension/update-manager.js': '25fbb5251cca92dd05f6d17d395159f810fff6dc',
+              'src/extension/update-popup.js': 'e4b7e7b2adaaa0b0638dc2895dd23b7c2db995fa',
+              'src/extension/viewport-tools.js': '0443cc4a36cf0646e7e9e0bf1c211e7f12591017',
+              'src/server/docker-preview.js': 'fb3278ccce8303e13f1fe9745b06788857f3bc2e',
+              'src/server/docker-offline-preview.js': '3ac807527669c391adb8f17aca285920c8be47aa',
+              'src/server/html-scanner.js': '4dcad6de6685cfacd1e1d9bd508c5023ced2fde5',
+              'vendor/acorn.js': 'cb5628bf83cf0bcb63514b797a38e0442c383ea8',
+              'vendor/ACORN-LICENSE.txt': '9d71cc63a35e7d878787e5159b5b163739486220'
+          }
+          path = os.path.join(os.environ['RUNNER_TEMP'], 'vwb', 'visual-web-builder-dev-1.1.4-dev.49.vsix')
+          with zipfile.ZipFile(path) as z:
+              for p, sha in expected.items():
+                  b = z.read('extension/' + p)
+                  actual = hashlib.sha1(b'blob ' + str(len(b)).encode() + bytes([0]) + b).hexdigest()
+                  if actual != sha:
+                      raise SystemExit('Mismatch: ' + p)
+              if z.testzip() is not None:
+                  raise SystemExit('Corrupt VSIX')
+          print('All 17 runtime files match the approved local DEV.49')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-dev49-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.4-dev.49.vsix
+          if-no-files-found: error
+  release:
+    if: github.event.repository.private == true && github.ref == 'refs/heads/feature/vwb-dev49'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-dev49-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish explicitly approved private DEV.49
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4-dev.49"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create v1.1.4-dev.49 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.4-dev.49.vsix" --target "$GITHUB_SHA" --prerelease --title "VWB 1.1.4-dev.49" --notes-file docs/release-notes/VWB-1.1.4-dev.49-NOTES.md
