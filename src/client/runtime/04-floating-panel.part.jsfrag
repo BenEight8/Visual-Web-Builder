@@ -238,7 +238,7 @@
     let developerStep=0,developerStepUntil=0,developerHold=null,developerFrame=0,developerClickStart=null,developerShakeTimer=0;
     let developerPinOpen=false,developerReturning=false,developerProgress=0,developerPinValue='';
     const developerPinLength=4,developerPinSalt='3768588c72fab4e07170025061f104fb',developerPinDigest='3a6ef27e037091f269bf0367e0614a60184c3657c491e2ba126af8c41fb57d5c';
-    let developerPinAttempt=0,developerPinChecking=false,developerPinFailures=0,developerPinLockedUntil=0,developerPinTerminal=false,pinEndTimer=0,pinShake=null,pinEnergy=0,pinLastEnter=0,pinLastPaint=0,pinCalmTimer=0;
+    let developerPinAttempt=0,developerPinChecking=false,developerPinFailures=0,developerPinTerminal=false,pinEndTimer=0,pinShake=null,pinEnergy=0,pinLastEnter=0,pinLastPaint=0,pinCalmTimer=0;
     async function verifyDeveloperPin(value){
       if(!/^[0-9]{4}$/.test(value))return false;
       const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode(value),'PBKDF2',false,['deriveBits']);
@@ -265,13 +265,13 @@
       pinShake=pinCard.animate?.([{transform:'translate(0,0)'},{transform:'translate('+(-a)+'px, -2px) rotate('+(-b)+'deg)'},{transform:'translate('+a+'px, 2px) rotate('+b+'deg)'},{transform:'translate('+(-a*.65)+'px, 0) rotate('+(-b*.5)+'deg)'},{transform:'translate('+a*.35+'px, 1px)'},{transform:'translate(0,0)'}],{duration:280,easing:'ease-out'});
     }
     function closePin(accepted){
-      clearTimeout(pinEndTimer);pinEndTimer=0;calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=false;developerPinTerminal=false;pinOverlay.hidden=true;pinOverlay.classList.remove('open','vwb-pin-lockout');pinTerminal.setAttribute('aria-hidden','true');developerPinValue='';pinError.textContent='';developerStep=0;developerStepUntil=0;for(const b of pinOverlay.querySelectorAll('button'))b.disabled=false;brandName.focus?.({preventScroll:true});
-      if(accepted){developerPinFailures=0;developerPinLockedUntil=0;setDeveloperEnabled(true);paintDeveloperTitle(1);clearTimeout(developerShakeTimer);brandName.classList.add('__vwb_developer_confirm');developerShakeTimer=setTimeout(()=>brandName.classList.remove('__vwb_developer_confirm'),620);notice.textContent='Mode Développeur activé · accès confirmé';}else{returnDeveloperTitle(0);}
+      clearTimeout(pinEndTimer);pinEndTimer=0;calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=false;developerPinTerminal=false;developerPinFailures=0;developerClickStart=null;pinOverlay.hidden=true;pinOverlay.classList.remove('open','vwb-pin-lockout');pinTerminal.setAttribute('aria-hidden','true');developerPinValue='';pinError.textContent='';developerStep=0;developerStepUntil=0;for(const b of pinOverlay.querySelectorAll('button'))b.disabled=false;brandName.focus?.({preventScroll:true});
+      if(accepted){setDeveloperEnabled(true);paintDeveloperTitle(1);clearTimeout(developerShakeTimer);brandName.classList.add('__vwb_developer_confirm');developerShakeTimer=setTimeout(()=>brandName.classList.remove('__vwb_developer_confirm'),620);notice.textContent='Mode Développeur activé · accès confirmé';}else{returnDeveloperTitle(0);}
     }
     function pinLockout(){
-      developerPinTerminal=true;developerPinLockedUntil=Date.now()+30000;calmPin();pinError.textContent='Accès verrouillé · 30 secondes';updatePin();
+      developerPinTerminal=true;calmPin();pinError.textContent='Accès interrompu';updatePin();
       for(const b of pinOverlay.querySelectorAll('button'))b.disabled=true;pinTerminal.setAttribute('aria-hidden','false');pinOverlay.classList.add('vwb-pin-lockout');
-      pinEndTimer=setTimeout(()=>{if(!developerPinTerminal)return;closePin(false);notice.textContent='Mode Développeur · accès temporairement verrouillé';},matchMedia('(prefers-reduced-motion: reduce)').matches?400:1750);
+      pinEndTimer=setTimeout(()=>{if(!developerPinTerminal)return;closePin(false);notice.textContent='Mode Développeur · accès interrompu, tu peux réessayer';},matchMedia('(prefers-reduced-motion: reduce)').matches?400:1750);
     }
     async function pinAction(key){
       if(!developerPinOpen||developerPinTerminal)return;if(key==='cancel'){closePin(false);return;}if(developerPinChecking)return;
@@ -290,7 +290,7 @@
     }
     for(const key of ['1','2','3','4','5','6','7','8','9','delete','0','confirm']){const b=document.createElement('button');b.type='button';b.dataset.key=key;b.textContent=key==='delete'?'←':key==='confirm'?'→':key;b.setAttribute('aria-label',key==='delete'?'Effacer un chiffre':key==='confirm'?'Confirmer le code':key);b.onclick=()=>pinAction(key);pinGrid.appendChild(b);}
     pinClose.onclick=()=>pinAction('cancel');
-    function openPin(){const wait=developerPinLockedUntil-Date.now();if(wait>0){notice.textContent='Mode Développeur · réessaie dans '+Math.ceil(wait/1000)+' s';returnDeveloperTitle(0);return;}if(developerPinLockedUntil){developerPinFailures=0;developerPinLockedUntil=0;}calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=true;developerPinValue='';pinError.textContent='';updatePin();pinOverlay.hidden=false;pinOverlay.classList.add('open');pinGrid.firstElementChild.focus({preventScroll:true});paintDeveloperTitle(1);}
+    function openPin(){developerPinFailures=0;calmPin();developerPinAttempt++;developerPinChecking=false;developerPinOpen=true;developerPinValue='';pinError.textContent='';updatePin();pinOverlay.hidden=false;pinOverlay.classList.add('open');pinGrid.firstElementChild.focus({preventScroll:true});paintDeveloperTitle(1);}
     window.addEventListener('keydown',e=>{if(!developerPinOpen)return;if(developerPinTerminal){e.preventDefault();e.stopImmediatePropagation();return;}if(e.key==='Tab'){const buttons=Array.from(pinOverlay.querySelectorAll('button')),i=buttons.indexOf(vwbUiMount.activeElement);e.preventDefault();e.stopImmediatePropagation();buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true});return;}e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')pinAction('cancel');else if(e.key==='Backspace'||e.key==='Delete')pinAction('delete');else if(e.key==='Enter')pinAction('confirm');else if(/^[0-9]$/.test(e.key))pinAction(e.key);else if(e.key===' '&&vwbUiMount.activeElement?.tagName==='BUTTON')vwbUiMount.activeElement.click();},true);
     function returnDeveloperTitle(target){cancelAnimationFrame(developerFrame);const from=developerProgress;developerReturning=true;const start=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.max(120,Math.abs(target-from)*450);function tick(now){const f=duration?Math.min(1,(now-start)/duration):1;paintDeveloperTitle(from+(target-from)*(1-Math.pow(1-f,2)));if(f<1){developerFrame=requestAnimationFrame(tick);return;}developerReturning=false;developerFrame=0;paintDeveloperTitle(target);if(!developerEnabled)scheduleBrand();}developerFrame=requestAnimationFrame(tick);}
 
@@ -327,7 +327,7 @@
       else{setDeveloperEnabled(false);clearDeveloperPress();notice.textContent='Mode Développeur désactivé · laboratoire fermé';}
     }
     brandName.addEventListener('pointerdown',e=>{
-      if(e.button!==0||developerHold||developerPinOpen)return;const now=performance.now();if(now>developerStepUntil)developerStep=0;
+      if(e.button!==0||developerHold||developerPinOpen)return;if(developerReturning&&!developerEnabled){cancelAnimationFrame(developerFrame);developerFrame=0;developerReturning=false;paintDeveloperTitle(0);}const now=performance.now();if(now>developerStepUntil)developerStep=0;
       if(developerEnabled||developerStep===3){e.preventDefault();e.stopPropagation();cancelAnimationFrame(developerFrame);developerReturning=false;stopBrand();endBrandHover();clearTimeout(hoverExitTimer);brandLeaving=false;brandName.classList.remove('__vwb_brand_hover','__vwb_brand_hover_exit');clearTimeout(developerShakeTimer);brandName.classList.remove('__vwb_developer_confirm');developerHold={id:e.pointerId,start:now,enable:!developerEnabled,x:e.clientX,y:e.clientY};try{brandName.setPointerCapture(e.pointerId);}catch(_){}paintDeveloperTitle(developerEnabled?1:0);developerFrame=requestAnimationFrame(developerTick);}
       else developerClickStart={id:e.pointerId,x:e.clientX,y:e.clientY,word:developerWordAt(e.clientX,e.clientY),at:now};
     });

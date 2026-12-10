@@ -2289,3 +2289,10 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 /* Match the Update Center's 16px bottom breathing room. */
 #__vwb_search_panel,#__vwb_dom_search_panel{padding-bottom:16px!important;box-sizing:border-box!important}
 @media(max-height:350px){#__vwb_search_panel,#__vwb_dom_search_panel{padding-bottom:9px!important}}
+
+/* HTML hover information: same surface and typography as VWB action tooltips. */
+#__vwb_hover_info{box-sizing:border-box!important;max-width:min(330px,calc(100vw - 18px))!important;padding:9px 11px!important;border-radius:9px!important;border:1px solid #526d90!important;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985))!important;color:#ebf5ff!important;box-shadow:0 13px 38px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.07)!important;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;backdrop-filter:blur(14px)!important;-webkit-backdrop-filter:blur(14px)!important}
+#__vwb_hover_info .title{font-weight:650;color:#ebf5ff}
+#__vwb_hover_info .line{color:#aab8ca;white-space:normal;overflow-wrap:anywhere}
+#__vwb_hover_info .line b{font-weight:600;color:#dce7f5}
+#__vwb_hover_info .badge{border:1px solid #405977;border-radius:5px;background:#263a54;color:#9ac9ff}

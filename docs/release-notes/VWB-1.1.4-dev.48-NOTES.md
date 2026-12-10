@@ -27,10 +27,12 @@
 - Responsive : fenêtre ancrée sous son bouton et disposition simultanée avec les logs sans chevauchement prévu.
 - Paramètres : Apparence limitée à la couleur principale (presets et hex personnalisé), autres options déplacées dans Interface, annulation des modifications non appliquées et tooltip animé, menu contextuel natif bloqué. La couleur d’accent s’applique au contour animé de survol HTML.
 - Fonds de l’Update Center, des paramètres et du sélecteur DM harmonisés avec les recherches CSS/HTML. Sélection des résultats bloquée ; les champs de recherche restent éditables.
-- PIN développeur : quatre points de diamètre identique, sélection/copier/coller bloqués, trois erreurs complètes autorisées, Entrée incomplète sans consommation de tentative avec agitation progressive plafonnée. Troisième erreur : séquence HUD et fermeture, verrouillage de 30 secondes dans le document courant. Réduction des mouvements respectée. Les DevTools et le lanceur d’outils ne changent pas.
+- PIN développeur : quatre points de diamètre identique, sélection/copier/coller bloqués, trois erreurs complètes autorisées, Entrée incomplète sans consommation de tentative avec agitation progressive plafonnée. Troisième erreur : séquence HUD et fermeture, réouverture immédiate après l’animation, sans délai. Réduction des mouvements respectée. Les DevTools ne changent pas.
 
 - Paramètres : suppression des quatre réglages de dimensions/opacité/arrondis du centre (les réglages VS Code natifs restent disponibles), aucune animation d’enfoncement, reset sans modification si déjà à la valeur par défaut, trois tooltips de pied de fenêtre harmonisés. Espacement inférieur des recherches et paramètres aligné sur l’Update Center.
 - Clic droit : BODY conserve les commandes générales et ne prétend plus qu’aucun élément n’est sélectionné lorsqu’il l’est. Responsive et Logs PHP (aperçu PHP exécuté uniquement) accessibles dans les commandes de page ; suppression du lanceur permanent. Fenêtres indépendantes, déplaçables par le titre, redimensionnables par la poignée, fermables et superposables avec mise au premier plan au clic. Les logs restent dans la Webview de confiance.
+
+- PIN développeur : suppression du délai après trois erreurs, nouvelle session à trois essais immédiatement après fermeture, animation de retour du titre interrompue au prochain clic. Fenêtre de survol HTML harmonisée avec les tooltips natifs de VWB.
 
 ## Historique de compatibilité (versions précédentes)
 
