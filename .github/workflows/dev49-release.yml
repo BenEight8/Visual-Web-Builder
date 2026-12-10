@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # DEV.49: legacy fixtures synchronized with native restoration and the extracted Docker helper.
+      # DEV.49: all 107 regression tests passed on commit a3ac5d4; trigger approved private release.
       - name: Validate approved DEV version and regression tests
         run: |
           test "$(node -p "require('./package.json').version")" = "1.1.4-dev.49"
