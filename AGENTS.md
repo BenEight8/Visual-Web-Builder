@@ -1,8 +1,8 @@
 # VWB — development instructions
 
 ## Scope and ownership
-- Ben’ is the maintainer. Work on `develop` or a dedicated feature branch; do not merge, publish a release, change visibility, or change the extension identifier/license without explicit approval.
-- Base at initial import: `1.1.4-dev.27`. Keep the private DEV separate from public 1.1.3. Never treat a successful build as approval to release.
+- Ben’ is the maintainer. Work on a dedicated feature or release branch; do not merge, publish a release, change visibility, or change the extension identifier/license without explicit approval.
+- Stable release: `1.1.4`, based on validated DEV.49. Keep development builds separate from the stable channel. Never treat a successful build as approval to release.
 - The user prefers targeted changes, preservation of existing behavior, and concrete tests. Report failures, skipped checks and native VS Code limitations honestly.
 
 ## Architecture

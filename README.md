@@ -1,12 +1,12 @@
-# Visual Web Builder — 1.1.4-dev.49 · DM Multi-Preview
+# Visual Web Builder — 1.1.4 PUBLIC
 
-Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version privée expérimentale prolonge la 1.1.3 PUBLIC (correctif anti-flash inclus), avec DM V3 et DM V2 de secours. Le PHP reste en bêta.
+Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version stable est issue de la DEV 49 validée, avec DM V3 expérimental et DM V2 de secours. Le PHP reste en bêta.
 
 ## Installation
 
 - VS Code 1.95 ou supérieur ; installation locale depuis **Extensions → … → Installer à partir d’un VSIX**.
-- Ou `code --install-extension Visual-Web-Builder-1.1.4-dev.49.vsix --force`.
-- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La DEV `1.1.4-dev.49` remplace la version installée. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
+- Ou `code --install-extension visual-web-builder-1.1.4.vsix --force`.
+- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La version `1.1.4` remplace la version installée. Les installations DEV passent manuellement au VSIX stable, les canaux de mise à jour étant séparés. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
 - Ouvrez uniquement un espace de travail de confiance, puis un fichier HTML ou PHP. Lancez **Visual Web Builder : Ouvrir l’aperçu dans VS Code** (Ctrl/Cmd + Alt + B).
 
 ## Detached Mode V3 (expérimental)
@@ -21,7 +21,7 @@ Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre 
 
 Les nouveaux aperçus privilégient un groupe VS Code contenant déjà des aperçus VWB, en évitant les groupes DM. Le groupe existant le plus fourni est choisi ; les onglets déjà ouverts ne sont pas déplacés automatiquement. Si aucun aperçu n’existe, le réglage de placement initial reste applicable. Depuis un DM sans cible, un groupe non-DM existant est préféré à un nouveau split. Les trois commandes du bandeau ont des icônes SVG animées au survol et au focus clavier. Le bandeau sans aperçu reste visible sans modifier la préférence d’épinglage. Le menu contextuel natif est bloqué dans le bandeau et les commandes Fichiers web, sauf dans le champ de recherche.
 
-Le DM V3 est expérimental : la catégorie HTML est désormais raccordée pour les éléments statiques à source identifiable ; en PHP, inspection HTML en lecture seule. Avancé, les pseudo-états et les breakpoints restent à porter. Modifs et l’URL locale ont été raccordés dans cette DEV (voir limites). Utilisez le mode classique pour ces opérations. La recherche HTML distante est limitée à 2 000 éléments et le menu contextuel avancé du fil d’Ariane reste incomplet. Pas de mode détaché pour les sites externes. Validation native VS Code requise.
+Le DM V3 est expérimental : la catégorie HTML est désormais raccordée pour les éléments statiques à source identifiable ; en PHP, inspection HTML en lecture seule. Avancé, les pseudo-états et les breakpoints restent à porter. Modifs et l’URL locale sont raccordés (voir limites). Utilisez le mode classique pour ces opérations. La recherche HTML distante est limitée à 2 000 éléments et le menu contextuel avancé du fil d’Ariane reste incomplet. Pas de mode détaché pour les sites externes. Validation native VS Code requise.
 
 Les deux barres peuvent être déplacées vers les coins supérieurs libres ou leur position normale. Lorsque les deux sont en haut, glissez l’une vers la zone de dépôt de l’autre : le libellé et les tirets animés indiquent l’approche ; le libellé actif sans tirets confirme que le dépôt est prêt. La détection utilise les rectangles visibles des barres, avec la même tolérance pour les places libres ou occupées. Le guide utilise une droite ou une courbe adaptative centrée sur les deux barres ; il est rouge lorsqu’une destination interdite est réellement visée. Le relâchement confirme l’échange animé ; Échap l’annule. Les dimensions préférées restent enregistrées. Clic droit sur Précédent/Suivant/Annuler/Rétablir pour ouvrir les historiques animés.
 
@@ -35,7 +35,7 @@ Le bandeau conserve uniquement **Rattacher**, **Afficher l’aperçu dans VS Cod
 - La mémorisation automatique de la disposition DM (indépendante du mode classique) et la reconnexion automatique par heartbeat restent actives, sans panneau d’options.
 - **Édition** : les valeurs CSS valides peuvent être prévisualisées à distance avant validation. Une prévisualisation abandonnée expire après 4 secondes ; priorité inline `!important` et cas complexes peuvent limiter le rendu. Modifs affiche jusqu’à 60 entrées récentes (30 actives et 30 annulées), avec commandes d’historique ; saisie d’URL limitée aux pages locales du projet.
 
-Les tests natifs VS Code Windows/macOS restent nécessaires. Le transfert est expérimental. La DEV ne change pas les protections PHP ou le modèle de confiance du workspace.
+Les tests natifs VS Code Windows/macOS restent nécessaires. Le transfert est expérimental. Cette version conserve les protections PHP ou le modèle de confiance du workspace.
 
 ## Persistance des sessions
 
@@ -64,14 +64,14 @@ Les règles ambiguës ou partagées peuvent être refusées. VWB ne réécrit pa
 
 ## Sécurité et limites
 
-**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
+**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
 
 ## Documentation et crédits
 
-Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
+Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
 
-**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests.
+**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests. Voir [CONTRIBUTORS.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CONTRIBUTORS.md).
 
-[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/SECURITY.md)
+[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/SECURITY.md)
 
-**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/vendor/ACORN-LICENSE.txt).
+**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/vendor/ACORN-LICENSE.txt).

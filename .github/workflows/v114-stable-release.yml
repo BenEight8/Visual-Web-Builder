@@ -1,0 +1,88 @@
+name: VWB 1.1.4 - Approved stable release
+on:
+  push:
+    branches:
+      - release/v1.1.4
+    paths:
+      - '.github/workflows/v114-stable-release.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vwb-1-1-4-stable-release
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate stable version, build and run regression tests
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4"
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify Chromium and stable version label
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev37-scroll-flash-browser.py
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/public-release-smoke.py
+      - name: Package stable VSIX
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-1.1.4.vsix"
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          path=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-1.1.4.vsix')
+          expected={
+              'dist/extension.bundle.js':'80cd60ad8c00255a39b6f7311d7ca6a9d5966373',
+              'src/client/overlay.css':'c6cf2e067945359558ba1c3b6790994fb35c1766',
+              'src/extension/update-manager.js':'25fbb5251cca92dd05f6d17d395159f810fff6dc',
+              'src/server/docker-preview.js':'fb3278ccce8303e13f1fe9745b06788857f3bc2e',
+              'src/server/docker-offline-preview.js':'3ac807527669c391adb8f17aca285920c8be47aa'
+          }
+          with zipfile.ZipFile(path) as z:
+              assert z.testzip() is None
+              pkg=json.loads(z.read('extension/package.json'))
+              assert pkg['version']=='1.1.4'
+              assert pkg['publisher']+'.'+pkg['name']=='local-ben.visual-web-builder-dev'
+              for p, sha in expected.items():
+                  b=z.read('extension/'+p)
+                  assert hashlib.sha1(b'blob '+str(len(b)).encode()+bytes([0])+b).hexdigest()==sha,p
+          print('Stable VSIX verified against approved DEV.49 runtime')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-1.1.4-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-1.1.4.vsix
+          if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/release/v1.1.4'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-1.1.4-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish approved stable version without replacing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.4"
+          if gh release view v1.1.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v1.1.4 already exists; refusing to overwrite the published release."
+            exit 1
+          fi
+          gh release create v1.1.4 "$RUNNER_TEMP/vwb/visual-web-builder-1.1.4.vsix" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "VWB 1.1.4 — PUBLIC" --notes-file docs/release-notes/VWB-1.1.4-NOTES.md
