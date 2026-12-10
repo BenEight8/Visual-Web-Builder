@@ -8,7 +8,7 @@ function mountViewportTools(onChange){
  document.head.appendChild(css);
  function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;}
  const launcher=node('button','','Responsive');launcher.type='button';launcher.setAttribute('aria-expanded','false');
- const card=node('section','vwb-vp-card');card.hidden=true;card.setAttribute('aria-label','Dimensions de la prévisualisation');
+ const card=node('section','vwb-vp-card');card.hidden=true;card.setAttribute('role','dialog');card.setAttribute('aria-label','Dimensions de la prévisualisation');
  const presets=node('div','vwb-vp-choice'),trigger=node('button','',''),label=node('span','','Fenêtre entière'),chevron=node('span','chevron','⌄'),options=node('div','vwb-vp-options');
  trigger.type='button';trigger.append(label,chevron);trigger.setAttribute('aria-label','Format de prévisualisation');trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');options.setAttribute('role','listbox');options.id='vwb-viewport-presets';trigger.setAttribute('aria-controls',options.id);options.hidden=true;presets.append(trigger,options);
  const choices=[['full','Fenêtre entière'],['390x844','Smartphone · 390 × 844'],['768x1024','Tablette · 768 × 1024'],['1280x800','Ordinateur · 1280 × 800'],['custom','Personnalisé']];
@@ -33,57 +33,33 @@ function mountViewportTools(onChange){
  launcher.onclick=e=>{if(e.isTrusted)toggleMenu(!menuOpen);};
  apply.onclick=e=>{if(!e.isTrusted)return;choose('custom',false);set(width.value,height.value);};
  rotate.onclick=e=>{if(!e.isTrusted)return;choose('custom',false);set(height.value,width.value);};
- host.addEventListener('keydown',e=>{if(!e.isTrusted||e.key!=='Escape')return;if(listOpen){e.preventDefault();toggleList(false);trigger.focus();}else if(menuOpen){e.preventDefault();toggleMenu(false);launcher.focus();}});
+ host.addEventListener('keydown',e=>{if(!e.isTrusted||e.key!=='Escape')return;if(listOpen){e.preventDefault();toggleList(false);trigger.focus();}else if(menuOpen){e.preventDefault();toggleMenu(false);}});
  document.addEventListener('pointerdown',e=>{if(!e.isTrusted||!menuOpen)return;if(listOpen&&!presets.contains(e.target))toggleList(false);},true);
- // A single, unobtrusive reveal control. Both tools stay in this trusted
- // outer webview, and their open states are deliberately independent.
- let rail=null,railOpen=false,railTimer=0,logsLauncher=null,logsPopup=null;
+ // Independent floating window; no permanent launcher in the preview.
+ let position=null,desired={width:320,height:340},gesture=null;
  function layoutTools(){
-  if(!rail)return;
-  const logsOpen=logsLauncher?.getAttribute('aria-expanded')==='true';
-  const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight),both=menuOpen&&logsOpen;
-  const anchor=launcher.getBoundingClientRect(),cardWidth=Math.min(320,Math.max(1,w-24));
-  const top=Math.max(8,Math.round(anchor.bottom+10)),left=Math.max(12,Math.min(w-cardWidth-12,Math.round(anchor.left+(anchor.width-cardWidth)/2)));
-  host.style.left=left+'px';host.style.top=top+'px';
-  const remaining=w-left-cardWidth-20;
-  const stacked=both&&(w<720||remaining<360);
-  const available=Math.max(1,h-top-12);
-  const cardCap=stacked?Math.max(1,Math.floor(available*.46)):available;
-  card.style.maxHeight=cardCap+'px';
-  const logsTop=stacked?top+Math.min(cardCap,card.getBoundingClientRect().height)+8:top;
-  const logWidth=both&&!stacked?Math.max(1,remaining):Math.max(1,w-24);
-  const logHeight=Math.max(1,h-logsTop-12);
-  if(logsPopup){logsPopup.style.top=logsTop+'px';logsPopup.style.maxWidth=logWidth+'px';logsPopup.style.maxHeight=logHeight+'px';}
-  window.__vwbAuxToolsBounds=()=>({width:logWidth,height:logHeight});
-  if(logsOpen)window.dispatchEvent(new Event('vwb-aux-tools-layout'));
-  rail.classList.toggle('has-open',menuOpen||logsOpen);
-  if(menuOpen||logsOpen)showRail(true);
-  else if(!rail.matches(':hover')&&!rail.contains(document.activeElement))scheduleHideRail();
+  if(typeof window==='undefined'||!menuOpen)return;
+  const w=Math.max(1,window.innerWidth-16),h=Math.max(1,window.innerHeight-16);
+  const cw=Math.min(w,Math.max(Math.min(260,w),desired.width)),ch=Math.min(h,Math.max(Math.min(190,h),desired.height));
+  if(!position)position={x:24,y:24};
+  position={x:Math.max(8,Math.min(window.innerWidth-cw-8,position.x)),y:Math.max(8,Math.min(window.innerHeight-ch-8,position.y))};
+  host.style.left=position.x+'px';host.style.top=position.y+'px';card.style.width=cw+'px';card.style.height=ch+'px';
  }
- function showRail(open){
-  if(!rail)return;clearTimeout(railTimer);railOpen=open;
-  rail.classList.toggle('revealed',open);rail.querySelector('.vwb-tools-handle').setAttribute('aria-expanded',String(open));
-  rail.querySelector('.vwb-tools-actions').inert=!open;
- }
- function scheduleHideRail(){clearTimeout(railTimer);railTimer=setTimeout(()=>{if(!menuOpen&&logsLauncher?.getAttribute('aria-expanded')!=='true'&&!rail.matches(':hover')&&!rail.contains(document.activeElement))showRail(false);},260);}
- if(typeof document.getElementById==='function'&&typeof window!=='undefined'){
-  logsLauncher=document.getElementById('vwb-php-logs-launcher');logsPopup=document.getElementById('vwb-php-logs-popup');
-  rail=node('div','vwb-tools-rail');rail.id='vwb-tools-rail';
-  const handle=node('button','vwb-tools-handle','⋯');handle.type='button';handle.title='Outils de prévisualisation VWB';handle.setAttribute('aria-label','Afficher les outils de prévisualisation');handle.setAttribute('aria-expanded','false');
-  const actions=node('div','vwb-tools-actions');actions.inert=true;actions.appendChild(launcher);
-  if(logsLauncher){logsLauncher.textContent='Logs PHP';actions.appendChild(logsLauncher);}
-  rail.append(handle,actions);document.body.appendChild(rail);
-  css.textContent+='#vwb-tools-rail{position:fixed;top:3px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:4px;padding:3px;max-width:calc(100vw - 16px);border:1px solid transparent;border-radius:9px;font:12px/1.3 system-ui;user-select:none;transition:background .18s,border-color .18s,opacity .18s;opacity:.38}#vwb-tools-rail.revealed,#vwb-tools-rail:focus-within{opacity:1;background:#1b2432;border-color:#46566b;box-shadow:0 6px 20px #0005}#vwb-tools-rail button{position:static!important;box-shadow:none!important;font:inherit!important;font-weight:600!important;padding:5px 8px!important;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;border:1px solid #46566b;background:#222d3c;color:#e9edf4;border-radius:6px;cursor:pointer;transition:background .16s,border-color .16s,color .16s}#vwb-tools-rail button:hover,#vwb-tools-rail button[aria-expanded=true]{background:#30445c;border-color:#7199c9;color:#b8d7ff}#vwb-tools-rail button:focus-visible{outline:2px solid #83b9ff;outline-offset:1px}#vwb-tools-rail .vwb-tools-handle{font-size:16px!important;line-height:1!important;min-width:25px;padding:3px 6px!important;background:transparent;border-color:transparent}#vwb-tools-rail .vwb-tools-actions{display:flex;gap:4px;max-width:0;opacity:0;overflow:hidden;pointer-events:none;transition:max-width .2s ease,opacity .15s ease}#vwb-tools-rail.revealed .vwb-tools-actions{max-width:min(420px,calc(100vw - 60px));opacity:1;pointer-events:auto}#vwb-viewport-tools{top:48px;left:12px}#vwb-viewport-tools .vwb-vp-card{margin-top:0;width:min(320px,calc(100vw - 24px))}@media(prefers-reduced-motion:reduce){#vwb-tools-rail,#vwb-tools-rail *{transition:none!important}}';
-  rail.addEventListener('pointerenter',()=>showRail(true));rail.addEventListener('pointerleave',scheduleHideRail);
-  rail.addEventListener('focusin',()=>showRail(true));rail.addEventListener('focusout',scheduleHideRail);
-  handle.onclick=e=>{if(!e.isTrusted)return;if(!menuOpen&&logsLauncher?.getAttribute('aria-expanded')!=='true')showRail(!railOpen);};
-  // Click into the page or the other tool without dismissing either panel.
-  window.addEventListener('resize',layoutTools,{passive:true});
-  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(layoutTools);observer.observe(card);observer.observe(rail);}
-  if(logsLauncher&&typeof MutationObserver==='function'){const observer=new MutationObserver(layoutTools);observer.observe(logsLauncher,{attributes:true,attributeFilter:['aria-expanded']});}
-  layoutTools();
- }
+ function showAt(x,y){if(!menuOpen&&!position&&Number.isFinite(x)&&Number.isFinite(y))position={x,y};toggleMenu(true);raise();}
+ function raise(){if(typeof document.getElementById!=='function')return;const logs=document.getElementById('vwb-php-logs-popup');if(logs)logs.style.zIndex='2147483645';host.style.zIndex='2147483646';}
+ const head=node('header','vwb-vp-header'),title=node('strong','','Responsive'),close=node('button','vwb-vp-close','×'),grip=node('button','vwb-vp-grip','');
+ close.type=grip.type='button';close.setAttribute('aria-label','Fermer Responsive');grip.setAttribute('aria-label','Redimensionner Responsive');head.append(title,close);card.append(head,grip);
+ close.onclick=e=>{if(e.isTrusted)toggleMenu(false);};
+ function begin(e,kind,el){if(!e.isTrusted||e.button!==0||gesture||e.target===close)return;e.preventDefault();raise();const r=card.getBoundingClientRect();gesture={id:e.pointerId,kind,el,x:e.clientX,y:e.clientY,left:position.x,top:position.y,w:r.width,h:r.height};try{el.setPointerCapture(e.pointerId);}catch(_){gesture=null;}}
+ function move(e){if(!gesture||gesture.id!==e.pointerId)return;const g=gesture,dx=e.clientX-g.x,dy=e.clientY-g.y;if(g.kind==='move')position={x:g.left+dx,y:g.top+dy};else desired={width:Math.max(260,Math.min(window.innerWidth-16,g.w+dx)),height:Math.max(190,Math.min(window.innerHeight-16,g.h+dy))};layoutTools();}
+ function end(e){if(gesture&&(!e||gesture.id===e.pointerId)){const g=gesture;gesture=null;try{if(g.el.hasPointerCapture(g.id))g.el.releasePointerCapture(g.id);}catch(_){}}}
+ for(const [el,kind] of [[head,'move'],[grip,'resize']]){el.addEventListener('pointerdown',e=>begin(e,kind,el));el.addEventListener('pointermove',move);for(const n of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(n,end);}
+ grip.addEventListener('keydown',e=>{if(!e.isTrusted)return;const delta=e.shiftKey?40:10,d={ArrowRight:[delta,0],ArrowLeft:[-delta,0],ArrowDown:[0,delta],ArrowUp:[0,-delta]}[e.key];if(d){e.preventDefault();desired={width:Math.max(260,desired.width+d[0]),height:Math.max(190,desired.height+d[1])};layoutTools();}});
+ launcher.hidden=true;
+ card.addEventListener('pointerdown',raise);card.addEventListener('contextmenu',e=>e.preventDefault());
+ css.textContent+='#vwb-viewport-tools>button[hidden]{display:none!important}#vwb-viewport-tools .vwb-vp-card{position:relative;display:flex;flex-direction:column;margin:0;padding:12px 12px 20px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);background:rgba(18,21,26,.98);border:1px solid #46505d;border-radius:13px;box-shadow:0 20px 70px #0008;backdrop-filter:blur(18px);overflow:auto;align-items:stretch}#vwb-viewport-tools .vwb-vp-card[hidden]{display:none!important}#vwb-viewport-tools .vwb-vp-header{order:-1;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:grab;touch-action:none;flex-shrink:0;padding:0 0 7px;border-bottom:1px solid #303741}#vwb-viewport-tools .vwb-vp-header:active{cursor:grabbing}#vwb-viewport-tools .vwb-vp-header strong{font-size:15px}#vwb-viewport-tools .vwb-vp-close{background:transparent;border-color:transparent;padding:2px 6px;font-size:19px;color:#aab8ca}#vwb-viewport-tools .vwb-vp-grip{position:absolute;bottom:2px;right:2px;width:20px;height:20px;padding:0;background:transparent;border:0;cursor:nwse-resize;touch-action:none;color:#8094ae}#vwb-viewport-tools .vwb-vp-grip:after{content:"";position:absolute;bottom:4px;right:4px;width:10px;height:10px;border-bottom:2px solid currentColor;border-right:2px solid currentColor;border-radius:2px}#vwb-viewport-tools button:active{transform:none}#vwb-viewport-tools input{background:#151a22;border-color:#46505d}';
+ if(typeof window!=='undefined'){window.addEventListener('resize',()=>{end();layoutTools();},{passive:true});window.addEventListener('blur',()=>end());}
  width.value='390';height.value='844';
- return {fit(w,h){const size=wanted?{width:Math.min(w,wanted.width),height:Math.min(h,wanted.height)}:{width:w,height:h};status.textContent='Viewport réel : '+size.width+' × '+size.height+' px'+(wanted&&(size.width!==wanted.width||size.height!==wanted.height)?' (limité par VS Code)':'');return size;}};
+ return {open:showAt,close:()=>toggleMenu(false),fit(w,h){const size=wanted?{width:Math.min(w,wanted.width),height:Math.min(h,wanted.height)}:{width:w,height:h};status.textContent='Viewport réel : '+size.width+' × '+size.height+' px'+(wanted&&(size.width!==wanted.width||size.height!==wanted.height)?' (limité par VS Code)':'');return size;}};
 }
 module.exports={mountViewportTools};

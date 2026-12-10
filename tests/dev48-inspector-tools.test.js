@@ -17,8 +17,7 @@ test('inspector additions reuse existing CSS commit and avoid active clone',()=>
  assert.match(s,/commitCss\(prop,value\)/);assert.match(s,/function renderVwbComparison/);assert.match(s,/function vwbSnapshot/);assert.match(s,/__vwb_favorite_filtered/);assert.match(p,/new window.EyeDropper\(\).open\(\)/);assert.match(p,/STATE.selected!==target/);
 });
 
-test('preview tools share a reveal rail and independently remain open',()=>{
+test('preview tools are independently opened from the host, with drag and resize',()=>{
  const s=fs.readFileSync(path.join(__dirname,'../src/extension/viewport-tools.js'),'utf8'),l=fs.readFileSync(path.join(__dirname,'../src/extension/php-logs-popup.js'),'utf8');
- assert.match(s,/actions\.appendChild\(launcher\)/);assert.match(s,/actions\.appendChild\(logsLauncher\)/);assert.match(s,/both&&\(w<720\|\|remaining<360\)/);assert.match(s,/anchor=launcher\.getBoundingClientRect\(\)/);assert.match(s,/__vwbAuxToolsBounds/);assert.doesNotMatch(s,/if\(!host\.contains\(e\.target\)\)toggleMenu\(false\)/);
- assert.match(l,/shared\?\.width/);assert.match(l,/vwb-aux-tools-layout/);
+ assert.match(s,/launcher\.hidden=true/);assert.match(l,/launcher\.hidden=true/);assert.match(s,/return \{open:showAt/);assert.match(l,/return \{open,close:hide\}/);assert.match(s,/setPointerCapture/);assert.match(l,/header\.setPointerCapture/);assert.doesNotMatch(s,/vwb-tools-rail/);
 });
