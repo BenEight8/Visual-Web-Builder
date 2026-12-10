@@ -1,0 +1,29 @@
+name: VWB - Correct Update Center release notes
+on:
+  push:
+    branches: [maintenance/uc-notes-v114]
+    paths: ['.github/workflows/uc-notes-v114.yml']
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Edit release descriptions only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '1.1.4-dev.50:477122140:e055035e84f5b6e30b835ccba8f37bfb58f4df75ec0e26fea3848fe8b66611ce' '1.1.4:477045483:5e56e8fa8d89ca9a378a4de0b1573962be09de2bdc37ea5c7af1755f7d985129'; do
+            IFS=: read -r version id digest <<< "$pair"
+            endpoint="repos/$GITHUB_REPOSITORY/releases/$id"
+            before="$(gh api "$endpoint")"
+            jq -e --arg tag "v$version" --arg digest "sha256:$digest" '.tag_name==$tag and .draft==false and (.assets|length==1) and .assets[0].digest==$digest' <<< "$before" >/dev/null
+            jq -n --rawfile body "docs/release-notes/VWB-$version-UC.txt" '{body:$body}' | gh api --method PATCH "$endpoint" --input - >/dev/null
+            after="$(gh api "$endpoint")"
+            test "$(jq -c '{tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{id,name,size,digest}]}' <<< "$before")" = "$(jq -c '{tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{id,name,size,digest}]}' <<< "$after")"
+            echo "Notes corrected for $version; asset and release metadata preserved."
+          done
