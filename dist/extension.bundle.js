@@ -1186,7 +1186,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
   const phpLogsEnabled=${session.phpMode&&!session.phpInternalSource ? "true" : "false"};
-  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});mountPhpLogs(vscode,isTrustedHostMessage);}
+  let phpLogsTool=null;
+  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});phpLogsTool=mountPhpLogs(vscode,isTrustedHostMessage);}
   let updateAvailable=null,updateStage='none',updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
@@ -1583,6 +1584,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       else{try{f.contentWindow.postMessage({__vwbHostCommand:'clipboard-result',id:id,ok:false,error:'Texte vide ou trop volumineux'},'*');}catch(_){}}
       return;
     }
+    if(d.__vwbHost==='preview-tool-open'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&Number.isFinite(d.x)&&Number.isFinite(d.y)){const r=f.getBoundingClientRect(),x=Math.max(8,Math.min(innerWidth-8,r.left+d.x)),y=Math.max(8,Math.min(innerHeight-8,r.top+d.y));if(d.tool==='responsive')responsiveTool?.open(x,y);else if(d.tool==='php-logs'&&phpLogsEnabled)phpLogsTool?.open(x,y);}return;}
     if(d.__vwbHost==='settings-request'){if(e.origin===new URL(initialUrl).origin){const a=d.anchor,r=f.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;vscode.postMessage({command:'vwb-settings-request',anchor});}return;}
     if(d.__vwbHost==='settings-dismiss'){if(e.origin===new URL(initialUrl).origin)settingsPopup?.dismiss();return;}
     if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request',anchor:d.anchor});return;}
@@ -3238,7 +3240,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(error){
     if(isDocument){const reason=error?.message==='Le serveur PHP ne répond pas (15 s).'?'Délai de réponse PHP dépassé (15 s sans activité).':error?.message==='Réponse PHP trop volumineuse (32 Mo).'?'Réponse PHP trop volumineuse (limite 32 Mo).':/^[A-Z_0-9]{2,40}$/.test(error?.code||'')?'Connexion PHP interrompue ('+error.code+').':'Connexion PHP interrompue ou réponse incomplète.';
       session.phpLastDiagnostic={at:new Date().toISOString(),reason};}
-    return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP avec le bouton VWB avant de réessayer.');
+    return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP depuis le clic droit (commandes générales VWB) avant de réessayer.');
   }
   // Preview-only recovery of an unambiguous relative CSS URL. Never override
   // a successful response, an external Apache route, a document or a POST.
@@ -15870,7 +15872,8 @@ function clientScript(config = {}) {
   function openPageMenu(target,x,y,readingSelection){
     if(target&&(!document.contains(target)||isBuilder(target)))return;
     const bodyContext=target===document.body;
-    const emptyCanvas=!target||target===document.documentElement||(PHP_PREVIEW&&bodyContext);
+    const emptyCanvas=!target||target===document.documentElement||bodyContext;
+    const selectedBody=STATE.selected===document.body;
     closePageMenu();hideCrumbMenu();hideHoverInfo();hideSmartTooltip();
     contextTarget=target;
     STATE.contextCopyX=x;STATE.contextCopyY=y;
@@ -15881,9 +15884,10 @@ function clientScript(config = {}) {
     if(!restrictedContext&&canInspect()&&!selectionTargets().includes(target))select(target);
     window.__vwbTarget=restrictedContext?null:target;
     {const title=document.createElement('div');title.className='vwb-pm-heading';title.textContent='⌘ Actions sur la page';
-    const subtitle=document.createElement('small');subtitle.textContent=(PHP_PREVIEW&&!INSPECT_ONLY)?'Commandes générales':emptyCanvas?'Aucun élément sélectionné · commandes générales':restrictedContext?'Commandes générales':labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
+    const subtitle=document.createElement('small');subtitle.textContent=restrictedContext?(selectedBody?'Commandes générales':emptyCanvas&&!(PHP_PREVIEW&&!INSPECT_ONLY)?'Aucun élément sélectionné · commandes générales':'Commandes générales'):labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
     // La sécurité « fenêtre trop étroite / basse » agit comme Édition OFF
     // pour le clic droit sans changer la préférence de l'utilisateur.
+    function openPreviewTool(tool){if(EXTERNAL_BROWSER||NATIVE_DM)return;try{window.parent.postMessage({__vwbHost:'preview-tool-open',tool,x:STATE.contextCopyX,y:STATE.contextCopyY},'*');}catch(_){}}
     if(restrictedContext){
       pageMenu.classList.remove('__vwb_read_context');
       // No body header or misleading text: clicking blank canvas is a page action.
@@ -15894,6 +15898,7 @@ function clientScript(config = {}) {
       // non observable depuis l'API publique d'extension VS Code.
       readAction('⌘','Afficher / masquer les DevTools Chromium',()=>window.parent.postMessage({__vwbHost:'native-devtools'},'*'),'Cmd+Option+Maj+D');
       readAction('↻','Recharger l’aperçu',()=>navReload.click(),'Ctrl+R');
+      if(!EXTERNAL_BROWSER&&!NATIVE_DM){readAction('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)readAction('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
       if(!EXTERNAL_READONLY||PHP_PREVIEW){
         const tooSmall=root.classList.contains('__vwb_narrow');
         readAction('⚙',(PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'))+(tooSmall?' (espace réduit)':''),()=>setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit),null,tooSmall);
@@ -15937,6 +15942,7 @@ function clientScript(config = {}) {
     section('OUTILS ET AFFICHAGE VWB');
     action('⌘','Afficher / masquer les DevTools Chromium',function(){try{window.parent.postMessage({__vwbHost:'native-devtools'},'*');}catch(_){}},false,'','Cmd+Option+Maj+D');
     action('↻','Recharger l’aperçu',function(){navReload.click();},false,'','Ctrl+R');
+    if(!EXTERNAL_BROWSER&&!NATIVE_DM){action('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)action('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
     if(!EXTERNAL_READONLY||PHP_PREVIEW)action('⚙',PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'),function(){setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit);});
     if(STATE.hidden)action('◉','Afficher le panneau VWB',function(){showVwbAnimated();});
     else action('◌','Masquer le panneau VWB',function(){hideVwbAnimated();});

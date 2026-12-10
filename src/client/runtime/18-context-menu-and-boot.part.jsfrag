@@ -61,7 +61,8 @@
   function openPageMenu(target,x,y,readingSelection){
     if(target&&(!document.contains(target)||isBuilder(target)))return;
     const bodyContext=target===document.body;
-    const emptyCanvas=!target||target===document.documentElement||(PHP_PREVIEW&&bodyContext);
+    const emptyCanvas=!target||target===document.documentElement||bodyContext;
+    const selectedBody=STATE.selected===document.body;
     closePageMenu();hideCrumbMenu();hideHoverInfo();hideSmartTooltip();
     contextTarget=target;
     STATE.contextCopyX=x;STATE.contextCopyY=y;
@@ -72,9 +73,10 @@
     if(!restrictedContext&&canInspect()&&!selectionTargets().includes(target))select(target);
     window.__vwbTarget=restrictedContext?null:target;
     {const title=document.createElement('div');title.className='vwb-pm-heading';title.textContent='⌘ Actions sur la page';
-    const subtitle=document.createElement('small');subtitle.textContent=(PHP_PREVIEW&&!INSPECT_ONLY)?'Commandes générales':emptyCanvas?'Aucun élément sélectionné · commandes générales':restrictedContext?'Commandes générales':labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
+    const subtitle=document.createElement('small');subtitle.textContent=restrictedContext?(selectedBody?'Commandes générales':emptyCanvas&&!(PHP_PREVIEW&&!INSPECT_ONLY)?'Aucun élément sélectionné · commandes générales':'Commandes générales'):labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
     // La sécurité « fenêtre trop étroite / basse » agit comme Édition OFF
     // pour le clic droit sans changer la préférence de l'utilisateur.
+    function openPreviewTool(tool){if(EXTERNAL_BROWSER||NATIVE_DM)return;try{window.parent.postMessage({__vwbHost:'preview-tool-open',tool,x:STATE.contextCopyX,y:STATE.contextCopyY},'*');}catch(_){}}
     if(restrictedContext){
       pageMenu.classList.remove('__vwb_read_context');
       // No body header or misleading text: clicking blank canvas is a page action.
@@ -85,6 +87,7 @@
       // non observable depuis l'API publique d'extension VS Code.
       readAction('⌘','Afficher / masquer les DevTools Chromium',()=>window.parent.postMessage({__vwbHost:'native-devtools'},'*'),'Cmd+Option+Maj+D');
       readAction('↻','Recharger l’aperçu',()=>navReload.click(),'Ctrl+R');
+      if(!EXTERNAL_BROWSER&&!NATIVE_DM){readAction('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)readAction('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
       if(!EXTERNAL_READONLY||PHP_PREVIEW){
         const tooSmall=root.classList.contains('__vwb_narrow');
         readAction('⚙',(PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'))+(tooSmall?' (espace réduit)':''),()=>setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit),null,tooSmall);
@@ -128,6 +131,7 @@
     section('OUTILS ET AFFICHAGE VWB');
     action('⌘','Afficher / masquer les DevTools Chromium',function(){try{window.parent.postMessage({__vwbHost:'native-devtools'},'*');}catch(_){}},false,'','Cmd+Option+Maj+D');
     action('↻','Recharger l’aperçu',function(){navReload.click();},false,'','Ctrl+R');
+    if(!EXTERNAL_BROWSER&&!NATIVE_DM){action('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)action('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
     if(!EXTERNAL_READONLY||PHP_PREVIEW)action('⚙',PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'),function(){setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit);});
     if(STATE.hidden)action('◉','Afficher le panneau VWB',function(){showVwbAnimated();});
     else action('◌','Masquer le panneau VWB',function(){hideVwbAnimated();});

@@ -2285,3 +2285,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 @keyframes vwb-pin-collapse{0%{transform:none;filter:none}7%{transform:translateX(-9px) skewX(-5deg);filter:drop-shadow(6px 0 #ff556788)}14%{transform:translateX(6px) skewX(4deg);filter:drop-shadow(-5px 0 #ff9a6b88)}23%{transform:none;filter:none}76%{transform:scale(1);opacity:1}90%{transform:scaleX(1.05) scaleY(.1);opacity:.8}100%{transform:scaleX(.25) scaleY(.012);opacity:0}}
 @keyframes vwb-pin-overlay-out{0%,78%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#__vwb_developer_pin.vwb-pin-lockout,#__vwb_developer_pin.vwb-pin-lockout .vwb-pin-card,#__vwb_developer_pin .vwb-pin-terminal,#__vwb_developer_pin .vwb-pin-orbit,#__vwb_developer_pin .vwb-pin-scan{animation:none!important;transition:none!important}}
+
+/* Match the Update Center's 16px bottom breathing room. */
+#__vwb_search_panel,#__vwb_dom_search_panel{padding-bottom:16px!important;box-sizing:border-box!important}
+@media(max-height:350px){#__vwb_search_panel,#__vwb_dom_search_panel{padding-bottom:9px!important}}

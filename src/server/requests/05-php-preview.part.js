@@ -401,7 +401,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(error){
     if(isDocument){const reason=error?.message==='Le serveur PHP ne répond pas (15 s).'?'Délai de réponse PHP dépassé (15 s sans activité).':error?.message==='Réponse PHP trop volumineuse (32 Mo).'?'Réponse PHP trop volumineuse (limite 32 Mo).':/^[A-Z_0-9]{2,40}$/.test(error?.code||'')?'Connexion PHP interrompue ('+error.code+').':'Connexion PHP interrompue ou réponse incomplète.';
       session.phpLastDiagnostic={at:new Date().toISOString(),reason};}
-    return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP avec le bouton VWB avant de réessayer.');
+    return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP depuis le clic droit (commandes générales VWB) avant de réessayer.');
   }
   // Preview-only recovery of an unambiguous relative CSS URL. Never override
   // a successful response, an external Apache route, a document or a POST.

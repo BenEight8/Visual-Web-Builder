@@ -559,7 +559,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const initialUrl=${JSON.stringify(previewUrl)};
   const phpPreview=${session.phpMode ? "true" : "false"};
   const phpLogsEnabled=${session.phpMode&&!session.phpInternalSource ? "true" : "false"};
-  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});mountPhpLogs(vscode,isTrustedHostMessage);}
+  let phpLogsTool=null;
+  if(phpLogsEnabled){const mountPhpLogs=(${require(path.join(__dirname,'..','src/extension/php-logs-popup.js')).mountPhpLogs.toString()});phpLogsTool=mountPhpLogs(vscode,isTrustedHostMessage);}
   let updateAvailable=null,updateStage='none',updateStatusRequested=false;
   let currentPageUrl=initialUrl;
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
@@ -956,6 +957,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       else{try{f.contentWindow.postMessage({__vwbHostCommand:'clipboard-result',id:id,ok:false,error:'Texte vide ou trop volumineux'},'*');}catch(_){}}
       return;
     }
+    if(d.__vwbHost==='preview-tool-open'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&Number.isFinite(d.x)&&Number.isFinite(d.y)){const r=f.getBoundingClientRect(),x=Math.max(8,Math.min(innerWidth-8,r.left+d.x)),y=Math.max(8,Math.min(innerHeight-8,r.top+d.y));if(d.tool==='responsive')responsiveTool?.open(x,y);else if(d.tool==='php-logs'&&phpLogsEnabled)phpLogsTool?.open(x,y);}return;}
     if(d.__vwbHost==='settings-request'){if(e.origin===new URL(initialUrl).origin){const a=d.anchor,r=f.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;vscode.postMessage({command:'vwb-settings-request',anchor});}return;}
     if(d.__vwbHost==='settings-dismiss'){if(e.origin===new URL(initialUrl).origin)settingsPopup?.dismiss();return;}
     if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request',anchor:d.anchor});return;}

@@ -29,6 +29,9 @@
 - Fonds de l’Update Center, des paramètres et du sélecteur DM harmonisés avec les recherches CSS/HTML. Sélection des résultats bloquée ; les champs de recherche restent éditables.
 - PIN développeur : quatre points de diamètre identique, sélection/copier/coller bloqués, trois erreurs complètes autorisées, Entrée incomplète sans consommation de tentative avec agitation progressive plafonnée. Troisième erreur : séquence HUD et fermeture, verrouillage de 30 secondes dans le document courant. Réduction des mouvements respectée. Les DevTools et le lanceur d’outils ne changent pas.
 
+- Paramètres : suppression des quatre réglages de dimensions/opacité/arrondis du centre (les réglages VS Code natifs restent disponibles), aucune animation d’enfoncement, reset sans modification si déjà à la valeur par défaut, trois tooltips de pied de fenêtre harmonisés. Espacement inférieur des recherches et paramètres aligné sur l’Update Center.
+- Clic droit : BODY conserve les commandes générales et ne prétend plus qu’aucun élément n’est sélectionné lorsqu’il l’est. Responsive et Logs PHP (aperçu PHP exécuté uniquement) accessibles dans les commandes de page ; suppression du lanceur permanent. Fenêtres indépendantes, déplaçables par le titre, redimensionnables par la poignée, fermables et superposables avec mise au premier plan au clic. Les logs restent dans la Webview de confiance.
+
 ## Historique de compatibilité (versions précédentes)
 
 Récapitulatif DEV.43 à DEV.47 pour les versions antérieures à la DEV.48. Certaines versions peuvent déjà être installées sur ton ordinateur.
