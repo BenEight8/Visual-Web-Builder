@@ -1,7 +1,7 @@
 let extensionShuttingDown=false;
-// VS Code can revive auxiliary windows independently of their extension host.
-// A clean session is the safer default; native restoration is opt-in.
-function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',false)===true;}
+// DEV.48: VS Code owns window/group placement. Rehydrate its original panels,
+// never move them or reconstruct their native windows from column numbers.
+function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',true)===true;}
 
  // Store file paths only, never native window ids, ports, request tokens,
  // navigation history, or DM attachment. New sessions use normal openPreviewForUri.

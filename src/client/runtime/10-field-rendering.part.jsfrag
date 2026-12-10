@@ -32,7 +32,7 @@
   }
   function applyApplicability(lab,prop){
     const a=propertyApplicability(prop);lab.classList.toggle('__vwb_field_inactive',!a.active);lab.dataset.applicable=a.active?'1':'0';
-    lab.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.classList.contains('__vwb_favorite_btn')||el.closest('.__vwb_favorite_sort'))return;el.disabled=!a.active||(PHP_PREVIEW&&!canPhpCss());});
+    lab.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.classList.contains('__vwb_favorite_btn')||el.closest('.__vwb_favorite_sort'))return;el.disabled=!a.active||(PHP_PREVIEW&&!canPhpCss())||(!NATIVE_DM&&selectionHasPreviewText());});
     let note=lab.querySelector('.__vwb_applicability');
     if(!a.active){if(!note){note=document.createElement('span');note.className='__vwb_applicability';note.innerHTML='<span class="dot"></span><span class="why"></span>';lab.appendChild(note);}note.querySelector('.why').textContent=a.reason||'Sans effet dans le contexte actuel.';note.title=a.reason||'';lab.title=a.reason||'';}
     else{if(note)note.remove();lab.removeAttribute('title');}

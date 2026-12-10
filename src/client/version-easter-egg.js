@@ -5,7 +5,7 @@
     if(!badge)return;
     const REQUIRED_CLICKS=8;
     const CLICK_WINDOW_MS=3000;
-    let clicks=0,idleTimer=0,finishTimer=0,rainbowTimer=0,cooldownTimer=0,locked=false;
+    let clicks=0,idleTimer=0,rainbowTimer=0,locked=false;
     let activeRound=[],previousRound=[];
     badge.tabIndex=0;
     badge.setAttribute('role','button');
@@ -83,7 +83,7 @@
     function celebrate(){
       locked=true;clicks=0;activeRound=[];clearIdle();confetti();const start=performance.now();
       rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)');},65);
-      finishTimer=setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;restore();cooldownTimer=setTimeout(function(){locked=false;cooldownTimer=0;},2000);},4000);
+      setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;restore();setTimeout(function(){locked=false;},2000);},4000);
     }
     function tap(){
       if(locked)return;

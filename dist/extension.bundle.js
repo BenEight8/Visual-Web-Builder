@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 
 // Modules isolés progressivement : source HTML, styles et interactions client.
-const { annotateHtml, scanHtml, findTagEnd } = require('../src/server/html-scanner');
+const { annotateHtml, scanHtml } = require('../src/server/html-scanner');
 const OVERLAY_CSS = fs.readFileSync(path.join(__dirname, '..', 'src/client/overlay.css'), 'utf8');
 const VERSION_EASTER_EGG_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src/client/version-easter-egg.js'), 'utf8');
 
@@ -18,7 +18,6 @@ let activePreviewRequestToken = '';
 let rootDir;
 let entryHtml;
 let changeVersion = 1;
-let suppressWorkspaceReloadUntil = 0;
 // Un Ctrl+Z manuel juste après une modification VWB ne doit pas être ignoré
 // pendant la fenêtre de suppression des notifications de sauvegarde.
 const activeVwbWrites = new Set();
@@ -36,8 +35,7 @@ let historyIndex = -1;
 let lastChange = null;
 let lastWorkspaceChange = null;
 let decorationByFile = new Map();
-// History is deliberately limited to the live preview session.
-function persistSavedHistory(_session){}
+// History is deliberately limited to the live preview session; no disk persistence.
 
 const previewSessions = new Map();
 let activeSessionId = null;
@@ -46,9 +44,9 @@ let sessionQueue = Promise.resolve();
 let extensionContext = null;
 
 let extensionShuttingDown=false;
-// VS Code can revive auxiliary windows independently of their extension host.
-// A clean session is the safer default; native restoration is opt-in.
-function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',false)===true;}
+// DEV.48: VS Code owns window/group placement. Rehydrate its original panels,
+// never move them or reconstruct their native windows from column numbers.
+function restoreWebviewsOnReload(){return vscode.workspace.getConfiguration('visualWebBuilderDev').get('restoreWebviewsOnReload',true)===true;}
 
  // Store file paths only, never native window ids, ports, request tokens,
  // navigation history, or DM attachment. New sessions use normal openPreviewForUri.
@@ -305,7 +303,6 @@ function savePreviewSession(session) {
   session.historyIndex = historyIndex;
   session.lastChange = lastChange;
   session.lastWorkspaceChange = lastWorkspaceChange;
-  persistSavedHistory(session);
 }
 
 function runInPreviewSession(session, task) {
@@ -367,7 +364,6 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
       session.historyIndex = -1;
       session.lastChange = null;
       anyHistoryCleared = true;
-      persistSavedHistory(session);
     }
   }
   if (anyHistoryCleared) {
@@ -384,7 +380,6 @@ function bumpAllPreviewVersions(clearHistory) {
       session.history = [];
       session.historyIndex = -1;
       session.lastChange = null;
-      persistSavedHistory(session);
     }
   }
   if (clearHistory) {
@@ -625,10 +620,25 @@ function openSettingsPanel(context) {
 // VS Code ne peut sérialiser que l'état explicitement enregistré par la
 // Webview hôte via acquireVsCodeApi().setState(). Les URLs HTTP/ports sont
 // éphémères : seul le fichier source (et son dossier) doit être conservé.
+function restorableEntry(file){
+  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php)$/i.test(file)?path.resolve(file):'';
+}
+function restorableFile(file){try{return !!file&&fs.statSync(file).isFile();}catch(_){return false;}}
+// Even the temporary/error view retains the source identity across another reload.
+// This is the outer trusted Webview only; never persist a port or request token.
+function restoreStatusHtml(state,message,action=false){
+  const nonce=crypto.randomBytes(16).toString('base64');
+  const safeState=JSON.stringify(state).replace(/</g,'\\u003c');
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'"><style>body{padding:24px;font:14px system-ui;color:var(--vscode-editor-foreground);background:var(--vscode-editor-background)}button{padding:7px 12px;color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;border-radius:4px;cursor:pointer}</style></head><body><p role="status">${escapeHtml(message)}</p>${action?'<button id="idle">Utiliser DM sans aperçu</button>':''}<script nonce="${nonce}">const api=acquireVsCodeApi();api.setState({...api.getState(),...${safeState}});document.getElementById('idle')?.addEventListener('click',()=>api.postMessage({type:'restore-idle'}));</script></body></html>`;
+}
 async function restorePreviewPanel(panel,state){
-  if(!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
-  const entry=state?.vwbPanel?.entryHtml;
-  if(typeof entry!=='string'||!entry)return restorePreviewPanelImpl(panel,state);
+  if(extensionShuttingDown||!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
+  const entry=state?.vwbPanel?.version===1?restorableEntry(state.vwbPanel.entryHtml):'';
+  if(!entry||!restorableFile(entry)){try{panel.dispose();}catch(_){}return;}
+  if(!vscode.workspace.isTrusted){
+    panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
+    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;
+  }
   const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
   if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
   const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.panel!==panel&&previewFileKey(s.entryHtml)===key);
@@ -637,33 +647,25 @@ async function restorePreviewPanel(panel,state){
   try{return await opening;}finally{if(previewOpeningByFile.get(key)===opening)previewOpeningByFile.delete(key);}
 }
 async function restorePreviewPanelImpl(panel, state) {
-  const stored = state && typeof state === 'object' ? state.vwbPanel : null;
-  const entry = stored && typeof stored.entryHtml === 'string' ? stored.entryHtml : '';
-  const entryPath = entry ? path.resolve(entry) : '';
-  const valid = !!entryPath && /\.(?:html?|php)$/i.test(entryPath) &&
-    fs.existsSync(entryPath) && fs.statSync(entryPath).isFile();
-  if (!valid) {
-    panel.webview.html = '<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><body style="font:14px system-ui;padding:24px">' +
-      '<h2>Visual Web Builder · aperçu à restaurer</h2>' +
-      '<p>Le fichier HTML de cet aperçu n’est plus disponible. Ouvre à nouveau le fichier et relance VWB.</p></body></html>';
-    return;
-  }
-
-  const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entryPath));
-  const previousRoot = typeof stored.rootDir === 'string' ? path.resolve(stored.rootDir) : '';
-  const workspaceRoot = folder?.uri.fsPath ||
-    (previousRoot && isInside(previousRoot, entryPath) ? previousRoot : path.dirname(entryPath));
+  const entryPath=restorableEntry(state?.vwbPanel?.entryHtml);
+  if(!restorableFile(entryPath)||extensionShuttingDown){try{panel.dispose();}catch(_){}return;}
+  const folder=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entryPath));
+  // Re-evaluate the root against the current workspace, not a stale saved path.
+  const workspaceRoot=folder?.uri.fsPath||path.dirname(entryPath);
+  const persisted={vwbPanel:{version:1,entryHtml:entryPath,rootDir:workspaceRoot}};
+  panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
   session.panel = panel;session.restoredFromSerializer=true;
-  activeSessionId = session.id;
+  if(panel.active||!activeSessionId)activeSessionId=session.id;
   attachPreviewPanelDispose(session, panel);
 
   try {
-    panel.webview.html='<!doctype html><html lang="fr"><body style="font:14px system-ui;padding:24px;color:var(--vscode-editor-foreground)">VWB · Restauration de l’aperçu…</body></html>';
+    panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration de l’aperçu…');
     // Nouveau port sur chaque activation : ne jamais réutiliser celui de l'ancienne session.
     await startPreviewServer(session);
-    if (session.disposed) { // Onglet fermé pendant la création du serveur.
+    if (session.disposed||extensionShuttingDown) { // Onglet fermé pendant la création du serveur.
+      stopPhpPreview(session);
       if (session.server) {
         const abandoned = session.server;
         session.server = null;
@@ -677,12 +679,10 @@ async function restorePreviewPanelImpl(panel, state) {
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
     return session;
   } catch (error) {
-    await closePreviewSession(session, false);
-    try {
-      panel.webview.html = '<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><body style="font:14px system-ui;padding:24px">' +
-        '<h2>Visual Web Builder · restauration interrompue</h2><p>' + escapeHtml(String(error?.message || error)) +
-        '</p><p>Ouvre le fichier HTML, puis utilise la commande « Ouvrir l’aperçu dans VS Code ».</p></body></html>';
-    } catch (_) {}
+    if(session.disposed||extensionShuttingDown)return;
+    await closePreviewSession(session,false);
+    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifie le serveur ou le fichier, puis recharge VS Code.');}catch(_){}
+    for(const [dmPanel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(entryPath))finishDmRestore(dmPanel,record,null);
     vscode.window.showWarningMessage('VWB : impossible de restaurer l’aperçu « ' + path.basename(entryPath) + ' » : ' + String(error?.message || error));
   }
 }
@@ -901,6 +901,7 @@ async function handlePreviewJavascriptDialog(req, res, session) {
 
 async function startPreviewServer(session) {
   if(session.phpMode)await startPhpPreview(session);
+  if(session.disposed||extensionShuttingDown){stopPhpPreview(session);throw new Error('Aperçu fermé pendant le démarrage.');}
   const configuredPort = vscode.workspace.getConfiguration('visualWebBuilderDev').get('port', 0) ?? 0;
   const tryListen = port => new Promise((resolve, reject) => {
     const httpServer = http.createServer((req, res) => {
@@ -1021,7 +1022,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
   const openBeside = config.get('openPreviewBeside', false);
   // Ordinary opens may reuse live previews, never stale tab inventory from a previous host.
   const preferred=restoredPanel?undefined:preferredPreviewColumn(null,null,false);
-  const showOptions=typeof placement==='function'?placement():placement??(preferred!==undefined?{viewColumn:preferred,preserveFocus:false}:(openBeside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active));
+  const showOptions=restoredPanel?undefined:typeof placement==='function'?placement():placement??(preferred!==undefined?{viewColumn:preferred,preserveFocus:false}:(openBeside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active));
   const panel = restoredPanel || vscode.window.createWebviewPanel(
     'visualWebBuilderDev.preview',
     entryPreviewTitle(session.entryHtml),
@@ -1040,7 +1041,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
     panel.webview.options = { ...panel.webview.options, enableScripts: true, localResourceRoots: [] };
   }
   session.panel = panel;
-  if(!placement)activeSessionId = session.id;
+  if(!placement&&(!restoredPanel||panel.active||!activeSessionId))activeSessionId = session.id;
   const nativeHoverMonitor=createMacHoverMonitor(panel,process.platform==='darwin'&&!vscode.env?.remoteName&&config.get('macNativeHoverExit',true)!==false);
   panel.onDidDispose(()=>nativeHoverMonitor.dispose());
   const clearDevtoolsConsoleOnReload = config.get('clearDevToolsConsoleOnReload', true) !== false;
@@ -1077,7 +1078,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
 #vwb-connection-status{position:fixed!important;z-index:2147483645!important;right:12px!important;top:12px!important;max-width:320px!important;display:none!important;border:1px solid #b58d56!important;border-radius:9px!important;padding:9px 11px!important;background:#29231c!important;color:#ffdeab!important;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;box-shadow:0 5px 25px #0006!important;pointer-events:none!important}
 #vwb-connection-status.visible{display:block!important}
 </style></head><body>
-<iframe id="vwb-frame" src="${safeUrl}" name="__vwb_preview_frame" title="Visual Web Builder · ${escapeHtml(path.basename(session.entryHtml))}" allow="clipboard-read; clipboard-write"></iframe>
+<iframe id="vwb-frame" tabindex="-1" src="${safeUrl}" name="__vwb_preview_frame" title="Visual Web Builder · ${escapeHtml(path.basename(session.entryHtml))}" allow="clipboard-read; clipboard-write"></iframe>
 <div id="vwb-navigation-docks" aria-hidden="true" inert hidden></div>
 <div id="vwb-refresh-track" aria-hidden="true"></div>
 <div id="vwb-recovery" role="alert" aria-live="polite"><strong>⚠ Visual Web Builder · récupération</strong><div class="sub" id="vwb-recovery-reason">L’interface n’a pas pu démarrer dans cette page.</div><div class="actions"><button class="primary" id="vwb-retry">↻ Réessayer</button><button id="vwb-safe">Mode sécurisé</button><button id="vwb-source">Ouvrir le HTML</button><button id="vwb-dismiss">Masquer</button></div></div>
@@ -1385,7 +1386,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       const target=new URL(url||f.src,initialUrl),current=new URL(f.src,initialUrl);
       if(target.origin!==current.origin)throw Error('Origine différente');
       const next=document.createElement('iframe');
-      next.id='vwb-frame-next';next.name='__vwb_preview_frame';next.title=f.title;bindHoverExit(next);
+      next.id='vwb-frame-next';next.tabIndex=-1;next.name='__vwb_preview_frame';next.title=f.title;bindHoverExit(next);
       next.setAttribute('allow',f.getAttribute('allow')||'clipboard-read; clipboard-write');
       next.addEventListener('load',()=>{if(pendingFrame===next){pendingLoaded=true;childCommand('quiet-loading-dom');finishSeamlessReload();}else if(f===next){navigatingAt=Date.now();readyAt=0;fit();}});
       pendingFrame=next;pendingLoaded=false;pendingReady=false;pendingTitle=null;pendingPageUrl=null;pendingAddressNavigation=addressNavigation;
@@ -1802,6 +1803,7 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
   session.disposed = true;
   stopPhpPreview(session);
   previewSessions.delete(session.id);
+  if(!extensionShuttingDown&&preserveDm)for(const [panel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,null);
   forgetFreshPreview(session.entryHtml);
   void persistOpenPreviewFiles();
 
@@ -1843,7 +1845,7 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
 
 async function stopAllPreviews(disposePanels = true) {
   for(const idle of [...idleDmSessions]){if(!disposePanels&&idle.detached)releaseDmBinding(idle,idle.detached);else closeDetachedController(idle);}
-  for(const [panel,record] of pendingDmRestores){clearTimeout(record.timer);record.dispose?.dispose?.();pendingDmRestores.delete(panel);if(disposePanels)try{panel.dispose();}catch(_){}}
+  for(const [panel,record] of pendingDmRestores){clearDmRestore(panel,record);if(disposePanels)try{panel.dispose();}catch(_){}}
   const sessions = [...previewSessions.values()];
   for (const session of sessions) await closePreviewSession(session, disposePanels);
 }
@@ -1859,25 +1861,45 @@ function dmSaveLayout(layout,session){const ctx=typeof extensionContext!=='undef
 // Restored native tabs may arrive in either order. Never open a closed preview
 // just because its controller was restored; wait for its own serializer.
 const pendingDmRestores=new Map();
+function clearDmRestore(panel,record){
+  if(pendingDmRestores.get(panel)!==record)return false;
+  pendingDmRestores.delete(panel);clearTimeout(record.timer);record.dispose?.dispose?.();record.message?.dispose?.();return true;
+}
 function finishDmRestore(panel,record,session){
-  if(pendingDmRestores.get(panel)!==record)return;
-  pendingDmRestores.delete(panel);clearTimeout(record.timer);record.dispose?.dispose?.();
+  if(!clearDmRestore(panel,record)||extensionShuttingDown)return;
   if(!session||session.disposed||session.detached||!session.restoredFromSerializer){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
-  void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(()=>{idleDmSessions.delete(session);});
+  // Reuse the native panel, never reveal or create a new group at startup.
+  void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(error=>{
+    idleDmSessions.delete(session);
+    if(session.detached?.panel===panel)releaseDmBinding(session,session.detached);
+    try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Recharge VS Code.');}catch(_){}
+  });
 }
 function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 async function restoreDetachedPanel(panel,state){
-  if(!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
+  if(extensionShuttingDown||!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
-  if(!vscode.workspace.isTrusted){panel.webview.html='<p>VWB DM : espace de travail non approuvé.</p>';return;}
-  const raw=state?.vwbDm,entry=raw?.version===1&&typeof raw.entry==='string'&&/\.(?:html?|php)$/i.test(raw.entry)?raw.entry:'';
-  const record={entry,layout:dmSafeLayout(raw?.layout),native:raw?.native!==false,timer:null,dispose:null};
-  pendingDmRestores.set(panel,record);record.dispose=panel.onDidDispose(()=>{clearTimeout(record.timer);pendingDmRestores.delete(panel);});
+  const raw=state?.vwbDm;
+  if(raw?.version!==1){try{panel.dispose();}catch(_){}return;}
+  const entry=restorableEntry(raw.entry),layout=dmSafeLayout(raw.layout),native=raw.native!==false;
+  const saved={version:1,entry,layout,native};
+  if(!vscode.workspace.isTrusted){panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;}
+  const record={entry,layout,native,state:saved,timer:null,dispose:null,message:null};
+  pendingDmRestores.set(panel,record);
+  record.dispose=panel.onDidDispose(()=>clearDmRestore(panel,record));
+  record.message=panel.webview.onDidReceiveMessage(m=>{if(m?.type==='restore-idle'&&panel.active)finishDmRestore(panel,record,null);});
   const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
-  if(session||!entry){finishDmRestore(panel,record,session);return;}
-  // Leave native tab in place during async restoration. No focus or split.
-  panel.webview.html='<p style="font:14px system-ui;padding:20px">VWB DM · restauration de l’aperçu…</p>';
-  record.timer=setTimeout(()=>finishDmRestore(panel,record,null),10000);
+  if(session||!restorableFile(entry)){finishDmRestore(panel,record,session);return;}
+  // VS Code can defer deserializing background tabs. Do not lose the saved
+  // association just because a preview is hidden or PHP is slow to start.
+  panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · restauration de '+path.basename(entry)+'…',true);
+  record.timer=setTimeout(()=>{
+    if(pendingDmRestores.get(panel)!==record||extensionShuttingDown)return;
+    const groups=vscode.window.tabGroups?.all;
+    const hasPreview=groups?.some(g=>g.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.preview'));
+    if(groups&&!hasPreview&&!previewOpeningByFile.has(previewFileKey(entry))){finishDmRestore(panel,record,null);return;}
+    try{panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · en attente de '+path.basename(entry)+'. Active son onglet VWB pour terminer la reconnexion, ou utilise DM sans aperçu.',true);}catch(_){}
+  },15000);
 }
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
@@ -1928,7 +1950,7 @@ function acceptDetachedSnapshot(session,message){
   const s=message.snapshot;
   if(typeof s.document!=='string'||!/^[a-f0-9]{32}$/.test(s.document)||!Number.isSafeInteger(s.selection)||s.selection<0)return;
   // Only data, never HTML or executable commands, and never page input values.
-  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',available:s.available===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
+  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',phpInternalSource:s.phpInternalSource===true,phpDockerOffline:s.phpDockerOffline===true,available:s.available===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
   const keys=dm.native&&s.values&&typeof s.values==='object'?Object.keys(s.values).filter(k=>/^[a-z][a-z0-9-]{0,80}$/.test(k)).slice(0,1000):detachedProperties;
   for(const key of keys){const value=s.values?.[key];if(value&&typeof value.value==='string'){safe.values[key]={value:value.value.slice(0,512),active:value.active===true};if(dm.native){safe.values[key].authored=typeof value.authored==='string'?value.authored.slice(0,512):'';safe.values[key].priority=value.priority==='important'?'important':'';}}}
   if(dm.native){
@@ -2488,7 +2510,7 @@ function detachedMirrorHtml(session){
   const nonce=crypto.randomBytes(16).toString('base64');
   // CSS comes only from the installed extension, not from the inspected document.
   const css=JSON.stringify(overlayCss()).replace(/</g,'\\u003c');
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;z-index:2;top:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box}#dmstatus{box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#dmshow[hidden]{display:none}#stage{position:absolute;inset:76px 0 0;overflow:hidden}#projection{position:absolute;border:0;transform-origin:top left;background:transparent}#projection.waiting{visibility:hidden}</style></head><body><div id="dmbar"><span id="dmstatus" role="status">DM V2 · connexion à l’interface VWB…</span><div id="dmactions"><button id="dmclose">Désactiver le DM · Rattacher</button> <button id="dmreveal">Afficher l’aperçu dans VS Code</button> <button id="dmshow" hidden>Afficher VWB</button></div></div><div id="stage"><iframe id="projection" class="waiting" title="Interface originale de Visual Web Builder"></iframe></div><script nonce="${nonce}">(${detachedMirrorClient.toString()})(${css},${vwbBrandHoverPaint.toString()},${vwbGripMarkerMath.toString()},${vwbDockLayoutDecision.toString()},${vwbHeaderLayoutMetrics.toString()},${vwbBrandAnimationEngine.toString()},${JSON.stringify({version:1,entry:session?.entryHtml||"",native:false,layout:{}}).replace(/</g,"\\u003c")});</script></body></html>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;z-index:2;top:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box}#dmstatus{box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#dmshow[hidden]{display:none}#stage{position:absolute;inset:76px 0 0;overflow:hidden}#projection{position:absolute;border:0;transform-origin:top left;background:transparent}#projection.waiting{visibility:hidden}</style></head><body><div id="dmbar"><span id="dmstatus" role="status">DM V2 · connexion à l’interface VWB…</span><div id="dmactions"><button id="dmclose">Désactiver le DM · Rattacher</button> <button id="dmreveal">Afficher l’aperçu dans VS Code</button> <button id="dmshow" hidden>Afficher VWB</button></div></div><div id="stage"><iframe id="projection" tabindex="-1" class="waiting" title="Interface originale de Visual Web Builder"></iframe></div><script nonce="${nonce}">(${detachedMirrorClient.toString()})(${css},${vwbBrandHoverPaint.toString()},${vwbGripMarkerMath.toString()},${vwbDockLayoutDecision.toString()},${vwbHeaderLayoutMetrics.toString()},${vwbBrandAnimationEngine.toString()},${JSON.stringify({version:1,entry:session?.entryHtml||"",native:false,layout:{}}).replace(/</g,"\\u003c")});</script></body></html>`;
 }
 function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics,brandEngineFactory,persisted=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
@@ -2640,7 +2662,7 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
       if(type==='pointerover'||type==='pointerout')queueAvatar();
     },true);
     for(const type of ['input','change'])shadow.addEventListener(type,e=>{const el=target(e);if(!el||!el.matches('input,textarea,select')||['checkbox','radio','file','password'].includes(el.type))return;if(type==='input')dirty.set(el,Date.now());else dirty.delete(el);send(el,type,{value:el.value,checked:el.checked});},true);
-    for(const type of ['keydown','keyup'])shadow.addEventListener(type,e=>{const el=target(e)||shadow.getElementById('__vwb_root');if(!el)return;if(e.key==='Enter'&&el.matches('input:not([type=button]):not([type=checkbox]),textarea')&&type==='keydown'&&!el.readOnly&&el.dataset.prop&&dirty.has(el)){dirty.delete(el);send(el,'change',{value:el.value});}send(el,type,{key:e.key,code:e.code,ctrl:e.ctrlKey,shift:e.shiftKey,alt:e.altKey,meta:e.metaKey,repeat:e.repeat});},true);
+    for(const type of ['keydown','keyup'])shadow.addEventListener(type,e=>{if(e.key==='Tab')return;const el=target(e)||shadow.getElementById('__vwb_root');if(!el)return;if(e.key==='Enter'&&el.matches('input:not([type=button]):not([type=checkbox]),textarea')&&type==='keydown'&&!el.readOnly&&el.dataset.prop&&dirty.has(el)){dirty.delete(el);send(el,'change',{value:el.value});}send(el,type,{key:e.key,code:e.code,ctrl:e.ctrlKey,shift:e.shiftKey,alt:e.altKey,meta:e.metaKey,repeat:e.repeat});},true);
     for(const type of ['focus','blur'])shadow.addEventListener(type,e=>{const el=target(e);if(el)send(el,type);},true);
     shadow.addEventListener('scroll',e=>{const el=target(e);if(el){const old=records.get(nodeKeys.get(el))?.scroll||[0,0];if(Math.abs(el.scrollLeft-old[0])>1||Math.abs(el.scrollTop-old[1])>1)send(el,'scroll',{sx:el.scrollLeft,sy:el.scrollTop});}},true);
     shadow.addEventListener('lostpointercapture',e=>{if(gesture&&e.pointerId===gesture.id){if(gesture.local)finishGeometry({type:'pointercancel'},coords(e));else{send(gesture.el,'pointercancel',coords(e));gesture=null;}}},true);
@@ -2688,7 +2710,7 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
         return n;
       }
       const roots=u.roots.map(make).filter(Boolean);let at=shadow.firstChild?.nextSibling;for(const n of roots){if(n!==at)shadow.insertBefore(n,at||null);at=n.nextSibling;}while(at){const gone=at;at=at.nextSibling;gone.remove();}records=next;
-      if(u.focus&&u.focus!==focusKey){const n=records.get(u.focus)?.node;if(n&&n.matches('input,textarea,select'))try{n.focus({preventScroll:true});}catch(_){}}
+      if(doc.hasFocus()&&u.focus&&u.focus!==focusKey){const n=records.get(u.focus)?.node;if(n&&n.matches('input,textarea,select'))try{n.focus({preventScroll:true});}catch(_){}}
       focusKey=u.focus||0;document.getElementById('dmshow').hidden=!u.hidden;fit();localLayout();clampFabLocal();positionLocalTips();animatePanel(beforePanel);syncLocalBrand();queueAvatar();frame.classList.remove('waiting');status.textContent='DM V2 · interface détachée · connecté';
       if(priorBrand?.isConnected&&!priorBrand.classList.contains('__vwb_developer_title')){priorBrand.classList.add('__vwb_brand_hover');paintBrand(brandParts(priorBrand),priorBrand,brandX,performance.now(),reduced());}else if(priorBrand)endLocalBrand();
       if(priorGrip){gripPoint=priorGrip;if(!gripFrame)gripFrame=raf(gripTick);}
@@ -2703,11 +2725,11 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
 // This UI never fetches the site, never replays input events, and never receives page HTML.
 function detachedNativeHtml(session){
   const nonce=crypto.randomBytes(16).toString('base64');
-  const conf={...clientConfiguration(),detachedNative:true,detachedIdle:!!session.dmIdle,phpPreview:!!session.phpMode,dmLayout:session.detached?.layout||dmLayoutState(session),globalDrawerHeight:undefined};
+  const conf={...clientConfiguration(),detachedNative:true,detachedIdle:!!session.dmIdle,phpPreview:!!session.phpMode,phpInternalSource:!!session.phpInternalSource,phpDockerOffline:!!session.phpDockerOffline,dmLayout:session.detached?.layout||dmLayoutState(session),globalDrawerHeight:undefined};
   const code=session.dmIdle?'':clientScript(conf).replace(/<\/script/gi,'<\\/script');
   const inner='<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>html,body{height:100%;margin:0;overflow:hidden;background:#181e26}</style><style id="__vwb_overlay_styles">'+overlayCss()+'</style></head><body><script nonce="'+nonce+'">'+code+'</script></body></html>';
   const payload=JSON.stringify(session.dmIdle?'':inner).replace(/</g,'\\u003c');
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px)}#dmbar,#dmbar *{-webkit-user-select:none;user-select:none}#dmstatus{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#stage{position:absolute;inset:0;overflow:hidden}#projection{width:100%;height:100%;border:0;display:block}#dmchooser,#dmnotice{position:absolute;z-index:4;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));box-sizing:border-box;background:rgba(18,21,26,.98);border:1px solid #46505d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:8px;color:#dce7f3;box-shadow:0 6px 24px #0005}#dmchooser{padding:10px;max-height:calc(100% - 100px);overflow:auto;opacity:0;translate:0 6px;transition:opacity .17s ease,translate .17s cubic-bezier(.16,1,.3,1);user-select:none}#dmchooser.open{opacity:1;translate:0 0}#dmchooser:not(.open){pointer-events:none}#dmchooser.open .item{animation:dmRowIn .16s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--dm-row-delay,0ms)}@keyframes dmRowIn{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}#dmchooser .item:not(.current){cursor:pointer;border-radius:5px;transition:background .12s ease}#dmchooser .item:not(.current):hover,#dmchooser .item:not(.current):focus-within{background:#2b3c51}#dmchooser .row-hit{display:grid;gap:4px;text-align:left;width:100%;background:transparent;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer}#dmchooser .row-hit:focus-visible{outline:2px solid #79b4ff;outline-offset:3px}#dmchooser .row-action{font-size:11px;color:#a6cfff}#dmchooser .controls button:hover{background:#42536a}@media(prefers-reduced-motion:reduce){#dmchooser{transition:none}#dmchooser.open .item{animation:none}}#dmchooser[hidden],#dmnotice[hidden]{display:none}#dmchooser .heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#dmchooser .item{padding:8px;border-top:1px solid #3c495c;display:grid;gap:4px}#dmchooser .item.current{background:#26364b;border-radius:5px}#dmchooser .detail{font-size:11px;color:#aab8ca;overflow-wrap:anywhere}#dmchooser .controls{display:flex;flex-wrap:wrap;gap:4px}#dmnotice{padding:10px;text-align:center;pointer-events:none;transition:opacity .15s,translate .15s}#dmnotice.fading{opacity:0;translate:0 4px}#dmchooser:not([hidden]){display:flex;flex-direction:column;overflow:hidden}#dmrows{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}#dmchooser .heading{gap:8px;flex-shrink:0}#dmcount{font-size:11px;color:#aab8ca;margin-left:auto}#dmfilters{display:grid;gap:7px;margin-bottom:8px;flex-shrink:0}#dmsearch{min-width:0;width:100%;box-sizing:border-box;font:inherit;color:#e1e7ef;background:#141c27;border:1px solid #536173;border-radius:5px;padding:7px 9px;user-select:text;-webkit-user-select:text}#dmsearch:focus{outline:1px solid #79b4ff;outline-offset:1px}#dmfilterbuttons{display:flex;gap:4px}#dmfilterbuttons button[aria-pressed=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}#dmchooser .section{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#aab8ca;padding:9px 5px 5px}#dmchooser .row-title{display:flex;gap:7px;align-items:flex-start}#dmchooser .row-title strong{min-width:0;overflow-wrap:anywhere}#dmchooser .file-type{font-size:10px;border-radius:4px;padding:2px 5px;background:#423225;color:#f4c299;flex:none}#dmchooser .file-type.php{background:#382c4b;color:#dac6ff}#dmchooser .empty{color:#aab8ca;padding:12px 5px;text-align:center}#dmbar{box-sizing:border-box;z-index:3;gap:0;pointer-events:none}#dmbarcontent{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;background:#202936;border:1px solid #536173;border-radius:8px;padding:5px;box-shadow:0 6px 24px #0005;pointer-events:auto;opacity:1;translate:0 0;transition:opacity .18s ease,translate .22s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-collapsed{top:3px}#dmbar.dm-collapsed #dmbarcontent{display:none}#dmbar.dm-preparing #dmbarcontent,#dmbar.dm-closing #dmbarcontent{opacity:0;translate:0 -14px;pointer-events:none}#dmbar.dm-preparing #dmbarcontent *,#dmbar.dm-closing #dmbarcontent *{pointer-events:none}#dmtrigger{display:none;box-sizing:border-box;width:44px;height:26px;padding:0;align-items:center;justify-content:center;color:#a6cfff;background:#202936d9;pointer-events:auto;transition:background .15s ease,color .15s ease}#dmtrigger svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}#dmtrigger:hover,#dmtrigger:focus-visible{background:#344054;color:#e1efff}#dmbar.dm-collapsed #dmtrigger{display:flex}#dmbar.dm-preparing #dmtrigger{display:flex;position:absolute;top:-5px;left:50%;transform:translateX(-50%);z-index:1}#dmpin{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px;min-height:20px;padding:2px 8px;border:1px solid #536173;border-radius:0 0 5px 5px;background:#202936;color:#a6cfff;font-size:10px;opacity:0;translate:0 3px;pointer-events:none;transition:opacity .15s ease,translate .15s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-hover:not(.dm-preparing):not(.dm-closing):not(.dm-collapsed) #dmpin,#dmbar:not(.dm-preparing):not(.dm-closing) #dmpin:focus-visible,#dmbar:not(.dm-preparing):not(.dm-closing) #dmbarcontent:has(:focus-visible) #dmpin{opacity:1;translate:0 0;pointer-events:auto}#dmpin:hover{background:#344054}#dmpin svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#dmpin[aria-pressed=false] svg{transform:rotate(45deg)}@media(prefers-reduced-motion:reduce){#dmbarcontent,#dmpin{transition:none}}#dmchooser .item{position:relative}#dmchooser .item.closable{padding-right:39px}#dmchooser .row-close{position:absolute;right:7px;top:7px;width:25px;height:25px;display:grid;place-items:center;padding:0;background:#29384b;border-color:#536173}#dmchooser .row-close:hover{color:#ffb1b1;border-color:#bd7575}#dmchooser .row-close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}#dmrowtip{position:fixed;z-index:6;pointer-events:none;max-width:calc(100vw - 16px);padding:9px 11px;border-radius:9px;border:1px solid #526d90;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985));color:#ebf5ff;box-shadow:0 13px 38px #0008,inset 0 1px 0 #ffffff12;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;opacity:0;visibility:hidden;transform:translateY(5px) scale(.98);transition:opacity .17s ease,transform .17s ease,visibility .17s;backdrop-filter:blur(14px)}#dmrowtip.show{opacity:1;visibility:visible;transform:translateY(0) scale(1)}@media(prefers-reduced-motion:reduce){#dmrowtip{transition:none}}#dmactions>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;transition:background .16s ease,border-color .16s ease,color .16s ease}#dmactions>button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}#dmactions>button .dm-icon-motion{transform-box:fill-box;transform-origin:center;transition:transform .22s cubic-bezier(.22,.8,.25,1)}#dmactions>button:not(:disabled):is(:hover,:focus-visible){background:#42536a;border-color:#789ac0;color:#e5f1ff}#dmclose:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translate(-1.8px,1.8px)}#dmreveal:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translateX(2px)}#dmswitch:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:scale(1.3)}#dmswitch[aria-expanded=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}@media(prefers-reduced-motion:reduce){#dmactions>button,#dmactions>button .dm-icon-motion{transition:none}#dmactions>button .dm-icon-motion{transform:none!important}}button:disabled{opacity:.45;cursor:default}body.dm-idle #stage,body.dm-idle #dmclose,body.dm-idle #dmreveal,body.dm-idle #dmpin,body.dm-idle #dmtrigger{display:none!important}body.dm-idle #dmactions{justify-content:center}</style></head><body${session.dmIdle?' class="dm-idle"':''}><div id="dmbar" data-vscode-context='{"preventDefaultContextMenuItems":true}'><button id="dmtrigger" type="button" aria-label="Afficher le bandeau DM" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7 8-7M4 11l8 7 8-7"/></svg></button><div id="dmbarcontent"><span id="dmstatus" role="status">DM V3 · moteur original · expérimental</span><div id="dmactions"><button id="dmclose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path class="dm-icon-motion" d="M21 3l-9 9M12 6v6h6"/></svg><span>Rattacher</span></button><button id="dmreveal" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path class="dm-icon-motion" d="M9 10.5h6M12.5 8l2.5 2.5-2.5 2.5"/></svg><span>Afficher l’aperçu dans VS Code</span></button><button id="dmswitch" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h4M3 7v12"/><path class="dm-icon-motion" d="m10 11-2 2 2 2m4-4 2 2-2 2"/></svg><span>Fichiers web</span></button></div><button id="dmpin" type="button" aria-pressed="true" title="Épingler ou masquer automatiquement le bandeau DM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3H8l1 7-3 3v2h12v-2l-3-3 1-7M12 15v6"/></svg><span>Épinglé</span></button></div></div><div id="dmchooser" data-vscode-context='{"preventDefaultContextMenuItems":true}' hidden inert><div class="heading"><strong>Fichiers web ouverts</strong><span id="dmcount" aria-live="polite"></span><button id="dmchooserclose" aria-label="Fermer">×</button></div><div id="dmfilters"><input id="dmsearch" data-vscode-context='{"preventDefaultContextMenuItems":false}' type="search" placeholder="Rechercher un titre, un fichier…" aria-label="Rechercher un fichier web" autocomplete="off" spellcheck="false"><div id="dmfilterbuttons" role="group" aria-label="Type de fichier"><button data-kind="all" aria-pressed="true">Tous</button><button data-kind="HTML" aria-pressed="false">HTML</button><button data-kind="PHP" aria-pressed="false">PHP</button></div></div><div id="dmrows"></div></div><div id="dmnotice" role="status" aria-live="polite" hidden></div><div id="stage"><iframe id="projection" title="Moteur original VWB"></iframe></div><script nonce="${nonce}">(${detachedNativeShell.toString()})(${payload},${!!session.dmIdle},${JSON.stringify({version:1,entry:session.dmIdle?"":session.entryHtml||"",layout:session.detached?.layout||{}}).replace(/</g,"\\u003c")},(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()}),(${require(path.join(__dirname,'..','src/extension/settings-center.js')).mountSettingsCenter.toString()}));</script></body></html>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px)}#dmbar,#dmbar *{-webkit-user-select:none;user-select:none}#dmstatus{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#stage{position:absolute;inset:0;overflow:hidden}#projection{width:100%;height:100%;border:0;display:block}#dmchooser,#dmnotice{position:absolute;z-index:4;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));box-sizing:border-box;background:rgba(18,21,26,.98);border:1px solid #46505d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:8px;color:#dce7f3;box-shadow:0 6px 24px #0005}#dmchooser{padding:10px;max-height:calc(100% - 100px);overflow:auto;opacity:0;translate:0 6px;transition:opacity .17s ease,translate .17s cubic-bezier(.16,1,.3,1);user-select:none}#dmchooser.open{opacity:1;translate:0 0}#dmchooser:not(.open){pointer-events:none}#dmchooser.open .item{animation:dmRowIn .16s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--dm-row-delay,0ms)}@keyframes dmRowIn{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}#dmchooser .item:not(.current){cursor:pointer;border-radius:5px;transition:background .12s ease}#dmchooser .item:not(.current):hover,#dmchooser .item:not(.current):focus-within{background:#2b3c51}#dmchooser .row-hit{display:grid;gap:4px;text-align:left;width:100%;background:transparent;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer}#dmchooser .row-hit:focus-visible{outline:2px solid #79b4ff;outline-offset:3px}#dmchooser .row-action{font-size:11px;color:#a6cfff}#dmchooser .controls button:hover{background:#42536a}@media(prefers-reduced-motion:reduce){#dmchooser{transition:none}#dmchooser.open .item{animation:none}}#dmchooser[hidden],#dmnotice[hidden]{display:none}#dmchooser .heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#dmchooser .item{padding:8px;border-top:1px solid #3c495c;display:grid;gap:4px}#dmchooser .item.current{background:#26364b;border-radius:5px}#dmchooser .detail{font-size:11px;color:#aab8ca;overflow-wrap:anywhere}#dmchooser .controls{display:flex;flex-wrap:wrap;gap:4px}#dmnotice{padding:10px;text-align:center;pointer-events:none;transition:opacity .15s,translate .15s}#dmnotice.fading{opacity:0;translate:0 4px}#dmchooser:not([hidden]){display:flex;flex-direction:column;overflow:hidden}#dmrows{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}#dmchooser .heading{gap:8px;flex-shrink:0}#dmcount{font-size:11px;color:#aab8ca;margin-left:auto}#dmfilters{display:grid;gap:7px;margin-bottom:8px;flex-shrink:0}#dmsearch{min-width:0;width:100%;box-sizing:border-box;font:inherit;color:#e1e7ef;background:#141c27;border:1px solid #536173;border-radius:5px;padding:7px 9px;user-select:text;-webkit-user-select:text}#dmsearch:focus{outline:1px solid #79b4ff;outline-offset:1px}#dmfilterbuttons{display:flex;gap:4px}#dmfilterbuttons button[aria-pressed=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}#dmchooser .section{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#aab8ca;padding:9px 5px 5px}#dmchooser .row-title{display:flex;gap:7px;align-items:flex-start}#dmchooser .row-title strong{min-width:0;overflow-wrap:anywhere}#dmchooser .file-type{font-size:10px;border-radius:4px;padding:2px 5px;background:#423225;color:#f4c299;flex:none}#dmchooser .file-type.php{background:#382c4b;color:#dac6ff}#dmchooser .empty{color:#aab8ca;padding:12px 5px;text-align:center}#dmbar{box-sizing:border-box;z-index:3;gap:0;pointer-events:none}#dmbarcontent{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;background:#202936;border:1px solid #536173;border-radius:8px;padding:5px;box-shadow:0 6px 24px #0005;pointer-events:auto;opacity:1;translate:0 0;transition:opacity .18s ease,translate .22s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-collapsed{top:3px}#dmbar.dm-collapsed #dmbarcontent{display:none}#dmbar.dm-preparing #dmbarcontent,#dmbar.dm-closing #dmbarcontent{opacity:0;translate:0 -14px;pointer-events:none}#dmbar.dm-preparing #dmbarcontent *,#dmbar.dm-closing #dmbarcontent *{pointer-events:none}#dmtrigger{display:none;box-sizing:border-box;width:44px;height:26px;padding:0;align-items:center;justify-content:center;color:#a6cfff;background:#202936d9;pointer-events:auto;transition:background .15s ease,color .15s ease}#dmtrigger svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}#dmtrigger:hover,#dmtrigger:focus-visible{background:#344054;color:#e1efff}#dmbar.dm-collapsed #dmtrigger{display:flex}#dmbar.dm-preparing #dmtrigger{display:flex;position:absolute;top:-5px;left:50%;transform:translateX(-50%);z-index:1}#dmpin{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px;min-height:20px;padding:2px 8px;border:1px solid #536173;border-radius:0 0 5px 5px;background:#202936;color:#a6cfff;font-size:10px;opacity:0;translate:0 3px;pointer-events:none;transition:opacity .15s ease,translate .15s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-hover:not(.dm-preparing):not(.dm-closing):not(.dm-collapsed) #dmpin,#dmbar:not(.dm-preparing):not(.dm-closing) #dmpin:focus-visible,#dmbar:not(.dm-preparing):not(.dm-closing) #dmbarcontent:has(:focus-visible) #dmpin{opacity:1;translate:0 0;pointer-events:auto}#dmpin:hover{background:#344054}#dmpin svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#dmpin[aria-pressed=false] svg{transform:rotate(45deg)}@media(prefers-reduced-motion:reduce){#dmbarcontent,#dmpin{transition:none}}#dmchooser .item{position:relative}#dmchooser .item.closable{padding-right:39px}#dmchooser .row-close{position:absolute;right:7px;top:7px;width:25px;height:25px;display:grid;place-items:center;padding:0;background:#29384b;border-color:#536173}#dmchooser .row-close:hover{color:#ffb1b1;border-color:#bd7575}#dmchooser .row-close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}#dmrowtip{position:fixed;z-index:6;pointer-events:none;max-width:calc(100vw - 16px);padding:9px 11px;border-radius:9px;border:1px solid #526d90;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985));color:#ebf5ff;box-shadow:0 13px 38px #0008,inset 0 1px 0 #ffffff12;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;opacity:0;visibility:hidden;transform:translateY(5px) scale(.98);transition:opacity .17s ease,transform .17s ease,visibility .17s;backdrop-filter:blur(14px)}#dmrowtip.show{opacity:1;visibility:visible;transform:translateY(0) scale(1)}@media(prefers-reduced-motion:reduce){#dmrowtip{transition:none}}#dmactions>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;transition:background .16s ease,border-color .16s ease,color .16s ease}#dmactions>button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}#dmactions>button .dm-icon-motion{transform-box:fill-box;transform-origin:center;transition:transform .22s cubic-bezier(.22,.8,.25,1)}#dmactions>button:not(:disabled):is(:hover,:focus-visible){background:#42536a;border-color:#789ac0;color:#e5f1ff}#dmclose:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translate(-1.8px,1.8px)}#dmreveal:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translateX(2px)}#dmswitch:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:scale(1.3)}#dmswitch[aria-expanded=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}@media(prefers-reduced-motion:reduce){#dmactions>button,#dmactions>button .dm-icon-motion{transition:none}#dmactions>button .dm-icon-motion{transform:none!important}}button:disabled{opacity:.45;cursor:default}body.dm-idle #stage,body.dm-idle #dmclose,body.dm-idle #dmreveal,body.dm-idle #dmpin,body.dm-idle #dmtrigger{display:none!important}body.dm-idle #dmactions{justify-content:center}</style></head><body${session.dmIdle?' class="dm-idle"':''}><div id="dmbar" data-vscode-context='{"preventDefaultContextMenuItems":true}'><button id="dmtrigger" type="button" aria-label="Afficher le bandeau DM" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7 8-7M4 11l8 7 8-7"/></svg></button><div id="dmbarcontent"><span id="dmstatus" role="status">DM V3 · moteur original · expérimental</span><div id="dmactions"><button id="dmclose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path class="dm-icon-motion" d="M21 3l-9 9M12 6v6h6"/></svg><span>Rattacher</span></button><button id="dmreveal" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path class="dm-icon-motion" d="M9 10.5h6M12.5 8l2.5 2.5-2.5 2.5"/></svg><span>Afficher l’aperçu dans VS Code</span></button><button id="dmswitch" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h4M3 7v12"/><path class="dm-icon-motion" d="m10 11-2 2 2 2m4-4 2 2-2 2"/></svg><span>Fichiers web</span></button></div><button id="dmpin" type="button" aria-pressed="true" title="Épingler ou masquer automatiquement le bandeau DM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3H8l1 7-3 3v2h12v-2l-3-3 1-7M12 15v6"/></svg><span>Épinglé</span></button></div></div><div id="dmchooser" data-vscode-context='{"preventDefaultContextMenuItems":true}' hidden inert><div class="heading"><strong>Fichiers web ouverts</strong><span id="dmcount" aria-live="polite"></span><button id="dmchooserclose" aria-label="Fermer">×</button></div><div id="dmfilters"><input id="dmsearch" data-vscode-context='{"preventDefaultContextMenuItems":false}' type="search" placeholder="Rechercher un titre, un fichier…" aria-label="Rechercher un fichier web" autocomplete="off" spellcheck="false"><div id="dmfilterbuttons" role="group" aria-label="Type de fichier"><button data-kind="all" aria-pressed="true">Tous</button><button data-kind="HTML" aria-pressed="false">HTML</button><button data-kind="PHP" aria-pressed="false">PHP</button></div></div><div id="dmrows"></div></div><div id="dmnotice" role="status" aria-live="polite" hidden></div><div id="stage"><iframe id="projection" tabindex="-1" title="Moteur original VWB"></iframe></div><script nonce="${nonce}">(${detachedNativeShell.toString()})(${payload},${!!session.dmIdle},${JSON.stringify({version:1,entry:session.dmIdle?"":session.entryHtml||"",layout:session.detached?.layout||{}}).replace(/</g,"\\u003c")},(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()}),(${require(path.join(__dirname,'..','src/extension/settings-center.js')).mountSettingsCenter.toString()}));</script></body></html>`;
 }
 function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=null,mountSettingsCenter=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),bar=document.getElementById('dmbar'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
@@ -2979,8 +3001,8 @@ function phpGatewayRequest(backend, pathname, headers={}, method='GET', body) {
   });
 }
 // Existing development server: fixed loopback target, no shell, no credentials in logs.
-function dockerCommand(args,cwd){return new Promise((resolve,reject)=>phpChildProcess.execFile(process.platform==='darwin'?(['/usr/local/bin/docker','/opt/homebrew/bin/docker','/Applications/Docker.app/Contents/Resources/bin/docker'].find(p=>fs.existsSync(p))||'docker'):'docker',args,{cwd,timeout:6000,maxBuffer:4*1024*1024,windowsHide:true},(err,stdout)=>err?reject(new Error('Docker Compose indisponible. Vérifie Docker Desktop et le projet.')):resolve(stdout)));}
-function composeRows(output){const value=String(output).trim();if(!value)return [];try{const parsed=JSON.parse(value);return Array.isArray(parsed)?parsed:[parsed];}catch(_){return value.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));}}
+const { dockerCommand, dockerComposeRows } = require('../src/server/docker-preview');
+const { staticPhpMarkup, offlineFile } = require('../src/server/docker-offline-preview');
 function localServerPort(value){const u=new URL(value);if(u.protocol!=='http:'||!['127.0.0.1','localhost'].includes(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw new Error('Serveur PHP existant : utilise une URL HTTP locale, ex. http://127.0.0.1:8000.');return Number(u.port||80);}
 // A runtime document root is a container path, never a host path or a shell command.
 function dockerDocumentRootPath(value){
@@ -3013,9 +3035,10 @@ async function existingPhpBackend(session,run=dockerCommand){
  let dir=path.dirname(entry),compose='';
  while(isInside(workspace,dir)){compose=['compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'].map(n=>path.join(dir,n)).find(n=>fs.existsSync(n));if(compose||dir===workspace)break;dir=path.dirname(dir);}
  if(!compose)return null;
+ session.phpDockerRequired=true;
  const projectFallback=sibling&&isInside(dir,sibling.project)?sibling:null;
  let recognizedPrivateRoot=false;
- const rows=composeRows(await run(['compose','-f',compose,'ps','--format','json'],dir));const candidates=[];
+ const rows=await dockerComposeRows(run,compose,dir);const candidates=[];
  for(const row of rows){
   if(row.State!=='running'||!row.ID)continue;
   const ports=(row.Publishers||[]).filter(p=>p.Protocol==='tcp'&&[80,8000,8080].includes(Number(p.TargetPort))&&Number(p.PublishedPort)>0&&['0.0.0.0','127.0.0.1','::',''].includes(p.URL||''));
@@ -3024,7 +3047,7 @@ async function existingPhpBackend(session,run=dockerCommand){
   const mounts=[];
   for(const mount of info){
    const destination=dockerDocumentRootPath(mount.Destination);
-   if(mount.Type!=='bind'||!['/var/www/html','/var/www/html/public','/app/public'].includes(destination))continue;
+   if(mount.Type!=='bind'||!destination||destination==='/')continue;
    let source;try{source=fs.realpathSync(mount.Source);}catch(_){continue;}
    // A direct public bind need not contain the private PHP source file.
    if(isInside(workspace,source)&&(isInside(source,entry)||projectFallback&&isInside(source,projectFallback.root)))mounts.push({source,destination});
@@ -3034,7 +3057,9 @@ async function existingPhpBackend(session,run=dockerCommand){
   for(const {source,destination} of mounts){
    // Retain a public directory already inferred locally if probing Apache fails.
    let webRoot=configured?inferred:(isInside(source,inferred)?inferred:source);
-   if(detected){
+   const standardMount=['/var/www/html','/var/www/html/public','/app/public'].includes(destination);
+   if(!standardMount&&!configured&&(!detected||!(detected.root===destination||detected.root.startsWith(destination+'/'))))continue;
+   if(detected&&!configured){
     const root=detected.root;
     if(root===destination||root.startsWith(destination+'/')){
      try{
@@ -3076,7 +3101,12 @@ async function startPhpPreview(session) {
   if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
   const sibling=phpSiblingPublicEntry(session.entryHtml,session.rootDir);
   if(sibling){session.phpInternalSource=true;session.phpDocumentRoot=sibling.root;return;}
-  const existing=await existingPhpBackend(session);
+  let existing;
+  try{existing=await existingPhpBackend(session);}catch(error){
+    if(!session.phpDockerRequired)throw error;
+    session.phpDocumentRoot=phpDocumentRoot(session.entryHtml,session.rootDir);
+    enterDockerOffline(session,error);return;
+  }
   if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml)){session.phpInternalSource=true;session.phpDocumentRoot=existing.webRoot;return;}
   session.phpDocumentRoot=existing?.webRoot||phpDocumentRoot(session.entryHtml,session.rootDir);
   if(existing){session.phpBackend=existing;return;}
@@ -3196,6 +3226,55 @@ function phpPreviewRequestCookie(header,session){
   }
   return pairs.join('; ');
 }
+function enterDockerOffline(session,error){
+  session.phpBackend=null;
+  session.phpDockerOffline=String(error?.message||error||'Docker indisponible').slice(0,400);
+  session.phpDockerRetryAt=0;session.phpDockerOfflineOpened=false;
+}
+function retryDockerOffline(session){
+  if(!session.phpDockerOffline||session.disposed||extensionShuttingDown)return;
+  if(!session.phpDockerOfflineOpened){session.phpDockerOfflineOpened=true;return;}
+  if(session.phpDockerRetry||Date.now()<(session.phpDockerRetryAt||0))return;
+  session.phpDockerRetryAt=Date.now()+5000;
+  session.phpDockerRetry=(async()=>{
+    try{
+      const backend=await existingPhpBackend(session);
+      if(session.disposed||extensionShuttingDown||!session.phpDockerOffline||!backend?.docker||backend.previewEntry)return;
+      // Keep the original route valid when recovering in the same webview.
+      if(previewFileKey(backend.webRoot)!==previewFileKey(session.phpDocumentRoot))return;
+      await runInPreviewSession(session,()=>{
+        if(session.disposed||extensionShuttingDown||!session.phpDockerOffline)return;
+        session.phpBackend=backend;session.phpDockerOffline=null;
+        session.phpPageRevision=(session.phpPageRevision||0)+1;changeVersion++;lastWorkspaceChange=null;
+      });
+    }catch(error){if(!session.disposed)session.phpDockerOffline=String(error?.message||error).slice(0,400);}
+    finally{session.phpDockerRetry=null;}
+  })();
+}
+function serveDockerOffline(req,res,session,requestUrl){
+  if(!['GET','HEAD'].includes(req.method))return send(res,503,'text/plain; charset=utf-8','Docker indisponible : les envois au serveur PHP sont suspendus.');
+  const render=(html,status=200)=>send(res,status,'text/html; charset=utf-8',req.method==='HEAD'?'':injectBuilder(html,{phpPreview:true,phpDocker:true,phpDockerOffline:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0},session));
+  const unavailable=()=>render('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Docker indisponible</title></head><body style="font:16px system-ui;padding:20px"><h1>Docker indisponible</h1><p>Le rendu dynamique PHP nécessite Docker. Aucun HTML statique exploitable pour cette page.</p><p>Démarre Docker et les services du projet, puis recharge l’aperçu VWB.</p></body></html>');
+  let resource;
+  try{resource=offlineFile(session.phpDocumentRoot,session.entryHtml,requestUrl.pathname);}catch(_){}
+  const doc=req.headers['sec-fetch-mode']==='navigate'||req.headers['sec-fetch-dest']==='iframe'||/\.(?:php|html?)$/i.test(requestUrl.pathname)||requestUrl.pathname==='/';
+  if(!resource){if(doc){retryDockerOffline(session);return unavailable();}return send(res,404,'text/plain; charset=utf-8','Ressource statique indisponible.');}
+  const {file,ext}=resource;
+  try{
+    if(fs.statSync(file).size>32*1024*1024)return send(res,413,'text/plain; charset=utf-8','Ressource trop volumineuse.');
+    if(['.php','.html','.htm'].includes(ext)){
+      retryDockerOffline(session);
+      if(fs.statSync(file).size>1024*1024)return unavailable();
+      const html=staticPhpMarkup(fs.readFileSync(file,'utf8'));
+      if(!html||!html.trim())return unavailable();
+      return render(html);
+    }
+    const data=fs.readFileSync(file);
+    if(['.css','.js','.mjs','.svg'].includes(ext)&&data.toString('utf8').replace(ext==='.svg'?/^\s*<\?xml\s[^?]*\?>/i:/^$/,'').includes('<?'))return send(res,403,'text/plain; charset=utf-8','Ressource dynamique non disponible hors Docker.');
+    const mime={'.avif':'image/avif','.otf':'font/otf','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.wav':'audio/wav'}[ext]||mimeFor(ext);
+    return send(res,200,mime,req.method==='HEAD'?'':data);
+  }catch(_){return doc?unavailable():send(res,404,'text/plain; charset=utf-8','Ressource statique indisponible.');}
+}
 async function servePhpPreview(req,res,session,requestUrl){
   const injectSessionBuilder=(html,config)=>injectBuilder(html,config,session);
   if(vscode.workspace.isTrusted!==true)return send(res,403,'text/plain; charset=utf-8','Workspace PHP non approuvé.');
@@ -3206,6 +3285,7 @@ async function servePhpPreview(req,res,session,requestUrl){
       return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{phpPreview:true,phpInternalSource:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0}));
     }catch(error){return send(res,404,'text/plain; charset=utf-8','Aperçu PHP interne indisponible.');}
   }
+  if(session.phpDockerOffline)return serveDockerOffline(req,res,session,requestUrl);
   if(!session.phpBackend)return send(res,503,'text/plain; charset=utf-8','Serveur PHP indisponible.');
   if(!['GET','HEAD','POST'].includes(req.method))return send(res,405,'text/plain; charset=utf-8','PHP : méthode HTTP non prise en charge.');
   const relative=decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
@@ -3238,6 +3318,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
   let result;
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(error){
+    if(isDocument&&req.method==='GET'&&session.phpBackend?.docker&&['ECONNREFUSED','ECONNRESET','EHOSTUNREACH','ENETUNREACH'].includes(error?.code)){enterDockerOffline(session,error);return serveDockerOffline(req,res,session,requestUrl);}
     if(isDocument){const reason=error?.message==='Le serveur PHP ne répond pas (15 s).'?'Délai de réponse PHP dépassé (15 s sans activité).':error?.message==='Réponse PHP trop volumineuse (32 Mo).'?'Réponse PHP trop volumineuse (limite 32 Mo).':/^[A-Z_0-9]{2,40}$/.test(error?.code||'')?'Connexion PHP interrompue ('+error.code+').':'Connexion PHP interrompue ou réponse incomplète.';
       session.phpLastDiagnostic={at:new Date().toISOString(),reason};}
     return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP depuis le clic droit (commandes générales VWB) avant de réessayer.');
@@ -3959,6 +4040,7 @@ async function handleRequest(req, res, session) {
 
     const requestUrl = new URL(req.url, `http://127.0.0.1:${serverPort ?? 0}`);
     if(session?.phpMode){
+      if(session.phpDockerOffline&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Docker indisponible : édition et inspection suspendues.'});
       if(session.phpInternalSource&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Aperçu statique PHP interne : aucune modification ni source HTML générée.'});
       if(req.method==='POST' && requestUrl.pathname.startsWith('/__vwb/') && !['/__vwb/ui-state','/__vwb/open-external','/__vwb/open-address','/__vwb/navigation-pages','/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'PHP dev.2 : seules les modifications CSS dédiées sont autorisées.'});
       if(!requestUrl.pathname.startsWith('/__vwb/'))return await servePhpPreview(req,res,session,requestUrl);
@@ -4560,7 +4642,6 @@ async function applyDocumentMutation(filePath, newText, meta = {}, options = {})
     };
   }
 
-  suppressWorkspaceReloadUntil = Date.now() + 1400;
   const edit = new vscode.WorkspaceEdit();
   // Pour l'édition d'un texte JS, ne changer que le caractère ou l'argument
   // nécessaire, afin de préserver la pile native Ctrl+Z de l'éditeur.
@@ -6683,27 +6764,35 @@ function clientScript(config = {}) {
   const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
   function nativePreview(id){if(nativePreviewId===id)return;if(nativeSend(id?'preview-node':'preview-clear',id?{target:id}:{}))nativePreviewId=id;}
   function nativeSend(action,extra={}){if(!nativeState||!nativeState.available||nativeState.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action))return false;window.parent.postMessage({__vwbNativeAction:true,action,document:nativeState.document,selection:nativeState.selection,...extra},'*');return true;}
-  function nativeUnavailable(){notice.textContent='DM V3 expérimental : cette opération nécessite encore le mode classique (ou DM V2).';}
   const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
   const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
   const PHP_PREVIEW = !!CONFIG.phpPreview;
-  // Make naked PHP response text selectable without changing saved sources.
-  function wrapPhpRenderedText(){
-    if(!PHP_PREVIEW||NATIVE_DM||CONFIG.phpInternalSource||!document.body)return;
-    const parents=[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')];
+  // Text directly under body has no selectable element. Chromium also reparents
+  // text after </body> here. Wait until the entire document has been parsed.
+  // Preview-only markers, deliberately no data-vwb-node/source identity.
+  function wrapRenderedText(){
+    if(NATIVE_DM||CONFIG.phpInternalSource||CONFIG.externalReadOnly||CONFIG.externalBrowser||!document.body)return;
+    const parents=PHP_PREVIEW?[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')]:[document.body];
     let count=0;
     for(const parent of parents){
       if(parent!==document.body&&(!parent.children.length||parent.closest('pre,code,textarea,select,script,style,[contenteditable],[data-vwb-ui]')))continue;
+      if(parent.isContentEditable)continue;
       for(const node of Array.from(parent.childNodes)){
         if(count>=2000)return;
         if(node.nodeType!==3||!node.nodeValue.trim())continue;
-        const span=document.createElement('span');span.setAttribute('data-vwb-php-text','rendered');
+        const span=document.createElement(PHP_PREVIEW?'span':'vwb-text');
+        if(PHP_PREVIEW)span.setAttribute('data-vwb-php-text','rendered');
+        else span.setAttribute('data-vwb-html-text','rendered');
         node.parentNode.replaceChild(span,node);span.appendChild(node);count++;
       }
     }
   }
-  if(PHP_PREVIEW&&!NATIVE_DM){if(document.body)wrapPhpRenderedText();else document.addEventListener('DOMContentLoaded',wrapPhpRenderedText,{once:true});}
-  let INSPECT_ONLY = (!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0');
+  if(!NATIVE_DM){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapRenderedText,{once:true});else wrapRenderedText();}
+  function isPreviewText(el){return !!el?.hasAttribute('data-vwb-html-text')||!!el?.hasAttribute('data-vwb-php-text');}
+  function selectionHasPreviewText(){return selectionTargets().some(isPreviewText);}
+  function phpDockerOffline(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDockerOffline:!!CONFIG.phpDockerOffline);}
+  function phpStaticEditLocked(){return phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
+  let INSPECT_ONLY = !phpStaticEditLocked() && ((!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0'));
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
   const SAVED_TAB = sessionStorage.getItem('__vwb_tab') || 'Essentiel';
@@ -8691,7 +8780,6 @@ function clientScript(config = {}) {
   // egalement les fleches du clavier lorsqu'il est focalise.
   const UI_OPACITY_KEY='__vwb_ui_opacity_v1',HOVER_OPACITY_KEY='__vwb_ui_opacity_hover_v1';
   const OPACITY_MIN=10, OPACITY_MAX=100;
-  const OPACITY_MARKS=[10,25,40,55,70,85,100];
   const opacityToggle=root.querySelector('#__vwb_opacity_toggle');
   const opacityPanel=document.createElement('section');
   opacityPanel.id='__vwb_opacity_panel';
@@ -8721,7 +8809,7 @@ function clientScript(config = {}) {
   const opacityTrackThumb=document.createElement('div');opacityTrackThumb.className='vwb-opacity-thumb';
   opacityTrack.insertBefore(opacityTrackFill,opacityRange);
   opacityTrack.insertBefore(opacityTrackThumb,opacityRange);
-  let opacityJumpTimer=0,opacityDragActive=false,opacityStartX=null,opacityIsJump=false;
+  let opacityJumpTimer=0,opacityDragActive=false,opacityStartX=null;
   function setOpacityDragState(active){
     opacityDragActive=!!active;
     opacityTrack.classList.toggle('dragging',opacityDragActive);
@@ -9038,16 +9126,16 @@ function clientScript(config = {}) {
     });
   });
   opacityRange.addEventListener('pointerdown',function(e){
-    opacityStartX=e.clientX;opacityIsJump=false;
+    opacityStartX=e.clientX;
     const r=opacityRange.getBoundingClientRect();
     const thumbX=r.left+9+Math.max(1,r.width-18)*(uiOpacityPercent-OPACITY_MIN)/90;
-    if(Math.abs(e.clientX-thumbX)>11){opacityIsJump=true;beginOpacityJump();}
+    if(Math.abs(e.clientX-thumbX)>11){beginOpacityJump();}
     else {opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);}
     try{opacityRange.focus({preventScroll:true});}catch(_){opacityRange.focus();}
   });
   opacityRange.addEventListener('pointermove',function(e){
     if(opacityStartX!==null&&Math.abs(e.clientX-opacityStartX)>5){
-      opacityIsJump=false;opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
+      opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
     }
   });
   function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);}
@@ -10176,7 +10264,8 @@ function clientScript(config = {}) {
   tabs.addEventListener('dragstart',function(e){e.preventDefault();});
 
   const editToggle=root.querySelector('#__vwb_toggle');
-  function canInspect(){return !root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
+  let editLockedDeniedTimer=0;
+  function canInspect(){return !phpDockerOffline()&&!root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
   function canPhpCss(){if(CONFIG.phpInternalSource||!NATIVE_DM&&STATE.selected?.hasAttribute('data-vwb-php-text'))return false;if(NATIVE_DM)return PHP_PREVIEW&&!!nativeState?.editable&&!!STATE.selected;return PHP_PREVIEW&&INSPECT_ONLY&&!root.classList.contains('__vwb_narrow')&&STATE.selected&&selectionTargets().length===1&&STATE.phpSource?.target===STATE.selected&&!STATE.phpCssBusy;}
   function canCssMutate(){if(NATIVE_DM)return !!nativeState?.editable&&!!STATE.selected&&!root.classList.contains('__vwb_narrow');return canMutate()||canPhpCss();}
   function canPhpGesture(){return canPhpCss()&&STATE.phpSource.count===1&&!STATE.phpSource.rule.ancestors.length;}
@@ -10192,11 +10281,11 @@ function clientScript(config = {}) {
     return '';
   }
 
-  function canMutate(){return !root.classList.contains('__vwb_narrow')&&STATE.edit&&!EXTERNAL_READONLY;}
+  function canMutate(){return !root.classList.contains('__vwb_narrow')&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText();}
   // Les réglages État / Breakpoint restent contextuels. !important est
   // maintenant une priorité propre à CHAQUE déclaration CSS, jamais globale.
   function syncCssContextControls(){
-    const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY);
+    const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText());
     const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : active l’édition pour utiliser ces réglages.':'Sélectionne un élément pour utiliser les réglages CSS.';
     for(const id of ['__vwb_pseudo','__vwb_media']){
       const control=root.querySelector('#'+id);
@@ -10211,22 +10300,28 @@ function clientScript(config = {}) {
     const env=root.querySelector('#__vwb_environment');
     if(env){
       env.textContent=PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
-      const server=CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
+      const server=phpDockerOffline()?'Docker indisponible · aperçu statique':CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
       const tip=PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
       env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
     if(PHP_PREVIEW){
+      const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}
       document.documentElement.classList.toggle('__vwb_edit_on',INSPECT_ONLY);
-      editToggle.disabled=false;editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
+      // Keep the locked control focusable for its tooltip and denial feedback.
+      editToggle.disabled=false;editToggle.classList.toggle('vwb-edit-locked',locked);
+      if(locked)editToggle.setAttribute('aria-disabled','true');else editToggle.removeAttribute('aria-disabled');
+      if(!locked)clearEditLockedDenied();
+      editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
       editToggle.classList.toggle('active',INSPECT_ONLY);editToggle.setAttribute('aria-pressed',String(INSPECT_ONLY));
-      editToggle.title=INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
+      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et recharge l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
       root.classList.add('__vwb_external_readonly');root.classList.toggle('__vwb_edit_off',!INSPECT_ONLY);
-      syncSharedDrawerHeight();searchToggle.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
+      syncSharedDrawerHeight();searchToggle.disabled=false;domSearchButton.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
       syncSourceButton();
       syncCssContextControls();sourceLabel.textContent='';if(INSPECT_ONLY)refreshHistoryAvailability();return;
     }
+    editToggle.classList.remove('vwb-edit-locked');editToggle.removeAttribute('aria-disabled');clearEditLockedDenied();
     if(EXTERNAL_BROWSER){
       editToggle.textContent='🌐 Navigateur';
       editToggle.classList.remove('active');
@@ -10277,6 +10372,7 @@ function clientScript(config = {}) {
     syncCssContextControls();
   }
   function setEditMode(enabled,options){
+    if(phpStaticEditLocked())return;
     if(NATIVE_DM){if(nativeState&&enabled!==nativeState.edit)nativeSend('toggle');return;}
     if(PHP_PREVIEW){INSPECT_ONLY=!!enabled;STATE.edit=false;try{sessionStorage.setItem('__vwb_php_inspect',INSPECT_ONLY?'1':'0');}catch(_){}clearSelection('mode-off');closeSearch(false);updateEditUi();renderFields();hideActionTooltip();return;}
     if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passe en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
@@ -10302,7 +10398,9 @@ function clientScript(config = {}) {
     if(STATE.edit)refreshHistoryAvailability();
     else ++vwbHistoryRequestToken;
   }
-  editToggle.onclick = function(){ if(PHP_PREVIEW){setEditMode(!INSPECT_ONLY);return;}if(EXTERNAL_BROWSER){replaceExternalMode('inspect');return;}if(INSPECT_ONLY){if(!PHP_PREVIEW)replaceExternalMode('browser');return;}setEditMode(!STATE.edit); };
+  function clearEditLockedDenied(){clearTimeout(editLockedDeniedTimer);editLockedDeniedTimer=0;editToggle.classList.remove('vwb-zoom-reset-denied');}
+  function flashEditLockedDenied(){clearTimeout(editLockedDeniedTimer);editToggle.classList.add('vwb-zoom-reset-denied');editLockedDeniedTimer=setTimeout(clearEditLockedDenied,600);}
+  editToggle.onclick = function(){ if(phpStaticEditLocked()){flashEditLockedDenied();return;} if(PHP_PREVIEW){setEditMode(!INSPECT_ONLY);return;}if(EXTERNAL_BROWSER){replaceExternalMode('inspect');return;}if(INSPECT_ONLY){if(!PHP_PREVIEW)replaceExternalMode('browser');return;}setEditMode(!STATE.edit); };
   const vwbShell=root.querySelector('#__vwb_shell');
   const collapseBtn=root.querySelector('#__vwb_collapse');
   const collapseHandle=root.querySelector('#__vwb_resize_handle');
@@ -10968,7 +11066,6 @@ function clientScript(config = {}) {
     const hit=vwbUiHitAt(opacityTipPointerX,opacityTipPointerY);
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
-  function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
   function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===settingsButton?settingsActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
   function actionTipBlocked(target){return !!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
@@ -11474,6 +11571,7 @@ function clientScript(config = {}) {
       if(e.key==='Escape'){e.preventDefault();cancelTextEdit();return;}
       if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveTextEdit();return;}
       if(e.key==='Tab'){
+        const target=vwbKeyboardTarget(e);if(!STATE.selected||!target||!(target===STATE.selected||STATE.selected.contains(target)))return;
         e.preventDefault();e.stopPropagation();
         if(!e.shiftKey){insertTextIndent();notice.textContent='Édition texte · Tab = 4 espaces · '+(IS_MAC?'⌘Entrée':'Ctrl+Entrée')+' pour enregistrer';}
         return;
@@ -12024,7 +12122,7 @@ function clientScript(config = {}) {
   }
   function crumbLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).crumb;
-    if(!el||!el.tagName)return'';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'echo':'texte PHP';let part=el.tagName.toLowerCase();
+    if(!el||!el.tagName)return'';if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'echo':'texte PHP';let part=el.tagName.toLowerCase();
     if(el.id)part+='#'+el.id;
     else{
       const cls=[].slice.call(el.classList||[]).filter(function(c){return !c.startsWith('__vwb_');});
@@ -12554,7 +12652,7 @@ function clientScript(config = {}) {
     STATE.clickCycle={x:x,y:y,at:now,candidates:candidates,index:index};return candidates[index]||candidates[0];
   }
   function hideHoverInfo(){if(STATE.hoverInfoTimer){clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTimer=null;}STATE.hoverInfoTarget=null;hoverInfo.classList.remove('show');hoverInfo.style.display='none';hoverInfo.setAttribute('aria-hidden','true');}
-  function hoverInfoLabel(el){let label=String(el.tagName||'element').toLowerCase();if(el.id)label+='#'+el.id;const cls=Array.from(el.classList||[]).filter(function(c){return !String(c).startsWith('__vwb_');}).slice(0,3);if(cls.length)label+='.'+cls.join('.');return label;}
+  function hoverInfoLabel(el){if(isPreviewText(el))return crumbLabel(el);let label=String(el.tagName||'element').toLowerCase();if(el.id)label+='#'+el.id;const cls=Array.from(el.classList||[]).filter(function(c){return !String(c).startsWith('__vwb_');}).slice(0,3);if(cls.length)label+='.'+cls.join('.');return label;}
   function positionHoverBox(el){
     if(!pageHoverValid()||!el||!document.contains(el)){hideHoverBox();return;}
     const r=pageOverlayRect(el);
@@ -12566,7 +12664,7 @@ function clientScript(config = {}) {
   }
   function hideHoverBox(){hoverBox.style.display='none';}
   function renderHoverInfo(el,x,y){
-    if(!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
+    if(pageMenu.classList.contains('open')||!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
     let r,cs;try{r=pageOverlayRect(el);cs=getComputedStyle(el);}catch(_){hideHoverInfo();return;}
     const pageX=Math.round(r.left+scrollX),pageY=Math.round(r.top+scrollY),vx=Math.round(r.left),vy=Math.round(r.top),w=Math.round(r.width),h=Math.round(r.height);const direct=explorerChildren(el).length;
     let badges=[];const display=String(cs.display||'');if(display.includes('flex'))badges.push('Flex');if(display.includes('grid'))badges.push('Grid');if(cs.position&&cs.position!=='static')badges.push(cs.position);
@@ -12576,7 +12674,7 @@ function clientScript(config = {}) {
     const hr=hoverInfo.getBoundingClientRect(),pad=8,gap=12;let left=x+gap,top=y+gap;if(left+hr.width>innerWidth-pad)left=x-hr.width-gap;if(top+hr.height>innerHeight-pad)top=y-hr.height-gap;left=Math.max(pad,Math.min(innerWidth-hr.width-pad,left));top=Math.max(pad,Math.min(innerHeight-hr.height-pad,top));hoverInfo.style.left=left+'px';hoverInfo.style.top=top+'px';
   }
   function scheduleHoverInfo(target,x,y){
-    if(STATE.shiftHeld||STATE.dragging||STATE.resizing||STATE.menuResizing||(STATE.altHeld&&target&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))&&selectionTargets().some(el=>el===target||el.contains(target)))){hideHoverInfo();return;}
+    if(pageMenu.classList.contains('open')||STATE.shiftHeld||STATE.dragging||STATE.resizing||STATE.menuResizing||(STATE.altHeld&&target&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))&&selectionTargets().some(el=>el===target||el.contains(target)))){hideHoverInfo();return;}
     STATE.hoverInfoX=x;STATE.hoverInfoY=y;if(!target){hideHoverInfo();return;}if(STATE.hoverInfoTarget===target){if(hoverInfo.classList.contains('show'))renderHoverInfo(target,x,y);return;}
     if(STATE.hoverInfoTimer)clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTarget=target;hoverInfo.classList.remove('show');hoverInfo.style.display='none';STATE.hoverInfoTimer=setTimeout(function(){STATE.hoverInfoTimer=null;if(STATE.hoverInfoTarget===target)renderHoverInfo(target,STATE.hoverInfoX,STATE.hoverInfoY);},280);
   }
@@ -13504,10 +13602,10 @@ function clientScript(config = {}) {
 
   function syncSourceButton(){
     const b=root.querySelector('#__vwb_reveal');if(!b)return;
-    if(NATIVE_DM){b.disabled=!nativeState?.source;b.title='Ouvrir la source dans VS Code';return;}
+    if(NATIVE_DM){const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':'Ouvrir la source dans VS Code';b.disabled=phpStaticEditLocked()||!nativeState?.source;b.title=tip;b.setAttribute('aria-label',tip);return;}
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
-      if(CONFIG.phpInternalSource||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
+      if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
       else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
       else if(!STATE.selected)reason='Source indisponible : sélectionne un élément HTML généré.';
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
@@ -13577,9 +13675,10 @@ function clientScript(config = {}) {
   }
 
   function lockReadOnlyFields(){
-    if(!INSPECT_ONLY)return;
-    const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(!PHP_PREVIEW)fields.prepend(banner);
-    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
+    const previewText=!NATIVE_DM&&selectionHasPreviewText();
+    if(!INSPECT_ONLY&&!previewText)return;
+    const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(previewText)banner.textContent='Texte de rendu sans balise source directe · inspection seule.';if(!PHP_PREVIEW)fields.prepend(banner);
+    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(previewText&&(el.matches('[data-favorite-prop],.__vwb_favorite_btn,.__vwb_favorite_filter')||el.closest('.__vwb_favorite_sort')))return;if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
   }
   // Experimental, local inspector tools. No independent source mutation path.
   const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
@@ -13670,6 +13769,8 @@ function clientScript(config = {}) {
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
+    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis recharge l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
+    if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.
@@ -13685,13 +13786,13 @@ function clientScript(config = {}) {
       groupDelete.onclick=function(e){e.preventDefault();e.stopPropagation();requestDeleteSelected('multi-panel');};
       fields.appendChild(groupDelete);
     }
-    if(STATE.tab==='HTML'){renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
+    if(STATE.tab==='HTML'){if(!NATIVE_DM&&selectionHasPreviewText()){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='Texte de rendu sans balise source directe · inspection seule.';fields.appendChild(info);const t=document.createElement('div');t.className='full';t.textContent=STATE.selected?.textContent||'';fields.appendChild(t);return;}renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Avancé'){if(NATIVE_DM){renderNativeAdvancedFields();return;}renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Modifs'){if(INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode"><b>Historique indisponible</b><div style="margin-top:5px;color:var(--vwb-muted)">Un snapshot externe ne crée aucune modification VWB.</div></div>';return;}return renderHistoryFields();}
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();
     const defs=GROUPS[STATE.tab]||[];
-    if(STATE.tab==='Espacement'){renderVwbBoxModel();renderVwbComparison();}
+    // DEV.48 : outils expérimentaux Espacement mis de côté, code conservé.
     if(STATE.tab==='Favoris'){renderCssFavoriteFields(defs);}
     else defs.forEach(function(def){fields.appendChild(cssField(def[0],def[1]));});
     refreshFields();
@@ -14075,7 +14176,7 @@ function clientScript(config = {}) {
   }
   function applyApplicability(lab,prop){
     const a=propertyApplicability(prop);lab.classList.toggle('__vwb_field_inactive',!a.active);lab.dataset.applicable=a.active?'1':'0';
-    lab.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.classList.contains('__vwb_favorite_btn')||el.closest('.__vwb_favorite_sort'))return;el.disabled=!a.active||(PHP_PREVIEW&&!canPhpCss());});
+    lab.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.classList.contains('__vwb_favorite_btn')||el.closest('.__vwb_favorite_sort'))return;el.disabled=!a.active||(PHP_PREVIEW&&!canPhpCss())||(!NATIVE_DM&&selectionHasPreviewText());});
     let note=lab.querySelector('.__vwb_applicability');
     if(!a.active){if(!note){note=document.createElement('span');note.className='__vwb_applicability';note.innerHTML='<span class="dot"></span><span class="why"></span>';lab.appendChild(note);}note.querySelector('.why').textContent=a.reason||'Sans effet dans le contexte actuel.';note.title=a.reason||'';lab.title=a.reason||'';}
     else{if(note)note.remove();lab.removeAttribute('title');}
@@ -14626,7 +14727,6 @@ function clientScript(config = {}) {
   function refreshFields(){
     if(vwbUiHost.classList.contains('__vwb_dm_native_agent'))return;
     if(!STATE.selected||STATE.tab==='HTML'||STATE.tab==='Avancé'||STATE.tab==='Modifs'||STATE.tab===DEVELOPER_TAB)return;
-    updateVwbBoxModel();
     let cs;try{cs=getComputedStyle(STATE.selected,STATE.pseudo.startsWith('::')?STATE.pseudo:null);}catch(e){cs=getComputedStyle(STATE.selected);}
     fields.querySelectorAll('label[data-field-prop]').forEach(function(lab){
       const p=lab.dataset.fieldProp;const computed=NATIVE_DM?(nativeState?.values?.[p]?.value||''):cs.getPropertyValue(p).trim();const authored=authoredStyleInfo(p);
@@ -14635,7 +14735,9 @@ function clientScript(config = {}) {
       refreshPropertyPriorityButton(lab,p,authored);
     });
     refreshApplicability();renderContextBanner();syncAllSmartSelects();
-    if(PHP_PREVIEW&&INSPECT_ONLY&&!canPhpCss())fields.querySelectorAll('label[data-field-prop] input,label[data-field-prop] select,label[data-field-prop] button').forEach(el=>el.disabled=true);
+    // Les favoris sont des préférences VWB, pas des mutations du CSS source.
+    // applyApplicability verrouille déjà les champs CSS, y compris les textarea,
+    // sans désactiver les étoiles ni les boutons de classement des favoris.
   }
 
   function updateValueMeta(lab,declared,computed,hasAuthored){
@@ -15025,6 +15127,7 @@ function clientScript(config = {}) {
     return {ancestors:ancestors};
   }
   async function htmlAction(action,extra,reload){
+    if(selectionHasPreviewText()){notice.textContent='Texte de rendu : aucune balise source directe.';return {ok:false,error:'Texte de rendu'};}
     if(!STATE.nodeId&&!['duplicate','delete','setText'].includes(action)){notice.textContent='HTML généré par JavaScript : modification du fichier source requise.';return {ok:false,error:'Élément HTML dynamique'};}
     // During rich-text editing, formatting wrappers have no data-vwb-node.
     // They are NOT evidence of JS origin when the source-backed element was
@@ -15152,6 +15255,7 @@ function clientScript(config = {}) {
   }
   function cancelTextEdit(){if(!STATE.textEditing||!STATE.selected)return;STATE.selected.innerHTML=STATE.textOriginal;STATE.selected.removeAttribute('contenteditable');STATE.selected.removeAttribute('spellcheck');STATE.selected.classList.remove('__vwb_text_editing');STATE.textEditing=false;box.classList.remove('__vwb_text_mode');STATE.textDynamic=false;STATE.textDynamicTrace=null;STATE.richTextStaticOwner=null;STATE.textOriginalText='';textbar.style.display='none';hideLinkPanel(false);STATE.savedTextRange=null;STATE.linkEditingAnchor=null;notice.textContent='Édition texte annulée';updateBox();}
   function cleanInnerHtml(el){const clone=el.cloneNode(true);
+    clone.querySelectorAll('[data-vwb-html-text],[data-vwb-php-text=rendered]').forEach(n=>n.replaceWith(...n.childNodes));
     // Toutes les interfaces/style/script injectés par VWB sont hors du HTML du projet.
     // L’éditeur HTML interne ne doit ni les afficher ni les enregistrer.
     clone.querySelectorAll('[id^="__vwb_"], [data-vwb-ui], style#__vwb_overlay_styles, script#__vwb_overlay_script, script#__vwb_console_bootstrap').forEach(function(node){node.remove();});
@@ -15449,7 +15553,7 @@ function clientScript(config = {}) {
     return dynamicCssSource(source);
   }
   function setSelectionElements(elements,options){
-    if(NATIVE_DM)return;
+    if(NATIVE_DM||phpDockerOffline())return;
     options=options||{};let list=(elements||[]).filter(function(el,i,a){return !!el&&!isBuilder(el)&&document.contains(el)&&a.indexOf(el)===i;});
     if(options.append)list=selectionTargets().concat(list).filter(function(el,i,a){return a.indexOf(el)===i;});
     if(!list.length){clearSelection(options.reason||'canvas');return;}
@@ -15466,7 +15570,7 @@ function clientScript(config = {}) {
     if(options.additive){let list=selectionTargets();const exists=list.includes(el);if(options.toggle&&exists){list=list.filter(function(x){return x!==el;});if(!list.length){clearSelection('canvas');return;}setSelectionElements(list,{primary:STATE.selected===el?list[list.length-1]:STATE.selected});return;}list=list.concat([el]);setSelectionElements(list,{primary:el});return;}
     setSelectionElements([el],{primary:el});
   }
-  function labelFor(el){if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'<span> · echo':'<span> · texte PHP';const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
+  function labelFor(el){if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'<span> · echo':'<span> · texte PHP';const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
   function updateBox(){
     if(NATIVE_DM){box.style.display='none';return;}
     if(!STATE.selected||!document.contains(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';if(!(STATE.liveHoverTarget&&document.contains(STATE.liveHoverTarget)))hideHoverBox();if(STATE.previewOverlayTarget&&document.contains(STATE.previewOverlayTarget))positionPreviewBox(STATE.previewOverlayTarget);else if(STATE.previewOverlayTarget)hidePreviewBox();return;}
@@ -15502,27 +15606,20 @@ function clientScript(config = {}) {
   function domTreeClosed(){return domTreeQuery?domTreeSearchCollapsed:domTreeCollapsed;}
   // Keep the popup attached to its trigger, even while animated rows are
   // changing its actual layout height. Never measure its opening transform.
-  let domSearchSide='';
   function positionDomSearch(){
     if(!domSearchPanel.classList.contains('open'))return;
-    const anchor=domSearchButton.getBoundingClientRect();
-    const pw=domSearchPanel.offsetWidth,ph=domSearchPanel.offsetHeight;
-    if(!pw||!ph)return;
-    const margin=8,gap=6;
-    const above=anchor.top-gap-margin,below=innerHeight-margin-anchor.bottom-gap;
-    // Keep the chosen side when it still fits, avoiding a gratuitous flip
-    // when collapsing a branch. If neither fits, use the larger free area.
-    if(!(domSearchSide==='above'&&above>=ph||domSearchSide==='below'&&below>=ph)){
-      domSearchSide=above>=ph?'above':below>=ph?'below':above>=below?'above':'below';
-    }
-    const left=Math.max(margin,Math.min(innerWidth-pw-margin,anchor.left));
-    // Percentages in the independent CSS translate refer to the current
-    // border-box height. Clamp in layout itself, not just at observer delivery,
-    // so even an intermediate animated frame cannot go off-screen.
-    const y=domSearchSide==='above'?'calc('+(anchor.top-gap)+'px - 100%)':(anchor.bottom+gap)+'px';
-    const x=Math.round(left)+'px';
-    if(domSearchPanel.style.left!==x)domSearchPanel.style.left=x;
-    if(domSearchPanel.style.getPropertyValue('--vwb-dom-anchor-y')!==y)domSearchPanel.style.setProperty('--vwb-dom-anchor-y',y);
+    const anchor=domSearchButton.getBoundingClientRect(),panel=root.getBoundingClientRect(),v=opacityViewport();
+    const vw=Math.max(1,v.right-v.left),vh=Math.max(1,v.bottom-v.top);
+    const edge=Math.min(anchor.top,panel.top,v.bottom),available=Math.max(0,edge-v.top-8),belowRoom=Math.max(0,v.bottom-panel.bottom-8);
+    const below=available<180&&belowRoom>available;
+    const height=Math.min(520,vh,Math.max(Math.min(180,vh),below?belowRoom:available));
+    const width=Math.min(460,vw),left=Math.max(v.left,Math.min(v.right-width,anchor.left));
+    const top=Math.max(v.top,Math.min(v.bottom-height,below?panel.bottom+8:edge-height-8));
+    domSearchPanel.style.setProperty('--vwb-dom-width',width+'px');
+    domSearchPanel.style.setProperty('--vwb-dom-height',height+'px');
+    // Keep HTML tree content-height responsive; align its near edge with CSS search.
+    domSearchPanel.style.setProperty('--vwb-dom-anchor-y',below?top+'px':'calc('+Math.round(top+height)+'px - 100%)');
+    domSearchPanel.style.left=Math.round(left)+'px';
   }
   // ResizeObserver fires after layout, before paint, including intermediate
   // frames of the branch height animation and removal of the exiting ghost.
@@ -15536,20 +15633,21 @@ function clientScript(config = {}) {
     if(EXTERNAL_BROWSER){notice.textContent='La recherche DOM nécessite le mode Inspecteur pour les pages externes.';return;} // Recherche de consultation autorisée en Édition OFF.
     if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');syncDomSearchExpanded();hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
     hideActionTooltip();
-    domSearchSide='';domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
+    domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
     clearDomSearchPointerHighlight();
     // La fenêtre passe de visibility:hidden à visible. Le focus immédiat
     // pouvait échouer avant le calcul CSS (↑/↓ et Entrée semblaient inactifs).
     // Le panneau vient de sortir de visibility:hidden : attendre le rendu CSS
     // puis reprendre le focus si une transition le fait perdre au premier essai.
     setTimeout(function(){
-      if(!domSearchPanel.classList.contains('open'))return;
+      if(!domSearchPanel.classList.contains('open')||!document.hasFocus())return;
       domSearchInput.focus({preventScroll:true});domSearchInput.select();
     },55);
   }
   function domSearchLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).label;
     let label=el.tagName.toLowerCase();
+    if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';
     if(el.hasAttribute('data-vwb-php-text'))return label+(el.getAttribute('data-vwb-php-text')==='literal'?' · echo':' · texte PHP');
     if(el.id)label+='#'+el.id;
     const classes=Array.from(el.classList||[]).filter(function(cls){return !cls.startsWith('__vwb_');});
@@ -15586,6 +15684,7 @@ function clientScript(config = {}) {
     previewActiveDomSearchResult(centerTarget===true);
   }
   function previewActiveDomSearchResult(centerTarget){
+    // Consultation seulement : le cadre temporaire ne change jamais la sélection.
     if(!domSearchPanel.classList.contains('open'))return;
     const el=domSearchMatches[domSearchActiveIndex];
     if(!el||!document.contains(el)){hidePreviewBox();return;}
@@ -15628,7 +15727,7 @@ function clientScript(config = {}) {
       const path=document.createElement('span');path.className='path';path.textContent=domSearchLabel(el);
       const detail=document.createElement('span');detail.className='detail';
       const snip=directText(el);
-      const parent=el.parentElement&&!isBuilder(el.parentElement)&&(!NATIVE_DM||nativeTreeMeta.has(el.parentElement))?domSearchLabel(el.parentElement):'document';
+      const parent=el===document.body||NATIVE_DM&&nativeTreeMeta.get(el)?.tag==='body'?'document':el.parentElement&&!isBuilder(el.parentElement)&&(!NATIVE_DM||nativeTreeMeta.has(el.parentElement))?domSearchLabel(el.parentElement):'document';
       let bounds={width:0,height:0,left:0,top:0},display='—';
       const meta=NATIVE_DM?nativeTreeMeta.get(el):null;
       try{if(meta){bounds=meta.rect;display=meta.display;}else{bounds=el.getBoundingClientRect();display=getComputedStyle(el).display||'—';}}catch(_){}
@@ -15636,7 +15735,7 @@ function clientScript(config = {}) {
       detail.textContent=(snip?'« '+snip+' » · ':'')+'parent : '+parent+' · '+Math.round(bounds.width)+'×'+Math.round(bounds.height)+' px · X '+Math.round(bounds.left)+' · Y '+Math.round(bounds.top)+' · '+display+' · '+children+' enfant'+(children===1?'':'s')+(!(meta?meta.rect.width&&meta.rect.height:selectablePageElement(el))?' · sans rectangle visible':'');
       btn.append(path,detail);
       // En lecture, un résultat est uniquement une prévisualisation temporaire.
-      function canActivateDomResult(){return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
+      function canActivateDomResult(){if(phpStaticEditLocked())return false;return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
       btn.addEventListener('pointerdown',function(e){if(!canActivateDomResult())e.preventDefault();});
       btn.addEventListener('click',function(e){
         if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();return;}
@@ -15702,8 +15801,7 @@ function clientScript(config = {}) {
     domSearchResults.replaceChildren();domSearchResults.scrollTop=0;
     const found=[],inspectable=[];
     let inspectableCount=0;
-    try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):document.body.querySelectorAll('*')).forEach(function(el){
-      if(NATIVE_DM&&nativeTreeMeta.get(el)?.tag==='body')return;
+    try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):[document.body,...document.body.querySelectorAll('*')]).forEach(function(el){
       if(isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName||''))return;
       inspectableCount++;inspectable.push(el);
       const score=terms.length?domSearchScore(el,terms):0;
@@ -15715,7 +15813,7 @@ function clientScript(config = {}) {
     const all=new Set(inspectable),included=new Set(domTreeMatched);
     // Keep matching elements and their inspectable ancestors in DOM order.
     if(q){
-      for(const el of domTreeMatched)for(let parent=el.parentElement;parent&&parent!==document.body;parent=parent.parentElement)if(all.has(parent))included.add(parent);
+      for(const el of domTreeMatched)for(let parent=el.parentElement;parent;parent=parent.parentElement)if(all.has(parent))included.add(parent);
       const matchingSubtrees=new Set();
       for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}
     }
@@ -15798,6 +15896,7 @@ function clientScript(config = {}) {
   },true);
   document.addEventListener('pointerdown',function(e){if(domSearchPanel.classList.contains('open')&&!vwbEventInside(e,domSearchPanel)&&!vwbEventInside(e,domSearchButton)){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();}else if(!STATE.edit&&!domSearchPanel.classList.contains('open')&&STATE.previewOverlayTarget&&!isBuilder(e.target))hidePreviewBox();},true);
   window.addEventListener('resize',positionDomSearch,{passive:true});
+  if(window.visualViewport){visualViewport.addEventListener('resize',positionDomSearch,{passive:true});visualViewport.addEventListener('scroll',positionDomSearch,{passive:true});}
   function directText(el){if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).text;return[].slice.call(el.childNodes).filter(function(n){return n.nodeType===Node.TEXT_NODE;}).map(function(n){return n.nodeValue;}).join('').trim();}
   function uniqueSelector(el){
     if(el.id)return'#'+CSS.escape(el.id);const parts=[];let cur=el;
@@ -15845,7 +15944,9 @@ function clientScript(config = {}) {
   }
   function contextHtml(el,inner){
     if(!el)return '';
+    if(isPreviewText(el))return escapeUi(el.textContent||'');
     const clone=el.cloneNode(true);
+    clone.querySelectorAll('[data-vwb-html-text],[data-vwb-php-text=rendered]').forEach(n=>n.replaceWith(...n.childNodes));
     function sanitize(node){
       if(node.nodeType!==1)return;
       if(node.id&&node.id.startsWith('__vwb_')){node.remove();return;}
@@ -15884,7 +15985,7 @@ function clientScript(config = {}) {
     if(!restrictedContext&&canInspect()&&!selectionTargets().includes(target))select(target);
     window.__vwbTarget=restrictedContext?null:target;
     {const title=document.createElement('div');title.className='vwb-pm-heading';title.textContent='⌘ Actions sur la page';
-    const subtitle=document.createElement('small');subtitle.textContent=restrictedContext?(selectedBody?'Commandes générales':emptyCanvas&&!(PHP_PREVIEW&&!INSPECT_ONLY)?'Aucun élément sélectionné · commandes générales':'Commandes générales'):labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
+    const subtitle=document.createElement('small');subtitle.textContent=restrictedContext?(selectedBody||bodyContext||STATE.selected||phpStaticEditLocked()||!(STATE.edit||INSPECT_ONLY)?'Commandes générales':emptyCanvas?'Aucun élément sélectionné · commandes générales':'Commandes générales'):labelFor(target)+'  ·  '+uniqueSelector(target);title.appendChild(subtitle);pageMenu.appendChild(title);}
     // La sécurité « fenêtre trop étroite / basse » agit comme Édition OFF
     // pour le clic droit sans changer la préférence de l'utilisateur.
     function openPreviewTool(tool){if(EXTERNAL_BROWSER||NATIVE_DM)return;try{window.parent.postMessage({__vwbHost:'preview-tool-open',tool,x:STATE.contextCopyX,y:STATE.contextCopyY},'*');}catch(_){}}
@@ -15899,9 +16000,9 @@ function clientScript(config = {}) {
       readAction('⌘','Afficher / masquer les DevTools Chromium',()=>window.parent.postMessage({__vwbHost:'native-devtools'},'*'),'Cmd+Option+Maj+D');
       readAction('↻','Recharger l’aperçu',()=>navReload.click(),'Ctrl+R');
       if(!EXTERNAL_BROWSER&&!NATIVE_DM){readAction('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)readAction('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
-      if(!EXTERNAL_READONLY||PHP_PREVIEW){
+      if((!EXTERNAL_READONLY||PHP_PREVIEW)&&!phpStaticEditLocked()){
         const tooSmall=root.classList.contains('__vwb_narrow');
-        readAction('⚙',(PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'))+(tooSmall?' (espace réduit)':''),()=>setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit),null,tooSmall);
+        readAction('⚙',((PHP_PREVIEW?INSPECT_ONLY:STATE.edit)?'Désactiver l’édition':'Activer l’édition')+(tooSmall?' (espace réduit)':''),()=>setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit),null,tooSmall);
       }
       pageMenu.classList.add('open');const rect=pageMenu.getBoundingClientRect();pageMenu.style.left=Math.max(7,Math.min(innerWidth-rect.width-7,x))+'px';pageMenu.style.top=Math.max(7,Math.min(innerHeight-rect.height-7,y))+'px';
       return;
@@ -15943,9 +16044,8 @@ function clientScript(config = {}) {
     action('⌘','Afficher / masquer les DevTools Chromium',function(){try{window.parent.postMessage({__vwbHost:'native-devtools'},'*');}catch(_){}},false,'','Cmd+Option+Maj+D');
     action('↻','Recharger l’aperçu',function(){navReload.click();},false,'','Ctrl+R');
     if(!EXTERNAL_BROWSER&&!NATIVE_DM){action('▣','Responsive',()=>openPreviewTool('responsive'));if(PHP_PREVIEW&&!CONFIG.phpInternalSource)action('≡','Consulter les logs PHP',()=>openPreviewTool('php-logs'));}
-    if(!EXTERNAL_READONLY||PHP_PREVIEW)action('⚙',PHP_PREVIEW?(INSPECT_ONLY?'Désactiver l’inspection PHP':'Activer l’inspection PHP'):(STATE.edit?'Désactiver l’édition':'Activer l’édition'),function(){setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit);});
+    if((!EXTERNAL_READONLY||PHP_PREVIEW)&&!phpStaticEditLocked())action('⚙',(PHP_PREVIEW?INSPECT_ONLY:STATE.edit)?'Désactiver l’édition':'Activer l’édition',function(){setEditMode(PHP_PREVIEW?!INSPECT_ONLY:!STATE.edit);});
     if(STATE.hidden)action('◉','Afficher le panneau VWB',function(){showVwbAnimated();});
-    else action('◌','Masquer le panneau VWB',function(){hideVwbAnimated();});
     pageMenu.classList.add('open');pageMenu.style.left='8px';pageMenu.style.top='8px';
     const r=pageMenu.getBoundingClientRect();
     pageMenu.style.left=Math.round(Math.max(7,Math.min(innerWidth-r.width-7,x)))+'px';
@@ -15994,7 +16094,7 @@ function clientScript(config = {}) {
     })();
     // DEV.6 : le clic droit sur le vrai fond BODY ouvre ses actions dédiées.
     // Les zones hors BODY gardent les commandes générales neutres.
-    const bodyTarget=PHP_PREVIEW?(target&&target!==document.body&&(VWB_INTRINSIC_TAGS.has(target.tagName.toLowerCase())||hasVisibleOwnPaint(target)||directTextHit(target,e.clientX,e.clientY))?target:null):(!target&&(underlying===document.body||bodyCanvasHit(e.clientX,e.clientY))?document.body:target);
+    const bodyTarget=!target&&(underlying===document.body||bodyCanvasHit(e.clientX,e.clientY))?document.body:target;
     if(bodyTarget&&isBuilder(bodyTarget))return;
     e.preventDefault();e.stopImmediatePropagation();
     openPageMenu(bodyTarget,e.clientX,e.clientY,e.isTrusted?vwbReadingCopyText(underlying):'');
@@ -16158,11 +16258,12 @@ function clientScript(config = {}) {
       const refreshedSourceSync=parsed.getElementById('__vwb_overlay_script')?.getAttribute('data-vwb-source-sync');
       parsed.querySelectorAll('#__vwb_confetti,#__vwb_page_zoom_style,#__vwb_zoom_dock,#__vwb_overlay_styles,#__vwb_overlay_script,#__vwb_dialog_bridge,#__vwb_console_bootstrap,#__vwb_root,#__vwb_page_menu,#__vwb_console_fab,#__vwb_console_panel,#__vwb_search_panel,#__vwb_crumb_menu,#__vwb_children_panel,#__vwb_confirm,#__vwb_external_nav,#__vwb_before_box,#__vwb_group_before,#__vwb_hover_box,#__vwb_preview_box,#__vwb_box,#__vwb_marquee,#__vwb_lasso_preview,#__vwb_multi_boxes,#__vwb_gesture_hint,#__vwb_live_preview,#__vwb_textbar,#__vwb_link_shield,#__vwb_link_panel,#__vwb_statusbar,#__vwb_tooltip,#__vwb_action_tip,#__vwb_loading_tooltip,#__vwb_history_popup,#__vwb_hover_info,#__vwb_fab,#__vwb_smart_menu').forEach(function(n){n.remove();});
       const overlayStyle=document.getElementById('__vwb_overlay_styles');if(overlayStyle&&overlayStyle.parentNode===document.body)document.documentElement.appendChild(overlayStyle);
-      syncHeadPresentation(parsed,version,false);morphLiveNode(document.body,parsed.body);
+      syncHeadPresentation(parsed,version,false);morphLiveNode(document.body,parsed.body);wrapRenderedText();
       STATE.preview={};renderPreviewRule();clearHover();
       const stillValid=previousSelection.filter(function(el){return document.contains(el)&&!isBuilder(el);});
       if(stillValid.length&&canInspect()){STATE.selection=stillValid;setPrimaryContext(previousPrimary&&document.contains(previousPrimary)?previousPrimary:stillValid[stillValid.length-1]);syncSelectionClasses();persistSelection();renderBreadcrumbs();renderFields();updateBox();}
       else if(hadSelection&&canInspect()){const restored=previousNodeIds.map(function(id){return document.querySelector('[data-vwb-node="'+CSS.escape(id)+'"]');}).filter(Boolean);const primary=previousNodeId?document.querySelector('[data-vwb-node="'+CSS.escape(previousNodeId)+'"]'):null;if(restored.length)setSelectionElements(restored,{primary:primary||restored[restored.length-1]});else clearSelection('live-refresh');}
+      else if(previousSelection.length){clearSelection('live-refresh');}
       else{renderBreadcrumbs();renderFields();updateBox();}
       if(!PHP_PREVIEW&&typeof refreshedSignature==='string'&&/^[a-f0-9]{64}$/.test(refreshedSignature))CONFIG.sourceSignature=refreshedSignature;
       CONFIG.sourceSyncToken=typeof refreshedSourceSync==='string'&&refreshedSourceSync.length===32?refreshedSourceSync:null;
@@ -16372,7 +16473,7 @@ function clientScript(config = {}) {
     if(event.source!==window.parent||!event.data)return;
     const data=event.data;
     if(data.__vwbHostCommand==='source-sync-select'){
-      if(NATIVE_DM||!CONFIG.sourceSyncToken||data.token!==CONFIG.sourceSyncToken||typeof data.id!=='string')return;
+      if(NATIVE_DM||phpStaticEditLocked()||!CONFIG.sourceSyncToken||data.token!==CONFIG.sourceSyncToken||typeof data.id!=='string')return;
       const reply=(count,reason='')=>window.parent.postMessage({__vwbHost:'source-sync-result',id:data.id,token:data.token,count,reason},'*');
       if(!Array.isArray(data.ids)||!data.ids.length||data.ids.length>120||data.ids.some(id=>typeof id!=='string'||id.length>2048))return reply(0,'Sélection invalide.');
       if(STATE.dragging||STATE.resizing||STATE.textEditing||STATE.menuResizing||backgroundRefreshInProgress)return reply(0,'Termine le geste ou le rechargement en cours.');
@@ -16424,7 +16525,7 @@ function clientScript(config = {}) {
       if(e.source!==window.parent||!e.data||e.data.__vwbNativeState!==true)return;
       const next=e.data.state;if(!next||typeof next.document!=='string')return;
       const identity=next.document+'|'+next.selection+'|'+next.selected+'|'+next.count;
-      const changed=identity!==lastIdentity,editChanged=next.edit!==lastEdit;
+      const changed=identity!==lastIdentity,editChanged=next.edit!==lastEdit||!!next.phpInternalSource!==!!nativeState?.phpInternalSource||!!next.phpDockerOffline!==!!nativeState?.phpDockerOffline;
       const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);const advancedChanged=JSON.stringify(next.advanced||null)!==JSON.stringify(nativeState?.advanced||null);
       const documentChanged=nativeState?.document!==next.document;
       if(documentChanged){if(nativeState){domSearchPanel.classList.remove('open');hideChildExplorer();}nativeTreeVersion=-1;nativeTreeRoot.replaceChildren();nativeTreeNodes.clear();nativeChildPending=0;nativePreviewId=0;clearTimeout(nativeZoomTimer);nativeZoomTimer=0;if(nativeZoomFrame)cancelAnimationFrame(nativeZoomFrame);nativeZoomFrame=0;nativeZoomDragging=false;nativeZoomQueued=null;nativePendingZoom=null;}
@@ -16436,7 +16537,7 @@ function clientScript(config = {}) {
         if(nativeChildPending){const pending=nativeChildPending;nativeChildPending=0;const anchor=root.querySelector('#__vwb_child_toggle');const node=nodes.get(pending);if(next.family?.some(x=>x.current&&x.id===pending)&&anchor&&node)openChildExplorer(node,anchor);}
       }
       try{
-        if(PHP_PREVIEW){INSPECT_ONLY=!!next.edit;STATE.edit=false;}else STATE.edit=!!next.edit;
+        if(PHP_PREVIEW){INSPECT_ONLY=!phpStaticEditLocked()&&!!next.edit;STATE.edit=false;}else STATE.edit=!!next.edit;
         if(changed||editChanged){
           lastIdentity=identity;lastEdit=next.edit;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;hideChildExplorer();hideCrumbInfo();for(const t of STATE.commitTimers.values())clearTimeout(t);STATE.commitTimers.clear();STATE.preview={};
           STATE.selected=next.selected&&next.edit?nativeModel:null;STATE.selection=STATE.selected?[nativeModel]:[];STATE.nodeId=STATE.selected?'remote-selection':'';STATE.selector='';
@@ -16533,6 +16634,7 @@ function clientScript(config = {}) {
   }
   function dmReplayUi(a){
     if(!dmMirror||!a||a.document!==dmDocument||a.selection!==dmSelection||EXTERNAL_READONLY&&!PHP_PREVIEW)return;
+    if((a.event==='keydown'||a.event==='keyup')&&a.key==='Tab')return;
     const el=dmUiNodes.get(a.target);if(!el||!el.isConnected||el.getRootNode()!==vwbUiMount||el.disabled)return;
     const types=['click','dblclick','contextmenu','pointerdown','pointerup','pointermove','pointercancel','pointerover','pointerout','pointerenter','pointerleave','mouseover','mouseout','mouseenter','mouseleave','mousedown','mouseup','keydown','keyup','input','change','focus','blur','wheel','scroll'];if(!types.includes(a.event))return;
     const rel=dmUiNodes.get(a.related)||null,options={bubbles:true,cancelable:true,composed:true,clientX:Number(a.x)||0,clientY:Number(a.y)||0,button:Number(a.button)||0,buttons:Number(a.buttons)||0,detail:Number(a.detail)||0,ctrlKey:!!a.ctrl,shiftKey:!!a.shift,altKey:!!a.alt,metaKey:!!a.meta,relatedTarget:rel};
@@ -16595,7 +16697,7 @@ function clientScript(config = {}) {
         values=dmNativeValues;
       }else for(const prop of dmProperties)values[prop]={value:computed.getPropertyValue(prop).trim().slice(0,512),active:editable&&propertyApplicability(prop).active};
     }
-    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
+    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
     if(dmNative&&el&&document.contains(el)&&available){
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
@@ -16624,6 +16726,7 @@ function clientScript(config = {}) {
     }
     if(d.__vwbHostCommand!=='dm-action'||!dmChannel||d.channel!==dmChannel)return;
     const a=d.action;dmSyncSelection();
+    if(phpDockerOffline()&&!['reload','zoom','back','forward','address','nav-to','cancel-loading','ui-event','tree','tree-close','preview-node','preview-clear'].includes(a?.action)){dmSnapshot();return;}
     if(a?.action==='ui-event'){if(!dmNative)dmReplayUi(a);return;}
     const pageAction=dmNative&&a&&['zoom','reload','back','forward','cancel-loading','toggle','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','undo','redo','address','history-reveal','html-body'].includes(a.action);
     const cancel=dmNative&&a?.action==='cancel-loading';

@@ -235,7 +235,6 @@ async function applyDocumentMutation(filePath, newText, meta = {}, options = {})
     };
   }
 
-  suppressWorkspaceReloadUntil = Date.now() + 1400;
   const edit = new vscode.WorkspaceEdit();
   // Pour l'édition d'un texte JS, ne changer que le caractère ou l'argument
   // nécessaire, afin de préserver la pile native Ctrl+Z de l'éditeur.

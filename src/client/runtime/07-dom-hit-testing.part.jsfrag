@@ -66,7 +66,7 @@
     STATE.clickCycle={x:x,y:y,at:now,candidates:candidates,index:index};return candidates[index]||candidates[0];
   }
   function hideHoverInfo(){if(STATE.hoverInfoTimer){clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTimer=null;}STATE.hoverInfoTarget=null;hoverInfo.classList.remove('show');hoverInfo.style.display='none';hoverInfo.setAttribute('aria-hidden','true');}
-  function hoverInfoLabel(el){let label=String(el.tagName||'element').toLowerCase();if(el.id)label+='#'+el.id;const cls=Array.from(el.classList||[]).filter(function(c){return !String(c).startsWith('__vwb_');}).slice(0,3);if(cls.length)label+='.'+cls.join('.');return label;}
+  function hoverInfoLabel(el){if(isPreviewText(el))return crumbLabel(el);let label=String(el.tagName||'element').toLowerCase();if(el.id)label+='#'+el.id;const cls=Array.from(el.classList||[]).filter(function(c){return !String(c).startsWith('__vwb_');}).slice(0,3);if(cls.length)label+='.'+cls.join('.');return label;}
   function positionHoverBox(el){
     if(!pageHoverValid()||!el||!document.contains(el)){hideHoverBox();return;}
     const r=pageOverlayRect(el);
@@ -78,7 +78,7 @@
   }
   function hideHoverBox(){hoverBox.style.display='none';}
   function renderHoverInfo(el,x,y){
-    if(!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
+    if(pageMenu.classList.contains('open')||!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
     let r,cs;try{r=pageOverlayRect(el);cs=getComputedStyle(el);}catch(_){hideHoverInfo();return;}
     const pageX=Math.round(r.left+scrollX),pageY=Math.round(r.top+scrollY),vx=Math.round(r.left),vy=Math.round(r.top),w=Math.round(r.width),h=Math.round(r.height);const direct=explorerChildren(el).length;
     let badges=[];const display=String(cs.display||'');if(display.includes('flex'))badges.push('Flex');if(display.includes('grid'))badges.push('Grid');if(cs.position&&cs.position!=='static')badges.push(cs.position);
@@ -88,7 +88,7 @@
     const hr=hoverInfo.getBoundingClientRect(),pad=8,gap=12;let left=x+gap,top=y+gap;if(left+hr.width>innerWidth-pad)left=x-hr.width-gap;if(top+hr.height>innerHeight-pad)top=y-hr.height-gap;left=Math.max(pad,Math.min(innerWidth-hr.width-pad,left));top=Math.max(pad,Math.min(innerHeight-hr.height-pad,top));hoverInfo.style.left=left+'px';hoverInfo.style.top=top+'px';
   }
   function scheduleHoverInfo(target,x,y){
-    if(STATE.shiftHeld||STATE.dragging||STATE.resizing||STATE.menuResizing||(STATE.altHeld&&target&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))&&selectionTargets().some(el=>el===target||el.contains(target)))){hideHoverInfo();return;}
+    if(pageMenu.classList.contains('open')||STATE.shiftHeld||STATE.dragging||STATE.resizing||STATE.menuResizing||(STATE.altHeld&&target&&(canVisualGesture()||gestureRootBlocked()||(PHP_PREVIEW&&phpGestureBlockReason()))&&selectionTargets().some(el=>el===target||el.contains(target)))){hideHoverInfo();return;}
     STATE.hoverInfoX=x;STATE.hoverInfoY=y;if(!target){hideHoverInfo();return;}if(STATE.hoverInfoTarget===target){if(hoverInfo.classList.contains('show'))renderHoverInfo(target,x,y);return;}
     if(STATE.hoverInfoTimer)clearTimeout(STATE.hoverInfoTimer);STATE.hoverInfoTarget=target;hoverInfo.classList.remove('show');hoverInfo.style.display='none';STATE.hoverInfoTimer=setTimeout(function(){STATE.hoverInfoTimer=null;if(STATE.hoverInfoTarget===target)renderHoverInfo(target,STATE.hoverInfoX,STATE.hoverInfoY);},280);
   }

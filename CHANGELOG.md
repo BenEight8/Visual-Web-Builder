@@ -1,4 +1,32 @@
+## 1.1.4-dev.49 — privée · validation finale
+
+- Nettoyage conservateur : import inutilisé, variables sans lecture, fonction de persistance vide et appels sans effet, fonctions orphelines et identifiants de minuteurs inutilisés. Les minuteurs et leurs callbacks restent actifs.
+- Conservation de tous les outils, mécanismes de secours, paramètres, protections, styles et comportements de la DEV 48.
+- README actualisé ; version du paquet et du manifeste alignée sur 1.1.4-dev.49.
+- Validation locale avant publication ; aucune mise à jour automatique déclenchée.
+
 ## 1.1.4-dev.48 — privée
+
+- Consultation Docker hors ligne : fragments de texte HTML visibles dans l’arbre, cadre temporaire en pointillés au survol (y compris DM), recherche CSS consultative avec le message de refus existant et tooltip Source commun aux aperçus statiques. Les iframes VWB/DM sont exclues de la navigation Tab séquentielle du conteneur ; Tab reste local à la page ou au DM et ne se rejoue plus entre fenêtres.
+
+- Édition OFF verrouillée : survol sans animation et retour visuel rouge identique au refus du reset zoom ; recherche HTML consultable hors ligne sans sélection ni modification ; bouton de reconnexion et boutons des fenêtres de mise à jour et paramètres harmonisés avec la palette neutre VWB.
+
+- Docker indisponible : aperçu HTML statique en mode navigateur, édition et inspection verrouillées (VWB/DM), aucune exécution PHP hors Docker. Les ressources publiques locales restent accessibles, les requêtes POST sont refusées. Nouvelle tentative au rechargement et reprise du rendu PHP dans le même onglet si la racine web correspond.
+
+- Menu contextuel HTML/PHP harmonisé : actions générales de BODY, libellés Édition communs, retrait du masquage du panneau et infobulle de survol suspendue pendant le menu.
+- Aperçu statique des chaînes echo PHP : édition verrouillée OFF (y compris DM), consultation seule.
+- Recherche DOM : BODY devient la racine visible, avec ses descendants et les ancêtres des résultats filtrés, également en DM.
+
+- Infobulles de catégories : typographie, largeur et contraste d’origine, centrage conservé et fond commun aux actions.
+- PHP/Docker : recherche du CLI et de Compose renforcée, délai augmenté, diagnostic explicite et compatibilité avec les sorties Compose anciennes.
+- Texte brut HTML et PHP : inspection des fragments après parsing complet, y compris le texte après `</body>`, sans identité de balise source artificielle.
+
+- Restauration native VWB et DM activée par défaut : conserve les groupes et fenêtres restaurés par VS Code, renouvelle les sessions, ports et canaux ; DM attend son aperçu même si son onglet est chargé tardivement. Mode de recréation précédent conservé en secours.
+
+- Révision locale : les infobulles des catégories partagent le style des actions VWB, sans largeur fixe, avec titre et description centrés.
+- Recherche HTML et paramètres VWB : même ancrage et espacement inférieur que la recherche CSS (y compris les petits aperçus).
+- Favoris CSS : ajout, retrait et réorganisation possibles en PHP même sans règle CSS source modifiable ; protections d’écriture CSS conservées.
+- Box Model et comparateur CSS avant/après temporairement masqués dans Espacement, implémentation conservée pour réactivation ultérieure.
 
 - Update Center affiche les notes de toutes les versions publiées entre la version installée (exclue) et la dernière version téléchargeable (incluse), du plus récent au plus ancien.
 - Nombre de versions concernées affiché ; séparation par version, historique défilable et conservé après le téléchargement.

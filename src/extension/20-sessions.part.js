@@ -47,7 +47,6 @@ function savePreviewSession(session) {
   session.historyIndex = historyIndex;
   session.lastChange = lastChange;
   session.lastWorkspaceChange = lastWorkspaceChange;
-  persistSavedHistory(session);
 }
 
 function runInPreviewSession(session, task) {
@@ -109,7 +108,6 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
       session.historyIndex = -1;
       session.lastChange = null;
       anyHistoryCleared = true;
-      persistSavedHistory(session);
     }
   }
   if (anyHistoryCleared) {
@@ -126,7 +124,6 @@ function bumpAllPreviewVersions(clearHistory) {
       session.history = [];
       session.historyIndex = -1;
       session.lastChange = null;
-      persistSavedHistory(session);
     }
   }
   if (clearHistory) {

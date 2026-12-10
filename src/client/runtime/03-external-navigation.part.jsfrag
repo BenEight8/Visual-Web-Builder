@@ -635,7 +635,8 @@
   tabs.addEventListener('dragstart',function(e){e.preventDefault();});
 
   const editToggle=root.querySelector('#__vwb_toggle');
-  function canInspect(){return !root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
+  let editLockedDeniedTimer=0;
+  function canInspect(){return !phpDockerOffline()&&!root.classList.contains('__vwb_narrow')&&(STATE.edit||INSPECT_ONLY);}
   function canPhpCss(){if(CONFIG.phpInternalSource||!NATIVE_DM&&STATE.selected?.hasAttribute('data-vwb-php-text'))return false;if(NATIVE_DM)return PHP_PREVIEW&&!!nativeState?.editable&&!!STATE.selected;return PHP_PREVIEW&&INSPECT_ONLY&&!root.classList.contains('__vwb_narrow')&&STATE.selected&&selectionTargets().length===1&&STATE.phpSource?.target===STATE.selected&&!STATE.phpCssBusy;}
   function canCssMutate(){if(NATIVE_DM)return !!nativeState?.editable&&!!STATE.selected&&!root.classList.contains('__vwb_narrow');return canMutate()||canPhpCss();}
   function canPhpGesture(){return canPhpCss()&&STATE.phpSource.count===1&&!STATE.phpSource.rule.ancestors.length;}
@@ -651,11 +652,11 @@
     return '';
   }
 
-  function canMutate(){return !root.classList.contains('__vwb_narrow')&&STATE.edit&&!EXTERNAL_READONLY;}
+  function canMutate(){return !root.classList.contains('__vwb_narrow')&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText();}
   // Les réglages État / Breakpoint restent contextuels. !important est
   // maintenant une priorité propre à CHAQUE déclaration CSS, jamais globale.
   function syncCssContextControls(){
-    const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY);
+    const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText());
     const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : active l’édition pour utiliser ces réglages.':'Sélectionne un élément pour utiliser les réglages CSS.';
     for(const id of ['__vwb_pseudo','__vwb_media']){
       const control=root.querySelector('#'+id);
@@ -670,22 +671,28 @@
     const env=root.querySelector('#__vwb_environment');
     if(env){
       env.textContent=PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
-      const server=CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
+      const server=phpDockerOffline()?'Docker indisponible · aperçu statique':CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
       const tip=PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
       env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
     if(PHP_PREVIEW){
+      const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}
       document.documentElement.classList.toggle('__vwb_edit_on',INSPECT_ONLY);
-      editToggle.disabled=false;editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
+      // Keep the locked control focusable for its tooltip and denial feedback.
+      editToggle.disabled=false;editToggle.classList.toggle('vwb-edit-locked',locked);
+      if(locked)editToggle.setAttribute('aria-disabled','true');else editToggle.removeAttribute('aria-disabled');
+      if(!locked)clearEditLockedDenied();
+      editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
       editToggle.classList.toggle('active',INSPECT_ONLY);editToggle.setAttribute('aria-pressed',String(INSPECT_ONLY));
-      editToggle.title=INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
+      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et recharge l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
       root.classList.add('__vwb_external_readonly');root.classList.toggle('__vwb_edit_off',!INSPECT_ONLY);
-      syncSharedDrawerHeight();searchToggle.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
+      syncSharedDrawerHeight();searchToggle.disabled=false;domSearchButton.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
       syncSourceButton();
       syncCssContextControls();sourceLabel.textContent='';if(INSPECT_ONLY)refreshHistoryAvailability();return;
     }
+    editToggle.classList.remove('vwb-edit-locked');editToggle.removeAttribute('aria-disabled');clearEditLockedDenied();
     if(EXTERNAL_BROWSER){
       editToggle.textContent='🌐 Navigateur';
       editToggle.classList.remove('active');
@@ -736,6 +743,7 @@
     syncCssContextControls();
   }
   function setEditMode(enabled,options){
+    if(phpStaticEditLocked())return;
     if(NATIVE_DM){if(nativeState&&enabled!==nativeState.edit)nativeSend('toggle');return;}
     if(PHP_PREVIEW){INSPECT_ONLY=!!enabled;STATE.edit=false;try{sessionStorage.setItem('__vwb_php_inspect',INSPECT_ONLY?'1':'0');}catch(_){}clearSelection('mode-off');closeSearch(false);updateEditUi();renderFields();hideActionTooltip();return;}
     if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passe en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
@@ -761,7 +769,9 @@
     if(STATE.edit)refreshHistoryAvailability();
     else ++vwbHistoryRequestToken;
   }
-  editToggle.onclick = function(){ if(PHP_PREVIEW){setEditMode(!INSPECT_ONLY);return;}if(EXTERNAL_BROWSER){replaceExternalMode('inspect');return;}if(INSPECT_ONLY){if(!PHP_PREVIEW)replaceExternalMode('browser');return;}setEditMode(!STATE.edit); };
+  function clearEditLockedDenied(){clearTimeout(editLockedDeniedTimer);editLockedDeniedTimer=0;editToggle.classList.remove('vwb-zoom-reset-denied');}
+  function flashEditLockedDenied(){clearTimeout(editLockedDeniedTimer);editToggle.classList.add('vwb-zoom-reset-denied');editLockedDeniedTimer=setTimeout(clearEditLockedDenied,600);}
+  editToggle.onclick = function(){ if(phpStaticEditLocked()){flashEditLockedDenied();return;} if(PHP_PREVIEW){setEditMode(!INSPECT_ONLY);return;}if(EXTERNAL_BROWSER){replaceExternalMode('inspect');return;}if(INSPECT_ONLY){if(!PHP_PREVIEW)replaceExternalMode('browser');return;}setEditMode(!STATE.edit); };
   const vwbShell=root.querySelector('#__vwb_shell');
   const collapseBtn=root.querySelector('#__vwb_collapse');
   const collapseHandle=root.querySelector('#__vwb_resize_handle');

@@ -1,12 +1,12 @@
-# Visual Web Builder — 1.1.4-dev.27 · DM Multi-Preview
+# Visual Web Builder — 1.1.4-dev.49 · DM Multi-Preview
 
 Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version privée expérimentale prolonge la 1.1.3 PUBLIC (correctif anti-flash inclus), avec DM V3 et DM V2 de secours. Le PHP reste en bêta.
 
 ## Installation
 
 - VS Code 1.95 ou supérieur ; installation locale depuis **Extensions → … → Installer à partir d’un VSIX**.
-- Ou `code --install-extension Visual-Web-Builder-1.1.4-dev.27.vsix --force`.
-- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La DEV `1.1.4-dev.27` remplace la version installée. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
+- Ou `code --install-extension Visual-Web-Builder-1.1.4-dev.49.vsix --force`.
+- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La DEV `1.1.4-dev.49` remplace la version installée. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
 - Ouvrez uniquement un espace de travail de confiance, puis un fichier HTML ou PHP. Lancez **Visual Web Builder : Ouvrir l’aperçu dans VS Code** (Ctrl/Cmd + Alt + B).
 
 ## Detached Mode V3 (expérimental)
@@ -27,7 +27,7 @@ Les deux barres peuvent être déplacées vers les coins supérieurs libres ou l
 
 ## DM Multi-Preview
 
-Le bandeau conserve uniquement **Rattacher**, **Afficher l’aperçu dans VS Code** et **Fichiers web**. La punaise apparaît au survol du bandeau (ou au focus clavier). En mode automatique, survoler le bouton SVG à double chevron vers le bas pour faire glisser le bandeau ; le contrôle Épingler / Épinglé apparaît lorsque le curseur rejoint le menu ; les glissements avec un bouton de souris enfoncé ne le déclenchent pas. La barre URL retrouve sa largeur préférée par transition de 280 ms après la fermeture. Les Options DM, profils, verrouillage de cible, plein espace, animations réduites, diagnostic FPS/RTT, raccourcis DM et l’ancienne restauration automatique expérimentale sont retirés.
+Le bandeau conserve uniquement **Rattacher**, **Afficher l’aperçu dans VS Code** et **Fichiers web**. La punaise apparaît au survol du bandeau (ou au focus clavier). En mode automatique, survoler le bouton SVG à double chevron vers le bas pour faire glisser le bandeau ; le contrôle Épingler / Épinglé apparaît lorsque le curseur rejoint le menu ; les glissements avec un bouton de souris enfoncé ne le déclenchent pas. La barre URL retrouve sa largeur préférée par transition de 280 ms après la fermeture. Les Options DM, profils, verrouillage de cible, plein espace, animations réduites, diagnostic FPS/RTT, raccourcis DM et l’ancienne restauration automatique expérimentale ont été retirés. La restauration native actuelle est décrite ci-dessous.
 
 - **Fichiers web** : liste des onglets HTML/HTM/PHP locaux ouverts et des sessions VWB, sans doublons par chemin, avec le fichier actif en premier, les autres triés par nom et chemin, et leur état. **Contrôler ici** transfère le contrôleur actuel vers un aperçu classique. **Regrouper ici (ferme son DM)** transfère le contrôleur actuel vers un aperçu déjà détaché et ferme explicitement son ancien contrôleur, sans fermer le site ni effacer son historique. **Ouvrir son DM** conserve les deux contrôleurs et révèle l’autre onglet. La disposition du contrôleur courant est conservée ; les champs et la sélection sont resynchronisés. Une seule cible à la fois, aucune édition simultanée. La liste s’ouvre normalement même si elle est vide. Recherche par titre/nom/chemin, filtres Tous/HTML/PHP, sections aperçu courant/aperçus ouverts/fichiers sans aperçu. Un clic sur un fichier sans aperçu ouvre son aperçu dans le groupe du site (si possible), sans ouvrir de DM supplémentaire. Aucun serveur lancé par la simple liste. Les titres non chargés sont issus du document disponible ou du nom du fichier. Actualisation automatique pendant l’ouverture de la liste.
 - Les cartes des aperçus sont directement cliquables (le regroupement ferme explicitement le contrôleur cible). Ouverture/fermeture animée et apparition en cascade. Le titre de la page actuelle apparaît dans l’onglet DM et dans le lien « Clique un élément depuis … », qui révèle l’aperçu associé.
@@ -37,9 +37,9 @@ Le bandeau conserve uniquement **Rattacher**, **Afficher l’aperçu dans VS Cod
 
 Les tests natifs VS Code Windows/macOS restent nécessaires. Le transfert est expérimental. La DEV ne change pas les protections PHP ou le modèle de confiance du workspace.
 
-## Persistance des sessions — DEV.27
+## Persistance des sessions
 
-Les réglages d’interface autorisés sont sauvegardés par projet et fichier d’entrée dans le stockage VS Code : dimensions, opacité, disposition, zoom, mode d’édition, catégorie et préférences DM. L’ordre des catégories et les favoris CSS sont globaux. Les onglets restaurés par VS Code se reconnectent avec de nouveaux ports et jetons ; les aperçus fermés volontairement ne sont pas rouverts. Les sélections, modifications temporaires et l’historique Annuler/Rétablir ne sont pas restaurés. La restauration des fenêtres natives, du focus et des écrans doit encore être validée sur VS Code réel.
+Les réglages d’interface autorisés sont sauvegardés par projet et fichier d’entrée dans le stockage VS Code : dimensions, opacité, disposition, zoom, mode d’édition, catégorie et préférences DM. L’ordre des catégories et les favoris CSS sont globaux. La restauration native est activée par défaut : VWB et DM se reconnectent dans les groupes et fenêtres restaurés par VS Code avec de nouveaux ports et jetons. L’ancien mode de recréation des aperçus reste disponible en secours ; les aperçus fermés volontairement ne sont pas rouverts. Les sélections, modifications temporaires et l’historique Annuler/Rétablir ne sont pas restaurés. La restauration des fenêtres natives, du focus et des écrans doit encore être validée sur VS Code réel.
 
 ## Fonctionnalités
 
@@ -50,22 +50,28 @@ Les réglages d’interface autorisés sont sauvegardés par projet et fichier d
 - DevTools Chromium natifs : Ctrl/Cmd + Alt + Maj + D ou menu contextuel. Navigation externe : inspecteur statique, navigateur VWB en bac à sable, navigateur VS Code et navigateur système.
 - Animations, easter eggs et laboratoire Développeur caché avec diagnostics, audits en lecture seule et prototypes expérimentaux. Le verrou du laboratoire n’est pas une protection de sécurité ; les prototypes ne constituent pas des fonctionnalités garanties.
 
+## Centre de mise à jour et paramètres
+
+Le centre de mise à jour distingue les canaux DEV et Public, affiche les notes cumulées et vérifie la taille et le SHA-256 du paquet avant installation explicite. Le centre de paramètres VWB regroupe les réglages accessibles, avec recherche et réinitialisation. Responsive et les logs PHP disposent de fenêtres flottantes ; le Box Model et le comparateur CSS sont temporairement masqués, leur implémentation est conservée.
+
 ## PHP — bêta
 
 PHP 8+ dans le PATH, ou `visualWebBuilderDev.phpExecutable`. VWB peut également utiliser un serveur local PHP/Apache/Docker existant selon sa configuration. Le mode Édition OFF permet d’interagir avec la page ; Édition ON permet d’inspecter le HTML généré et de modifier des règles CSS locales vérifiées. Le bouton Source peut identifier la balise PHP/HTML d’origine, et Shift + clic accéder à la règle CSS lorsqu’elle est identifiée.
+
+Les fichiers PHP internes peuvent afficher les chaînes `echo` littérales en lecture seule, sans exécuter les méthodes. Si Docker est nécessaire mais indisponible, VWB propose un aperçu HTML statique interactif avec édition verrouillée OFF, exploration HTML et recherche CSS consultatives. Les données générées côté serveur restent indisponibles ; le rechargement retente la connexion.
 
 Les règles ambiguës ou partagées peuvent être refusées. VWB ne réécrit pas le code PHP généré. La compatibilité avec tous les frameworks, configurations Apache, cookies et applications n’est pas garantie.
 
 ## Sécurité et limites
 
-**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
+**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
 
 ## Documentation et crédits
 
-Voir [CHANGELOG.md](CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
+Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
 
 **Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests.
 
-[English overview](README.en.md) · [Guide de développement](docs/DEVELOPMENT.md) · [Contributions](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
+[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/SECURITY.md)
 
-**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](vendor/ACORN-LICENSE.txt).
+**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/7456cd8a2ea1d2b3e5cddab0b77571e1df146eed/vendor/ACORN-LICENSE.txt).

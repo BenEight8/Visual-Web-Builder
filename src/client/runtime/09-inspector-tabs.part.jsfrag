@@ -285,10 +285,10 @@
 
   function syncSourceButton(){
     const b=root.querySelector('#__vwb_reveal');if(!b)return;
-    if(NATIVE_DM){b.disabled=!nativeState?.source;b.title='Ouvrir la source dans VS Code';return;}
+    if(NATIVE_DM){const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':'Ouvrir la source dans VS Code';b.disabled=phpStaticEditLocked()||!nativeState?.source;b.title=tip;b.setAttribute('aria-label',tip);return;}
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
-      if(CONFIG.phpInternalSource||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
+      if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
       else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
       else if(!STATE.selected)reason='Source indisponible : sélectionne un élément HTML généré.';
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
@@ -358,9 +358,10 @@
   }
 
   function lockReadOnlyFields(){
-    if(!INSPECT_ONLY)return;
-    const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(!PHP_PREVIEW)fields.prepend(banner);
-    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
+    const previewText=!NATIVE_DM&&selectionHasPreviewText();
+    if(!INSPECT_ONLY&&!previewText)return;
+    const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(previewText)banner.textContent='Texte de rendu sans balise source directe · inspection seule.';if(!PHP_PREVIEW)fields.prepend(banner);
+    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(previewText&&(el.matches('[data-favorite-prop],.__vwb_favorite_btn,.__vwb_favorite_filter')||el.closest('.__vwb_favorite_sort')))return;if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
   }
   // Experimental, local inspector tools. No independent source mutation path.
   const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
@@ -451,6 +452,8 @@
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
+    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis recharge l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
+    if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.
@@ -466,13 +469,13 @@
       groupDelete.onclick=function(e){e.preventDefault();e.stopPropagation();requestDeleteSelected('multi-panel');};
       fields.appendChild(groupDelete);
     }
-    if(STATE.tab==='HTML'){renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
+    if(STATE.tab==='HTML'){if(!NATIVE_DM&&selectionHasPreviewText()){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='Texte de rendu sans balise source directe · inspection seule.';fields.appendChild(info);const t=document.createElement('div');t.className='full';t.textContent=STATE.selected?.textContent||'';fields.appendChild(t);return;}renderHtmlFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Avancé'){if(NATIVE_DM){renderNativeAdvancedFields();return;}renderAdvancedFields();lockReadOnlyFields();if(PHP_PREVIEW&&!STATE.phpSource)void resolvePhpCssRule();return;}
     if(STATE.tab==='Modifs'){if(INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode"><b>Historique indisponible</b><div style="margin-top:5px;color:var(--vwb-muted)">Un snapshot externe ne crée aucune modification VWB.</div></div>';return;}return renderHistoryFields();}
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='__vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Toute propriété CSS modifiée dans ce panneau est appliquée à chacun des éléments sélectionnés. Tous les éléments sélectionnés sont encadrés en orange ; le principal reste légèrement plus marqué.</div></div>';fields.appendChild(multi);}
     renderContextBanner();
     const defs=GROUPS[STATE.tab]||[];
-    if(STATE.tab==='Espacement'){renderVwbBoxModel();renderVwbComparison();}
+    // DEV.48 : outils expérimentaux Espacement mis de côté, code conservé.
     if(STATE.tab==='Favoris'){renderCssFavoriteFields(defs);}
     else defs.forEach(function(def){fields.appendChild(cssField(def[0],def[1]));});
     refreshFields();

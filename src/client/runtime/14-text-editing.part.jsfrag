@@ -42,6 +42,7 @@
   }
   function cancelTextEdit(){if(!STATE.textEditing||!STATE.selected)return;STATE.selected.innerHTML=STATE.textOriginal;STATE.selected.removeAttribute('contenteditable');STATE.selected.removeAttribute('spellcheck');STATE.selected.classList.remove('__vwb_text_editing');STATE.textEditing=false;box.classList.remove('__vwb_text_mode');STATE.textDynamic=false;STATE.textDynamicTrace=null;STATE.richTextStaticOwner=null;STATE.textOriginalText='';textbar.style.display='none';hideLinkPanel(false);STATE.savedTextRange=null;STATE.linkEditingAnchor=null;notice.textContent='Édition texte annulée';updateBox();}
   function cleanInnerHtml(el){const clone=el.cloneNode(true);
+    clone.querySelectorAll('[data-vwb-html-text],[data-vwb-php-text=rendered]').forEach(n=>n.replaceWith(...n.childNodes));
     // Toutes les interfaces/style/script injectés par VWB sont hors du HTML du projet.
     // L’éditeur HTML interne ne doit ni les afficher ni les enregistrer.
     clone.querySelectorAll('[id^="__vwb_"], [data-vwb-ui], style#__vwb_overlay_styles, script#__vwb_overlay_script, script#__vwb_console_bootstrap').forEach(function(node){node.remove();});

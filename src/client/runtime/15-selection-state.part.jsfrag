@@ -23,7 +23,7 @@
     return dynamicCssSource(source);
   }
   function setSelectionElements(elements,options){
-    if(NATIVE_DM)return;
+    if(NATIVE_DM||phpDockerOffline())return;
     options=options||{};let list=(elements||[]).filter(function(el,i,a){return !!el&&!isBuilder(el)&&document.contains(el)&&a.indexOf(el)===i;});
     if(options.append)list=selectionTargets().concat(list).filter(function(el,i,a){return a.indexOf(el)===i;});
     if(!list.length){clearSelection(options.reason||'canvas');return;}
@@ -40,7 +40,7 @@
     if(options.additive){let list=selectionTargets();const exists=list.includes(el);if(options.toggle&&exists){list=list.filter(function(x){return x!==el;});if(!list.length){clearSelection('canvas');return;}setSelectionElements(list,{primary:STATE.selected===el?list[list.length-1]:STATE.selected});return;}list=list.concat([el]);setSelectionElements(list,{primary:el});return;}
     setSelectionElements([el],{primary:el});
   }
-  function labelFor(el){if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'<span> · echo':'<span> · texte PHP';const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
+  function labelFor(el){if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'<span> · echo':'<span> · texte PHP';const id=el.id?'#'+el.id:'';const cls=[].slice.call(el.classList).filter(function(c){return !c.startsWith('__vwb_');}).slice(0,3).map(function(c){return'.'+c;}).join('');return'<'+el.tagName.toLowerCase()+id+cls+'>';}
   function updateBox(){
     if(NATIVE_DM){box.style.display='none';return;}
     if(!STATE.selected||!document.contains(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';if(!(STATE.liveHoverTarget&&document.contains(STATE.liveHoverTarget)))hideHoverBox();if(STATE.previewOverlayTarget&&document.contains(STATE.previewOverlayTarget))positionPreviewBox(STATE.previewOverlayTarget);else if(STATE.previewOverlayTarget)hidePreviewBox();return;}
@@ -76,27 +76,20 @@
   function domTreeClosed(){return domTreeQuery?domTreeSearchCollapsed:domTreeCollapsed;}
   // Keep the popup attached to its trigger, even while animated rows are
   // changing its actual layout height. Never measure its opening transform.
-  let domSearchSide='';
   function positionDomSearch(){
     if(!domSearchPanel.classList.contains('open'))return;
-    const anchor=domSearchButton.getBoundingClientRect();
-    const pw=domSearchPanel.offsetWidth,ph=domSearchPanel.offsetHeight;
-    if(!pw||!ph)return;
-    const margin=8,gap=6;
-    const above=anchor.top-gap-margin,below=innerHeight-margin-anchor.bottom-gap;
-    // Keep the chosen side when it still fits, avoiding a gratuitous flip
-    // when collapsing a branch. If neither fits, use the larger free area.
-    if(!(domSearchSide==='above'&&above>=ph||domSearchSide==='below'&&below>=ph)){
-      domSearchSide=above>=ph?'above':below>=ph?'below':above>=below?'above':'below';
-    }
-    const left=Math.max(margin,Math.min(innerWidth-pw-margin,anchor.left));
-    // Percentages in the independent CSS translate refer to the current
-    // border-box height. Clamp in layout itself, not just at observer delivery,
-    // so even an intermediate animated frame cannot go off-screen.
-    const y=domSearchSide==='above'?'calc('+(anchor.top-gap)+'px - 100%)':(anchor.bottom+gap)+'px';
-    const x=Math.round(left)+'px';
-    if(domSearchPanel.style.left!==x)domSearchPanel.style.left=x;
-    if(domSearchPanel.style.getPropertyValue('--vwb-dom-anchor-y')!==y)domSearchPanel.style.setProperty('--vwb-dom-anchor-y',y);
+    const anchor=domSearchButton.getBoundingClientRect(),panel=root.getBoundingClientRect(),v=opacityViewport();
+    const vw=Math.max(1,v.right-v.left),vh=Math.max(1,v.bottom-v.top);
+    const edge=Math.min(anchor.top,panel.top,v.bottom),available=Math.max(0,edge-v.top-8),belowRoom=Math.max(0,v.bottom-panel.bottom-8);
+    const below=available<180&&belowRoom>available;
+    const height=Math.min(520,vh,Math.max(Math.min(180,vh),below?belowRoom:available));
+    const width=Math.min(460,vw),left=Math.max(v.left,Math.min(v.right-width,anchor.left));
+    const top=Math.max(v.top,Math.min(v.bottom-height,below?panel.bottom+8:edge-height-8));
+    domSearchPanel.style.setProperty('--vwb-dom-width',width+'px');
+    domSearchPanel.style.setProperty('--vwb-dom-height',height+'px');
+    // Keep HTML tree content-height responsive; align its near edge with CSS search.
+    domSearchPanel.style.setProperty('--vwb-dom-anchor-y',below?top+'px':'calc('+Math.round(top+height)+'px - 100%)');
+    domSearchPanel.style.left=Math.round(left)+'px';
   }
   // ResizeObserver fires after layout, before paint, including intermediate
   // frames of the branch height animation and removal of the exiting ghost.
@@ -110,20 +103,21 @@
     if(EXTERNAL_BROWSER){notice.textContent='La recherche DOM nécessite le mode Inspecteur pour les pages externes.';return;} // Recherche de consultation autorisée en Édition OFF.
     if(domSearchPanel.classList.contains('open')){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');syncDomSearchExpanded();hidePreviewBox();hideActionTooltip();restoreActionTipIfHovered(domSearchButton);return;}
     hideActionTooltip();
-    domSearchSide='';domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
+    domSearchPanel.classList.add('open');syncDomSearchExpanded();renderDomSearch();positionDomSearch();
     clearDomSearchPointerHighlight();
     // La fenêtre passe de visibility:hidden à visible. Le focus immédiat
     // pouvait échouer avant le calcul CSS (↑/↓ et Entrée semblaient inactifs).
     // Le panneau vient de sortir de visibility:hidden : attendre le rendu CSS
     // puis reprendre le focus si une transition le fait perdre au premier essai.
     setTimeout(function(){
-      if(!domSearchPanel.classList.contains('open'))return;
+      if(!domSearchPanel.classList.contains('open')||!document.hasFocus())return;
       domSearchInput.focus({preventScroll:true});domSearchInput.select();
     },55);
   }
   function domSearchLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).label;
     let label=el.tagName.toLowerCase();
+    if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';
     if(el.hasAttribute('data-vwb-php-text'))return label+(el.getAttribute('data-vwb-php-text')==='literal'?' · echo':' · texte PHP');
     if(el.id)label+='#'+el.id;
     const classes=Array.from(el.classList||[]).filter(function(cls){return !cls.startsWith('__vwb_');});
@@ -160,6 +154,7 @@
     previewActiveDomSearchResult(centerTarget===true);
   }
   function previewActiveDomSearchResult(centerTarget){
+    // Consultation seulement : le cadre temporaire ne change jamais la sélection.
     if(!domSearchPanel.classList.contains('open'))return;
     const el=domSearchMatches[domSearchActiveIndex];
     if(!el||!document.contains(el)){hidePreviewBox();return;}
@@ -202,7 +197,7 @@
       const path=document.createElement('span');path.className='path';path.textContent=domSearchLabel(el);
       const detail=document.createElement('span');detail.className='detail';
       const snip=directText(el);
-      const parent=el.parentElement&&!isBuilder(el.parentElement)&&(!NATIVE_DM||nativeTreeMeta.has(el.parentElement))?domSearchLabel(el.parentElement):'document';
+      const parent=el===document.body||NATIVE_DM&&nativeTreeMeta.get(el)?.tag==='body'?'document':el.parentElement&&!isBuilder(el.parentElement)&&(!NATIVE_DM||nativeTreeMeta.has(el.parentElement))?domSearchLabel(el.parentElement):'document';
       let bounds={width:0,height:0,left:0,top:0},display='—';
       const meta=NATIVE_DM?nativeTreeMeta.get(el):null;
       try{if(meta){bounds=meta.rect;display=meta.display;}else{bounds=el.getBoundingClientRect();display=getComputedStyle(el).display||'—';}}catch(_){}
@@ -210,7 +205,7 @@
       detail.textContent=(snip?'« '+snip+' » · ':'')+'parent : '+parent+' · '+Math.round(bounds.width)+'×'+Math.round(bounds.height)+' px · X '+Math.round(bounds.left)+' · Y '+Math.round(bounds.top)+' · '+display+' · '+children+' enfant'+(children===1?'':'s')+(!(meta?meta.rect.width&&meta.rect.height:selectablePageElement(el))?' · sans rectangle visible':'');
       btn.append(path,detail);
       // En lecture, un résultat est uniquement une prévisualisation temporaire.
-      function canActivateDomResult(){return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
+      function canActivateDomResult(){if(phpStaticEditLocked())return false;return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
       btn.addEventListener('pointerdown',function(e){if(!canActivateDomResult())e.preventDefault();});
       btn.addEventListener('click',function(e){
         if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();return;}
@@ -276,8 +271,7 @@
     domSearchResults.replaceChildren();domSearchResults.scrollTop=0;
     const found=[],inspectable=[];
     let inspectableCount=0;
-    try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):document.body.querySelectorAll('*')).forEach(function(el){
-      if(NATIVE_DM&&nativeTreeMeta.get(el)?.tag==='body')return;
+    try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):[document.body,...document.body.querySelectorAll('*')]).forEach(function(el){
       if(isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName||''))return;
       inspectableCount++;inspectable.push(el);
       const score=terms.length?domSearchScore(el,terms):0;
@@ -289,7 +283,7 @@
     const all=new Set(inspectable),included=new Set(domTreeMatched);
     // Keep matching elements and their inspectable ancestors in DOM order.
     if(q){
-      for(const el of domTreeMatched)for(let parent=el.parentElement;parent&&parent!==document.body;parent=parent.parentElement)if(all.has(parent))included.add(parent);
+      for(const el of domTreeMatched)for(let parent=el.parentElement;parent;parent=parent.parentElement)if(all.has(parent))included.add(parent);
       const matchingSubtrees=new Set();
       for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}
     }
@@ -372,6 +366,7 @@
   },true);
   document.addEventListener('pointerdown',function(e){if(domSearchPanel.classList.contains('open')&&!vwbEventInside(e,domSearchPanel)&&!vwbEventInside(e,domSearchButton)){restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();}else if(!STATE.edit&&!domSearchPanel.classList.contains('open')&&STATE.previewOverlayTarget&&!isBuilder(e.target))hidePreviewBox();},true);
   window.addEventListener('resize',positionDomSearch,{passive:true});
+  if(window.visualViewport){visualViewport.addEventListener('resize',positionDomSearch,{passive:true});visualViewport.addEventListener('scroll',positionDomSearch,{passive:true});}
   function directText(el){if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).text;return[].slice.call(el.childNodes).filter(function(n){return n.nodeType===Node.TEXT_NODE;}).map(function(n){return n.nodeValue;}).join('').trim();}
   function uniqueSelector(el){
     if(el.id)return'#'+CSS.escape(el.id);const parts=[];let cur=el;

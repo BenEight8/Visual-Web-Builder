@@ -1240,7 +1240,6 @@
   // egalement les fleches du clavier lorsqu'il est focalise.
   const UI_OPACITY_KEY='__vwb_ui_opacity_v1',HOVER_OPACITY_KEY='__vwb_ui_opacity_hover_v1';
   const OPACITY_MIN=10, OPACITY_MAX=100;
-  const OPACITY_MARKS=[10,25,40,55,70,85,100];
   const opacityToggle=root.querySelector('#__vwb_opacity_toggle');
   const opacityPanel=document.createElement('section');
   opacityPanel.id='__vwb_opacity_panel';
@@ -1270,7 +1269,7 @@
   const opacityTrackThumb=document.createElement('div');opacityTrackThumb.className='vwb-opacity-thumb';
   opacityTrack.insertBefore(opacityTrackFill,opacityRange);
   opacityTrack.insertBefore(opacityTrackThumb,opacityRange);
-  let opacityJumpTimer=0,opacityDragActive=false,opacityStartX=null,opacityIsJump=false;
+  let opacityJumpTimer=0,opacityDragActive=false,opacityStartX=null;
   function setOpacityDragState(active){
     opacityDragActive=!!active;
     opacityTrack.classList.toggle('dragging',opacityDragActive);
@@ -1587,16 +1586,16 @@
     });
   });
   opacityRange.addEventListener('pointerdown',function(e){
-    opacityStartX=e.clientX;opacityIsJump=false;
+    opacityStartX=e.clientX;
     const r=opacityRange.getBoundingClientRect();
     const thumbX=r.left+9+Math.max(1,r.width-18)*(uiOpacityPercent-OPACITY_MIN)/90;
-    if(Math.abs(e.clientX-thumbX)>11){opacityIsJump=true;beginOpacityJump();}
+    if(Math.abs(e.clientX-thumbX)>11){beginOpacityJump();}
     else {opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);}
     try{opacityRange.focus({preventScroll:true});}catch(_){opacityRange.focus();}
   });
   opacityRange.addEventListener('pointermove',function(e){
     if(opacityStartX!==null&&Math.abs(e.clientX-opacityStartX)>5){
-      opacityIsJump=false;opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
+      opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
     }
   });
   function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);}

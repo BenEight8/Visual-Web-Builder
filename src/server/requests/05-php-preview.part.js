@@ -140,8 +140,8 @@ function phpGatewayRequest(backend, pathname, headers={}, method='GET', body) {
   });
 }
 // Existing development server: fixed loopback target, no shell, no credentials in logs.
-function dockerCommand(args,cwd){return new Promise((resolve,reject)=>phpChildProcess.execFile(process.platform==='darwin'?(['/usr/local/bin/docker','/opt/homebrew/bin/docker','/Applications/Docker.app/Contents/Resources/bin/docker'].find(p=>fs.existsSync(p))||'docker'):'docker',args,{cwd,timeout:6000,maxBuffer:4*1024*1024,windowsHide:true},(err,stdout)=>err?reject(new Error('Docker Compose indisponible. Vérifie Docker Desktop et le projet.')):resolve(stdout)));}
-function composeRows(output){const value=String(output).trim();if(!value)return [];try{const parsed=JSON.parse(value);return Array.isArray(parsed)?parsed:[parsed];}catch(_){return value.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));}}
+const { dockerCommand, dockerComposeRows } = require('./src/server/docker-preview');
+const { staticPhpMarkup, offlineFile } = require('./src/server/docker-offline-preview');
 function localServerPort(value){const u=new URL(value);if(u.protocol!=='http:'||!['127.0.0.1','localhost'].includes(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw new Error('Serveur PHP existant : utilise une URL HTTP locale, ex. http://127.0.0.1:8000.');return Number(u.port||80);}
 // A runtime document root is a container path, never a host path or a shell command.
 function dockerDocumentRootPath(value){
@@ -174,9 +174,10 @@ async function existingPhpBackend(session,run=dockerCommand){
  let dir=path.dirname(entry),compose='';
  while(isInside(workspace,dir)){compose=['compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'].map(n=>path.join(dir,n)).find(n=>fs.existsSync(n));if(compose||dir===workspace)break;dir=path.dirname(dir);}
  if(!compose)return null;
+ session.phpDockerRequired=true;
  const projectFallback=sibling&&isInside(dir,sibling.project)?sibling:null;
  let recognizedPrivateRoot=false;
- const rows=composeRows(await run(['compose','-f',compose,'ps','--format','json'],dir));const candidates=[];
+ const rows=await dockerComposeRows(run,compose,dir);const candidates=[];
  for(const row of rows){
   if(row.State!=='running'||!row.ID)continue;
   const ports=(row.Publishers||[]).filter(p=>p.Protocol==='tcp'&&[80,8000,8080].includes(Number(p.TargetPort))&&Number(p.PublishedPort)>0&&['0.0.0.0','127.0.0.1','::',''].includes(p.URL||''));
@@ -185,7 +186,7 @@ async function existingPhpBackend(session,run=dockerCommand){
   const mounts=[];
   for(const mount of info){
    const destination=dockerDocumentRootPath(mount.Destination);
-   if(mount.Type!=='bind'||!['/var/www/html','/var/www/html/public','/app/public'].includes(destination))continue;
+   if(mount.Type!=='bind'||!destination||destination==='/')continue;
    let source;try{source=fs.realpathSync(mount.Source);}catch(_){continue;}
    // A direct public bind need not contain the private PHP source file.
    if(isInside(workspace,source)&&(isInside(source,entry)||projectFallback&&isInside(source,projectFallback.root)))mounts.push({source,destination});
@@ -195,7 +196,9 @@ async function existingPhpBackend(session,run=dockerCommand){
   for(const {source,destination} of mounts){
    // Retain a public directory already inferred locally if probing Apache fails.
    let webRoot=configured?inferred:(isInside(source,inferred)?inferred:source);
-   if(detected){
+   const standardMount=['/var/www/html','/var/www/html/public','/app/public'].includes(destination);
+   if(!standardMount&&!configured&&(!detected||!(detected.root===destination||detected.root.startsWith(destination+'/'))))continue;
+   if(detected&&!configured){
     const root=detected.root;
     if(root===destination||root.startsWith(destination+'/')){
      try{
@@ -237,7 +240,12 @@ async function startPhpPreview(session) {
   if(vscode.workspace.isTrusted!==true)throw new Error('PHP : approuve d’abord ce workspace VS Code pour exécuter son code.');
   const sibling=phpSiblingPublicEntry(session.entryHtml,session.rootDir);
   if(sibling){session.phpInternalSource=true;session.phpDocumentRoot=sibling.root;return;}
-  const existing=await existingPhpBackend(session);
+  let existing;
+  try{existing=await existingPhpBackend(session);}catch(error){
+    if(!session.phpDockerRequired)throw error;
+    session.phpDocumentRoot=phpDocumentRoot(session.entryHtml,session.rootDir);
+    enterDockerOffline(session,error);return;
+  }
   if(existing?.previewEntry&&previewFileKey(existing.previewEntry)!==previewFileKey(session.entryHtml)){session.phpInternalSource=true;session.phpDocumentRoot=existing.webRoot;return;}
   session.phpDocumentRoot=existing?.webRoot||phpDocumentRoot(session.entryHtml,session.rootDir);
   if(existing){session.phpBackend=existing;return;}
@@ -357,6 +365,55 @@ function phpPreviewRequestCookie(header,session){
   }
   return pairs.join('; ');
 }
+function enterDockerOffline(session,error){
+  session.phpBackend=null;
+  session.phpDockerOffline=String(error?.message||error||'Docker indisponible').slice(0,400);
+  session.phpDockerRetryAt=0;session.phpDockerOfflineOpened=false;
+}
+function retryDockerOffline(session){
+  if(!session.phpDockerOffline||session.disposed||extensionShuttingDown)return;
+  if(!session.phpDockerOfflineOpened){session.phpDockerOfflineOpened=true;return;}
+  if(session.phpDockerRetry||Date.now()<(session.phpDockerRetryAt||0))return;
+  session.phpDockerRetryAt=Date.now()+5000;
+  session.phpDockerRetry=(async()=>{
+    try{
+      const backend=await existingPhpBackend(session);
+      if(session.disposed||extensionShuttingDown||!session.phpDockerOffline||!backend?.docker||backend.previewEntry)return;
+      // Keep the original route valid when recovering in the same webview.
+      if(previewFileKey(backend.webRoot)!==previewFileKey(session.phpDocumentRoot))return;
+      await runInPreviewSession(session,()=>{
+        if(session.disposed||extensionShuttingDown||!session.phpDockerOffline)return;
+        session.phpBackend=backend;session.phpDockerOffline=null;
+        session.phpPageRevision=(session.phpPageRevision||0)+1;changeVersion++;lastWorkspaceChange=null;
+      });
+    }catch(error){if(!session.disposed)session.phpDockerOffline=String(error?.message||error).slice(0,400);}
+    finally{session.phpDockerRetry=null;}
+  })();
+}
+function serveDockerOffline(req,res,session,requestUrl){
+  if(!['GET','HEAD'].includes(req.method))return send(res,503,'text/plain; charset=utf-8','Docker indisponible : les envois au serveur PHP sont suspendus.');
+  const render=(html,status=200)=>send(res,status,'text/html; charset=utf-8',req.method==='HEAD'?'':injectBuilder(html,{phpPreview:true,phpDocker:true,phpDockerOffline:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0},session));
+  const unavailable=()=>render('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Docker indisponible</title></head><body style="font:16px system-ui;padding:20px"><h1>Docker indisponible</h1><p>Le rendu dynamique PHP nécessite Docker. Aucun HTML statique exploitable pour cette page.</p><p>Démarre Docker et les services du projet, puis recharge l’aperçu VWB.</p></body></html>');
+  let resource;
+  try{resource=offlineFile(session.phpDocumentRoot,session.entryHtml,requestUrl.pathname);}catch(_){}
+  const doc=req.headers['sec-fetch-mode']==='navigate'||req.headers['sec-fetch-dest']==='iframe'||/\.(?:php|html?)$/i.test(requestUrl.pathname)||requestUrl.pathname==='/';
+  if(!resource){if(doc){retryDockerOffline(session);return unavailable();}return send(res,404,'text/plain; charset=utf-8','Ressource statique indisponible.');}
+  const {file,ext}=resource;
+  try{
+    if(fs.statSync(file).size>32*1024*1024)return send(res,413,'text/plain; charset=utf-8','Ressource trop volumineuse.');
+    if(['.php','.html','.htm'].includes(ext)){
+      retryDockerOffline(session);
+      if(fs.statSync(file).size>1024*1024)return unavailable();
+      const html=staticPhpMarkup(fs.readFileSync(file,'utf8'));
+      if(!html||!html.trim())return unavailable();
+      return render(html);
+    }
+    const data=fs.readFileSync(file);
+    if(['.css','.js','.mjs','.svg'].includes(ext)&&data.toString('utf8').replace(ext==='.svg'?/^\s*<\?xml\s[^?]*\?>/i:/^$/,'').includes('<?'))return send(res,403,'text/plain; charset=utf-8','Ressource dynamique non disponible hors Docker.');
+    const mime={'.avif':'image/avif','.otf':'font/otf','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.wav':'audio/wav'}[ext]||mimeFor(ext);
+    return send(res,200,mime,req.method==='HEAD'?'':data);
+  }catch(_){return doc?unavailable():send(res,404,'text/plain; charset=utf-8','Ressource statique indisponible.');}
+}
 async function servePhpPreview(req,res,session,requestUrl){
   const injectSessionBuilder=(html,config)=>injectBuilder(html,config,session);
   if(vscode.workspace.isTrusted!==true)return send(res,403,'text/plain; charset=utf-8','Workspace PHP non approuvé.');
@@ -367,6 +424,7 @@ async function servePhpPreview(req,res,session,requestUrl){
       return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{phpPreview:true,phpInternalSource:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0}));
     }catch(error){return send(res,404,'text/plain; charset=utf-8','Aperçu PHP interne indisponible.');}
   }
+  if(session.phpDockerOffline)return serveDockerOffline(req,res,session,requestUrl);
   if(!session.phpBackend)return send(res,503,'text/plain; charset=utf-8','Serveur PHP indisponible.');
   if(!['GET','HEAD','POST'].includes(req.method))return send(res,405,'text/plain; charset=utf-8','PHP : méthode HTTP non prise en charge.');
   const relative=decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
@@ -399,6 +457,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(session.phpBackend.existing){const upstream='http://127.0.0.1:'+session.phpBackend.port;forwarded.host='127.0.0.1:'+session.phpBackend.port;if(forwarded.origin)forwarded.origin=upstream;if(forwarded.referer){try{const ref=new URL(forwarded.referer);forwarded.referer=upstream+ref.pathname+ref.search;}catch(_){delete forwarded.referer;}}}
   let result;
   try{result=await phpGatewayRequest(session.phpBackend,pathname+requestUrl.search,forwarded,req.method,body);}catch(error){
+    if(isDocument&&req.method==='GET'&&session.phpBackend?.docker&&['ECONNREFUSED','ECONNRESET','EHOSTUNREACH','ENETUNREACH'].includes(error?.code)){enterDockerOffline(session,error);return serveDockerOffline(req,res,session,requestUrl);}
     if(isDocument){const reason=error?.message==='Le serveur PHP ne répond pas (15 s).'?'Délai de réponse PHP dépassé (15 s sans activité).':error?.message==='Réponse PHP trop volumineuse (32 Mo).'?'Réponse PHP trop volumineuse (limite 32 Mo).':/^[A-Z_0-9]{2,40}$/.test(error?.code||'')?'Connexion PHP interrompue ('+error.code+').':'Connexion PHP interrompue ou réponse incomplète.';
       session.phpLastDiagnostic={at:new Date().toISOString(),reason};}
     return showError(502,'Le serveur PHP n’a pas pu traiter la requête. Consulte les logs PHP depuis le clic droit (commandes générales VWB) avant de réessayer.');

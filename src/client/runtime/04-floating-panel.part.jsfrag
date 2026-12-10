@@ -517,7 +517,6 @@
     const hit=vwbUiHitAt(opacityTipPointerX,opacityTipPointerY);
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
-  function opacityButtonActuallyHovered(){return menuButtonActuallyHovered(opacityToggle);}
   function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===settingsButton?settingsActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
   function actionTipBlocked(target){return !!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){

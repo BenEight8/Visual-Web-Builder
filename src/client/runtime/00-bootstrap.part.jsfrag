@@ -35,27 +35,35 @@ function clientScript(config = {}) {
   const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
   function nativePreview(id){if(nativePreviewId===id)return;if(nativeSend(id?'preview-node':'preview-clear',id?{target:id}:{}))nativePreviewId=id;}
   function nativeSend(action,extra={}){if(!nativeState||!nativeState.available||nativeState.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action))return false;window.parent.postMessage({__vwbNativeAction:true,action,document:nativeState.document,selection:nativeState.selection,...extra},'*');return true;}
-  function nativeUnavailable(){notice.textContent='DM V3 expérimental : cette opération nécessite encore le mode classique (ou DM V2).';}
   const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
   const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
   const PHP_PREVIEW = !!CONFIG.phpPreview;
-  // Make naked PHP response text selectable without changing saved sources.
-  function wrapPhpRenderedText(){
-    if(!PHP_PREVIEW||NATIVE_DM||CONFIG.phpInternalSource||!document.body)return;
-    const parents=[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')];
+  // Text directly under body has no selectable element. Chromium also reparents
+  // text after </body> here. Wait until the entire document has been parsed.
+  // Preview-only markers, deliberately no data-vwb-node/source identity.
+  function wrapRenderedText(){
+    if(NATIVE_DM||CONFIG.phpInternalSource||CONFIG.externalReadOnly||CONFIG.externalBrowser||!document.body)return;
+    const parents=PHP_PREVIEW?[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')]:[document.body];
     let count=0;
     for(const parent of parents){
       if(parent!==document.body&&(!parent.children.length||parent.closest('pre,code,textarea,select,script,style,[contenteditable],[data-vwb-ui]')))continue;
+      if(parent.isContentEditable)continue;
       for(const node of Array.from(parent.childNodes)){
         if(count>=2000)return;
         if(node.nodeType!==3||!node.nodeValue.trim())continue;
-        const span=document.createElement('span');span.setAttribute('data-vwb-php-text','rendered');
+        const span=document.createElement(PHP_PREVIEW?'span':'vwb-text');
+        if(PHP_PREVIEW)span.setAttribute('data-vwb-php-text','rendered');
+        else span.setAttribute('data-vwb-html-text','rendered');
         node.parentNode.replaceChild(span,node);span.appendChild(node);count++;
       }
     }
   }
-  if(PHP_PREVIEW&&!NATIVE_DM){if(document.body)wrapPhpRenderedText();else document.addEventListener('DOMContentLoaded',wrapPhpRenderedText,{once:true});}
-  let INSPECT_ONLY = (!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0');
+  if(!NATIVE_DM){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapRenderedText,{once:true});else wrapRenderedText();}
+  function isPreviewText(el){return !!el?.hasAttribute('data-vwb-html-text')||!!el?.hasAttribute('data-vwb-php-text');}
+  function selectionHasPreviewText(){return selectionTargets().some(isPreviewText);}
+  function phpDockerOffline(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDockerOffline:!!CONFIG.phpDockerOffline);}
+  function phpStaticEditLocked(){return phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
+  let INSPECT_ONLY = !phpStaticEditLocked() && ((!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0'));
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
   const SAVED_TAB = sessionStorage.getItem('__vwb_tab') || 'Essentiel';

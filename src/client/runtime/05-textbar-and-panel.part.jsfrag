@@ -124,6 +124,7 @@
       if(e.key==='Escape'){e.preventDefault();cancelTextEdit();return;}
       if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveTextEdit();return;}
       if(e.key==='Tab'){
+        const target=vwbKeyboardTarget(e);if(!STATE.selected||!target||!(target===STATE.selected||STATE.selected.contains(target)))return;
         e.preventDefault();e.stopPropagation();
         if(!e.shiftKey){insertTextIndent();notice.textContent='Édition texte · Tab = 4 espaces · '+(IS_MAC?'⌘Entrée':'Ctrl+Entrée')+' pour enregistrer';}
         return;

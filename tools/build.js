@@ -16,6 +16,8 @@ if(sha!==manifest.baselineSha256)throw Error('VWB: source changed without updati
 // Node imports and these three disk asset lookups need the parent-folder prefix.
 const replacements=[
   ["require('./src/server/html-scanner')","require('../src/server/html-scanner')",1],
+  ["require('./src/server/docker-preview')","require('../src/server/docker-preview')",1],
+  ["require('./src/server/docker-offline-preview')","require('../src/server/docker-offline-preview')",1],
   ["require('./dynamic-duplicate')","require('../dynamic-duplicate')",4],
   ["require('./package.json')","require('../package.json')",1],
   ["path.join(__dirname, 'src/client/overlay.css')","path.join(__dirname, '..', 'src/client/overlay.css')",1],

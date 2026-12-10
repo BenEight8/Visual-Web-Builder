@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 
 // Modules isolés progressivement : source HTML, styles et interactions client.
-const { annotateHtml, scanHtml, findTagEnd } = require('./src/server/html-scanner');
+const { annotateHtml, scanHtml } = require('./src/server/html-scanner');
 const OVERLAY_CSS = fs.readFileSync(path.join(__dirname, 'src/client/overlay.css'), 'utf8');
 const VERSION_EASTER_EGG_SOURCE = fs.readFileSync(path.join(__dirname, 'src/client/version-easter-egg.js'), 'utf8');
 
@@ -18,7 +18,6 @@ let activePreviewRequestToken = '';
 let rootDir;
 let entryHtml;
 let changeVersion = 1;
-let suppressWorkspaceReloadUntil = 0;
 // Un Ctrl+Z manuel juste après une modification VWB ne doit pas être ignoré
 // pendant la fenêtre de suppression des notifications de sauvegarde.
 const activeVwbWrites = new Set();
@@ -36,8 +35,7 @@ let historyIndex = -1;
 let lastChange = null;
 let lastWorkspaceChange = null;
 let decorationByFile = new Map();
-// History is deliberately limited to the live preview session.
-function persistSavedHistory(_session){}
+// History is deliberately limited to the live preview session; no disk persistence.
 
 const previewSessions = new Map();
 let activeSessionId = null;

@@ -13,7 +13,6 @@ function name(n){return n?.type==='Identifier'?n.name:null;}
 function lit(n){return n?.type==='Literal'&&(typeof n.value==='string'||typeof n.value==='number')?String(n.value):null;}
 function method(n){return n?.type==='MemberExpression'&&!n.computed?name(n.property):null;}
 function memberOf(n,v){return n?.type==='MemberExpression'&&!n.computed&&name(n.object)===v?name(n.property):null;}
-function ancestorsFromTrace(trace){return Array.isArray(trace?.ancestors)?trace.ancestors:[];}
 function classesOf(d){return Array.isArray(d?.classes)?d.classes.filter(x=>typeof x==='string'&&!x.startsWith('__vwb_')):[];}
 function normalizeText(s){return String(s||'').trim().replace(/\s+/g,' ');}
 function visit(node,cb){

@@ -1,7 +1,22 @@
+function restorableEntry(file){
+  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php)$/i.test(file)?path.resolve(file):'';
+}
+function restorableFile(file){try{return !!file&&fs.statSync(file).isFile();}catch(_){return false;}}
+// Even the temporary/error view retains the source identity across another reload.
+// This is the outer trusted Webview only; never persist a port or request token.
+function restoreStatusHtml(state,message,action=false){
+  const nonce=crypto.randomBytes(16).toString('base64');
+  const safeState=JSON.stringify(state).replace(/</g,'\\u003c');
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'"><style>body{padding:24px;font:14px system-ui;color:var(--vscode-editor-foreground);background:var(--vscode-editor-background)}button{padding:7px 12px;color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;border-radius:4px;cursor:pointer}</style></head><body><p role="status">${escapeHtml(message)}</p>${action?'<button id="idle">Utiliser DM sans aperçu</button>':''}<script nonce="${nonce}">const api=acquireVsCodeApi();api.setState({...api.getState(),...${safeState}});document.getElementById('idle')?.addEventListener('click',()=>api.postMessage({type:'restore-idle'}));</script></body></html>`;
+}
 async function restorePreviewPanel(panel,state){
-  if(!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
-  const entry=state?.vwbPanel?.entryHtml;
-  if(typeof entry!=='string'||!entry)return restorePreviewPanelImpl(panel,state);
+  if(extensionShuttingDown||!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
+  const entry=state?.vwbPanel?.version===1?restorableEntry(state.vwbPanel.entryHtml):'';
+  if(!entry||!restorableFile(entry)){try{panel.dispose();}catch(_){}return;}
+  if(!vscode.workspace.isTrusted){
+    panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
+    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;
+  }
   const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
   if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
   const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.panel!==panel&&previewFileKey(s.entryHtml)===key);
@@ -10,33 +25,25 @@ async function restorePreviewPanel(panel,state){
   try{return await opening;}finally{if(previewOpeningByFile.get(key)===opening)previewOpeningByFile.delete(key);}
 }
 async function restorePreviewPanelImpl(panel, state) {
-  const stored = state && typeof state === 'object' ? state.vwbPanel : null;
-  const entry = stored && typeof stored.entryHtml === 'string' ? stored.entryHtml : '';
-  const entryPath = entry ? path.resolve(entry) : '';
-  const valid = !!entryPath && /\.(?:html?|php)$/i.test(entryPath) &&
-    fs.existsSync(entryPath) && fs.statSync(entryPath).isFile();
-  if (!valid) {
-    panel.webview.html = '<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><body style="font:14px system-ui;padding:24px">' +
-      '<h2>Visual Web Builder · aperçu à restaurer</h2>' +
-      '<p>Le fichier HTML de cet aperçu n’est plus disponible. Ouvre à nouveau le fichier et relance VWB.</p></body></html>';
-    return;
-  }
-
-  const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entryPath));
-  const previousRoot = typeof stored.rootDir === 'string' ? path.resolve(stored.rootDir) : '';
-  const workspaceRoot = folder?.uri.fsPath ||
-    (previousRoot && isInside(previousRoot, entryPath) ? previousRoot : path.dirname(entryPath));
+  const entryPath=restorableEntry(state?.vwbPanel?.entryHtml);
+  if(!restorableFile(entryPath)||extensionShuttingDown){try{panel.dispose();}catch(_){}return;}
+  const folder=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entryPath));
+  // Re-evaluate the root against the current workspace, not a stale saved path.
+  const workspaceRoot=folder?.uri.fsPath||path.dirname(entryPath);
+  const persisted={vwbPanel:{version:1,entryHtml:entryPath,rootDir:workspaceRoot}};
+  panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
   session.panel = panel;session.restoredFromSerializer=true;
-  activeSessionId = session.id;
+  if(panel.active||!activeSessionId)activeSessionId=session.id;
   attachPreviewPanelDispose(session, panel);
 
   try {
-    panel.webview.html='<!doctype html><html lang="fr"><body style="font:14px system-ui;padding:24px;color:var(--vscode-editor-foreground)">VWB · Restauration de l’aperçu…</body></html>';
+    panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration de l’aperçu…');
     // Nouveau port sur chaque activation : ne jamais réutiliser celui de l'ancienne session.
     await startPreviewServer(session);
-    if (session.disposed) { // Onglet fermé pendant la création du serveur.
+    if (session.disposed||extensionShuttingDown) { // Onglet fermé pendant la création du serveur.
+      stopPhpPreview(session);
       if (session.server) {
         const abandoned = session.server;
         session.server = null;
@@ -50,12 +57,10 @@ async function restorePreviewPanelImpl(panel, state) {
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
     return session;
   } catch (error) {
-    await closePreviewSession(session, false);
-    try {
-      panel.webview.html = '<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><body style="font:14px system-ui;padding:24px">' +
-        '<h2>Visual Web Builder · restauration interrompue</h2><p>' + escapeHtml(String(error?.message || error)) +
-        '</p><p>Ouvre le fichier HTML, puis utilise la commande « Ouvrir l’aperçu dans VS Code ».</p></body></html>';
-    } catch (_) {}
+    if(session.disposed||extensionShuttingDown)return;
+    await closePreviewSession(session,false);
+    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifie le serveur ou le fichier, puis recharge VS Code.');}catch(_){}
+    for(const [dmPanel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(entryPath))finishDmRestore(dmPanel,record,null);
     vscode.window.showWarningMessage('VWB : impossible de restaurer l’aperçu « ' + path.basename(entryPath) + ' » : ' + String(error?.message || error));
   }
 }
@@ -274,6 +279,7 @@ async function handlePreviewJavascriptDialog(req, res, session) {
 
 async function startPreviewServer(session) {
   if(session.phpMode)await startPhpPreview(session);
+  if(session.disposed||extensionShuttingDown){stopPhpPreview(session);throw new Error('Aperçu fermé pendant le démarrage.');}
   const configuredPort = vscode.workspace.getConfiguration('visualWebBuilderDev').get('port', 0) ?? 0;
   const tryListen = port => new Promise((resolve, reject) => {
     const httpServer = http.createServer((req, res) => {
@@ -394,7 +400,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
   const openBeside = config.get('openPreviewBeside', false);
   // Ordinary opens may reuse live previews, never stale tab inventory from a previous host.
   const preferred=restoredPanel?undefined:preferredPreviewColumn(null,null,false);
-  const showOptions=typeof placement==='function'?placement():placement??(preferred!==undefined?{viewColumn:preferred,preserveFocus:false}:(openBeside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active));
+  const showOptions=restoredPanel?undefined:typeof placement==='function'?placement():placement??(preferred!==undefined?{viewColumn:preferred,preserveFocus:false}:(openBeside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active));
   const panel = restoredPanel || vscode.window.createWebviewPanel(
     'visualWebBuilderDev.preview',
     entryPreviewTitle(session.entryHtml),
@@ -413,7 +419,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
     panel.webview.options = { ...panel.webview.options, enableScripts: true, localResourceRoots: [] };
   }
   session.panel = panel;
-  if(!placement)activeSessionId = session.id;
+  if(!placement&&(!restoredPanel||panel.active||!activeSessionId))activeSessionId = session.id;
   const nativeHoverMonitor=createMacHoverMonitor(panel,process.platform==='darwin'&&!vscode.env?.remoteName&&config.get('macNativeHoverExit',true)!==false);
   panel.onDidDispose(()=>nativeHoverMonitor.dispose());
   const clearDevtoolsConsoleOnReload = config.get('clearDevToolsConsoleOnReload', true) !== false;
@@ -450,7 +456,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
 #vwb-connection-status{position:fixed!important;z-index:2147483645!important;right:12px!important;top:12px!important;max-width:320px!important;display:none!important;border:1px solid #b58d56!important;border-radius:9px!important;padding:9px 11px!important;background:#29231c!important;color:#ffdeab!important;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;box-shadow:0 5px 25px #0006!important;pointer-events:none!important}
 #vwb-connection-status.visible{display:block!important}
 </style></head><body>
-<iframe id="vwb-frame" src="${safeUrl}" name="__vwb_preview_frame" title="Visual Web Builder · ${escapeHtml(path.basename(session.entryHtml))}" allow="clipboard-read; clipboard-write"></iframe>
+<iframe id="vwb-frame" tabindex="-1" src="${safeUrl}" name="__vwb_preview_frame" title="Visual Web Builder · ${escapeHtml(path.basename(session.entryHtml))}" allow="clipboard-read; clipboard-write"></iframe>
 <div id="vwb-navigation-docks" aria-hidden="true" inert hidden></div>
 <div id="vwb-refresh-track" aria-hidden="true"></div>
 <div id="vwb-recovery" role="alert" aria-live="polite"><strong>⚠ Visual Web Builder · récupération</strong><div class="sub" id="vwb-recovery-reason">L’interface n’a pas pu démarrer dans cette page.</div><div class="actions"><button class="primary" id="vwb-retry">↻ Réessayer</button><button id="vwb-safe">Mode sécurisé</button><button id="vwb-source">Ouvrir le HTML</button><button id="vwb-dismiss">Masquer</button></div></div>
@@ -758,7 +764,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       const target=new URL(url||f.src,initialUrl),current=new URL(f.src,initialUrl);
       if(target.origin!==current.origin)throw Error('Origine différente');
       const next=document.createElement('iframe');
-      next.id='vwb-frame-next';next.name='__vwb_preview_frame';next.title=f.title;bindHoverExit(next);
+      next.id='vwb-frame-next';next.tabIndex=-1;next.name='__vwb_preview_frame';next.title=f.title;bindHoverExit(next);
       next.setAttribute('allow',f.getAttribute('allow')||'clipboard-read; clipboard-write');
       next.addEventListener('load',()=>{if(pendingFrame===next){pendingLoaded=true;childCommand('quiet-loading-dom');finishSeamlessReload();}else if(f===next){navigatingAt=Date.now();readyAt=0;fit();}});
       pendingFrame=next;pendingLoaded=false;pendingReady=false;pendingTitle=null;pendingPageUrl=null;pendingAddressNavigation=addressNavigation;
@@ -1175,6 +1181,7 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
   session.disposed = true;
   stopPhpPreview(session);
   previewSessions.delete(session.id);
+  if(!extensionShuttingDown&&preserveDm)for(const [panel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,null);
   forgetFreshPreview(session.entryHtml);
   void persistOpenPreviewFiles();
 
@@ -1216,7 +1223,7 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
 
 async function stopAllPreviews(disposePanels = true) {
   for(const idle of [...idleDmSessions]){if(!disposePanels&&idle.detached)releaseDmBinding(idle,idle.detached);else closeDetachedController(idle);}
-  for(const [panel,record] of pendingDmRestores){clearTimeout(record.timer);record.dispose?.dispose?.();pendingDmRestores.delete(panel);if(disposePanels)try{panel.dispose();}catch(_){}}
+  for(const [panel,record] of pendingDmRestores){clearDmRestore(panel,record);if(disposePanels)try{panel.dispose();}catch(_){}}
   const sessions = [...previewSessions.values()];
   for (const session of sessions) await closePreviewSession(session, disposePanels);
 }

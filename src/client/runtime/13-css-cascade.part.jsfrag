@@ -217,6 +217,7 @@
     return {ancestors:ancestors};
   }
   async function htmlAction(action,extra,reload){
+    if(selectionHasPreviewText()){notice.textContent='Texte de rendu : aucune balise source directe.';return {ok:false,error:'Texte de rendu'};}
     if(!STATE.nodeId&&!['duplicate','delete','setText'].includes(action)){notice.textContent='HTML généré par JavaScript : modification du fichier source requise.';return {ok:false,error:'Élément HTML dynamique'};}
     // During rich-text editing, formatting wrappers have no data-vwb-node.
     // They are NOT evidence of JS origin when the source-backed element was

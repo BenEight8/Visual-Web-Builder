@@ -57,7 +57,7 @@
   }
   function crumbLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).crumb;
-    if(!el||!el.tagName)return'';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'echo':'texte PHP';let part=el.tagName.toLowerCase();
+    if(!el||!el.tagName)return'';if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';if(el.hasAttribute('data-vwb-php-text'))return el.getAttribute('data-vwb-php-text')==='literal'?'echo':'texte PHP';let part=el.tagName.toLowerCase();
     if(el.id)part+='#'+el.id;
     else{
       const cls=[].slice.call(el.classList||[]).filter(function(c){return !c.startsWith('__vwb_');});
