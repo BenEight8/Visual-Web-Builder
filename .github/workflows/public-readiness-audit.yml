@@ -1,0 +1,86 @@
+name: VWB - Private public-readiness audit
+on:
+  push:
+    branches:
+      - audit/public-v114
+    paths:
+      - '.github/workflows/public-readiness-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review reachable Git history without printing secret values
+        run: |
+          python3 - <<'PY'
+          import collections, re, subprocess
+          refs=subprocess.check_output(['git','for-each-ref','--format=%(refname)']).splitlines()
+          rows=subprocess.check_output(['git','rev-list','--all','--objects']).splitlines()
+          objects={}
+          for row in rows:
+              sha,_,name=row.partition(b' ')
+              objects.setdefault(sha,name)
+          rules={
+              'GitHub token':rb'(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})',
+              'OpenAI-style secret':rb'(?<![A-Za-z0-9_])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}',
+              'AWS access key ID':rb'(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])',
+              'Private key':rb'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----',
+              'Slack token':rb'xox[baprs]-[A-Za-z0-9-]{20,}',
+              'Credential-bearing URL':rb'https?://[^\s/@:]{1,120}:[^\s/@]{8,120}@[^\s/]+',
+          }
+          patterns={k:re.compile(v) for k,v in rules.items()}
+          sensitive=re.compile(rb'(^|/)(?:\.env(?:\..*)?|id_(?:rsa|ed25519)|credentials(?:\..*)?|[^/]+\.(?:pem|p12|pfx|key|vsix|zip|rar|sqlite|db))$',re.I)
+          personal=re.compile(rb'(?:/Users/|/home/|[A-Za-z]:\\\\Users\\\\)[A-Za-z0-9_.-]+[\\\\/]',re.I)
+          counts=collections.Counter()
+          names=set()
+          matches=collections.defaultdict(set)
+          proc=subprocess.Popen(['git','cat-file','--batch'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+          for sha,name in objects.items():
+              proc.stdin.write(sha+b'\n')
+              proc.stdin.flush()
+              meta=proc.stdout.readline().split()
+              if len(meta)!=3:
+                  raise SystemExit('Unable to inspect Git object')
+              size=int(meta[2])
+              data=proc.stdout.read(size)
+              if len(data)!=size or proc.stdout.read(1)!=b'\n':
+                  raise SystemExit('Incomplete Git object')
+              if meta[1]!=b'blob':
+                  continue
+              counts['blobs']+=1
+              if sensitive.search(name): names.add(name)
+              for kind,pattern in patterns.items():
+                  if pattern.search(data):
+                      counts[kind]+=1
+                      matches[kind].add(name or b'(unknown path)')
+              if personal.search(data):
+                  counts['Absolute user-path pattern']+=1
+                  matches['Absolute user-path pattern'].add(name or b'(unknown path)')
+          proc.stdin.close()
+          assert proc.wait()==0
+          emails=set(subprocess.check_output(['git','log','--all','--format=%ae']).splitlines())
+          non_noreply=sum(b'noreply' not in e.lower() for e in emails if e)
+          print('Reachable refs:',len(refs))
+          print('Unique file blobs examined:',counts['blobs'])
+          print('Potential sensitive filenames:',len(names))
+          for name in sorted(names):
+              print('  file:',name.decode('utf-8','replace'))
+          for kind in patterns:
+              print(kind+':',counts[kind])
+              for name in sorted(matches[kind])[:30]:
+                  print('  file:',name.decode('utf-8','replace'))
+          print('Absolute user-path patterns:',counts['Absolute user-path pattern'])
+          for name in sorted(matches['Absolute user-path pattern'])[:30]:
+              print('  file:',name.decode('utf-8','replace'))
+          print('Distinct author emails not marked noreply:',non_noreply)
+          print('This heuristic does not inspect Actions logs, release asset archives, or prove that no private data exists.')
+          if names or any(counts[k] for k in patterns):
+              raise SystemExit('Review potential sensitive files before changing repository visibility.')
+          PY
