@@ -189,7 +189,7 @@
   // hit-testing without any pointer movement. Revalidate slot legality.
   function dockMoveDestination(e,drag){
     const shown=drag.dropDecision;
-    if(shown&&Math.abs(e.clientX-shown.x)<=1&&Math.abs(e.clientY-shown.y)<=1){
+    if(shown&&Math.hypot(e.clientX-shown.x,e.clientY-shown.y)<=(shown.side?8:1)){
       return shown.side&&dockSlotAllowed(drag.dock,shown.side)?shown.side:null;
     }
     // Pointerup may carry the final coordinates before another move event.
@@ -215,9 +215,18 @@
     drag.lastX=e.clientX;drag.lastY=e.clientY;
     placeDraggedDock(drag,e.clientX,e.clientY);
     const a=dockMoveApproach(drag);updateDraggedDock(e,drag,a);
-    return dockMoveApproach(drag);
+    const next=dockMoveApproach(drag),shown=drag.dropDecision;
+    // Width morphing and sub-pixel jitter must not disarm an already
+    // displayed legal target. Real movement to another or forbidden target
+    // still wins; measure from the original armed point, not each new event.
+    if(shown?.side&&shown.approach&&!next?.valid&&!next?.blocked&&Math.hypot(e.clientX-shown.x,e.clientY-shown.y)<=8&&dockSlotAllowed(drag.dock,shown.side))return shown.approach;
+    return next;
   }
-  function rememberDockDecision(drag,a){drag.dropDecision={side:a?.valid?a.side:null,blocked:!!(a?.blocked&&a.occupied&&a.contactReady),x:drag.lastX,y:drag.lastY};}
+  function rememberDockDecision(drag,a){
+    const previous=drag.dropDecision;
+    const retained=!!(a?.valid&&previous?.side===a.side&&previous.approach===a);
+    drag.dropDecision={side:a?.valid?a.side:null,blocked:!!(a?.blocked&&a.occupied&&a.contactReady),x:retained?previous.x:drag.lastX,y:retained?previous.y:drag.lastY,approach:a};
+  }
   // Use the independent rotate channel so return translations, opacity and
   // physical positioning remain untouched. Feedback is removed on exit.
   const dockRefusalMotions=new WeakMap();
@@ -230,11 +239,27 @@
     dock.classList.add('__vwb_dock_refusing');
     const motion=dock.animate([0,-1.15,1.15,-.85,.85,0].map(v=>({rotate:v+'deg'})),{duration:680,iterations:Infinity,easing:'ease-in-out'});dockRefusalMotions.set(dock,motion);
   }
-  function rejectDockDrop(dock){
-    stopDockRefusal(dock);if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  function rejectDockDrop(dock,done){
+    stopDockRefusal(dock);if(matchMedia('(prefers-reduced-motion: reduce)').matches){done?.();return;}
     dock.classList.add('__vwb_dock_rejected');
     const motion=dock.animate([0,-2.8,2.8,-2,2,-1,1,0].map(v=>({rotate:v+'deg'})),{duration:460,easing:'ease-in-out'});dockRefusalMotions.set(dock,motion);
-    motion.onfinish=()=>{if(dockRefusalMotions.get(dock)===motion)stopDockRefusal(dock);};
+    motion.onfinish=()=>{if(dockRefusalMotions.get(dock)===motion){stopDockRefusal(dock);done?.();}};
+  }
+  // A rejected drop owns its physical rectangle until the wiggle ends.
+  // The saved slot is unchanged. Settle explicitly on interruption.
+  const dockReturnHolds=new Map();
+  function settleRejectedDock(dock,animate=true){
+    if(!dockReturnHolds.has(dock))return;
+    const before=dockHitRect(dock);dockReturnHolds.delete(dock);stopDockRefusal(dock);
+    dock.classList.remove('__vwb_dock_reject_hold');
+    for(const key of ['width','max-width','left','right','top'])dock.style.removeProperty(key);
+    positionZoomDock();if(animate){animateDockFrom(dock,before);followZoomDock(320);}
+  }
+  function holdRejectedDock(dock,before){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return false;
+    dockReturnHolds.set(dock,before);dock.classList.add('__vwb_dock_reject_hold');
+    for(const [key,value] of [['left',before.left+'px'],['right','auto'],['top',before.top+'px'],['width',before.width+'px'],['max-width',before.width+'px']])dock.style.setProperty(key,value,'important');
+    rejectDockDrop(dock,()=>settleRejectedDock(dock));return true;
   }
   function clearDockSwapCue(){dockSwapCue.hidden=true;dockSwapCue.classList.remove('active','blocked');dockSwapGuide.classList.remove('blocked');dockSwapGuide.setAttribute('hidden','');for(const d of [urlDock,zoomDock]){d.classList.remove('__vwb_dock_swap_target','__vwb_dock_blocked_target');setDockRefusal(d,false);}}
   // DEV.15: choose a straight centre-to-centre guide for simple routes.
@@ -303,7 +328,11 @@
     const path=dockSwapGuidePath(moving,r);
     if(path){dockSwapPath.setAttribute('d',path);dockSwapGuide.removeAttribute('hidden');}else dockSwapGuide.setAttribute('hidden','');
   }
-  function showDockDropTargets(drag,approach){
+  function showDockDropTargets(drag,approach,layoutOnly=false){
+    // Layout observers may run between pointermove and pointerup. They
+    // cannot silently change the displayed target while the mouse is still.
+    const shown=drag.dropDecision;
+    if(layoutOnly&&shown?.side&&shown.approach&&dockSlotAllowed(drag.dock,shown.side))approach=shown.approach;
     const active=approach?.valid===true;
     // Record neutral/blocked decisions too: no stale armed target on release.
     rememberDockDecision(drag,approach);
@@ -358,7 +387,10 @@
     drag.dock.style.removeProperty('translate');drag.dock.style.removeProperty('--vwb-url-drag-width');drag.dock.classList.remove('__vwb_dock_moving','__vwb_dock_drop_ready','__vwb_dock_drop_blocked');for(const el of dockDropTargets){el.hidden=true;el.classList.remove('near','active','swap');el.style.removeProperty('--vwb-drop-proximity');}
     try{if(drag.grip.hasPointerCapture(drag.id))drag.grip.releasePointerCapture(drag.id);}catch(_){}
     if(drag.pointerFocus&&vwbUiMount.activeElement===drag.grip)drag.grip.blur();drag.grip.classList.remove('__vwb_pointer_grip');
-    if(animate){if(swapped)animateDockPair(drag.dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(drag.dock,before);}followZoomDock(swapped?450:320);if(!changed&&rejected)rejectDockDrop(drag.dock);}
+    if(animate){
+      if(!changed&&rejected&&holdRejectedDock(drag.dock,before))return;
+      if(swapped)animateDockPair(drag.dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(drag.dock,before);}followZoomDock(swapped?450:320);
+    }
   }
   function setupDockMoveGrip(dock){
     const grip=document.createElement('div');grip.className='vwb-dock-move-grip';grip.setAttribute('role','button');grip.setAttribute('aria-label',(dock===urlDock?'Barre URL':'Barre Zoom')+' : déplacer en haut à gauche, en haut à droite ou à sa place (flèches)');grip.tabIndex=-1;
@@ -368,7 +400,8 @@
       if(e.button!==0||dockMove||urlDrag)return;e.preventDefault();e.stopPropagation();
       // Take over the current visible bar even while the previous placement
       // is settling. Finish old animation state before measuring the origin.
-      stopDockRefusal(dock);const before=dock.getBoundingClientRect(),g=grip.getBoundingClientRect();
+      const before=dockHitRect(dock),g=grip.getBoundingClientRect();
+      for(const held of [...dockReturnHolds.keys()])settleRejectedDock(held,false);stopDockRefusal(dock);
       stopDockSwap();dockLayoutMotions.get(dock)?.cancel();clearDockGripFade(dock);
       const origin=dock.getBoundingClientRect();hideActionTooltip();hideVwbDockTip();if(urlEditing)endAddressEdit();
       const pointerFocus=!dmReplay&&vwbUiMount.activeElement!==grip;
@@ -378,16 +411,25 @@
       dock.classList.add('__vwb_dock_moving');dock.style.removeProperty('translate');
       if(dock===urlDock&&!effectiveUrlCompact())dock.style.setProperty('--vwb-url-drag-width',before.width+'px');
       dock.style.setProperty('left',before.left+'px','important');dock.style.setProperty('right','auto','important');dock.style.setProperty('top',before.top+'px','important');placeDraggedDock(dockMove,e.clientX,e.clientY);
-      try{if(!dmReplay)grip.setPointerCapture(e.pointerId);}catch(_){finishDockMove(null);return;}showDockDropTargets(dockMove,{side:dockVertical.get(dock),valid:true,proximity:1});
+      try{if(!dmReplay)grip.setPointerCapture(e.pointerId);}catch(_){/* window fallback still owns the gesture */}showDockDropTargets(dockMove,{side:dockVertical.get(dock),valid:true,proximity:1});
     });
     grip.addEventListener('pointermove',e=>{const d=dockMove;if(!d||d.grip!==grip||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();showDockDropTargets(d,sampleDockMove(e,d));});
-    grip.addEventListener('pointerup',e=>{const d=dockMove;if(!d||d.grip!==grip||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();const side=dockMoveDestination(e,d);finishDockMove(side,true,!side&&d.dropDecision?.blocked===true);});
-    for(const ev of ['pointercancel','lostpointercapture'])grip.addEventListener(ev,e=>{if(dockMove?.grip===grip&&dockMove.id===e.pointerId)finishDockMove(null);});
-    grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;e.preventDefault();e.stopPropagation();stopDockSwap();stopDockRefusal(dock);const before=dock.getBoundingClientRect();if(urlDrag)endUrlDrag();let slot=e.key==='ArrowLeft'?'top-left':e.key==='ArrowRight'?'top-right':e.key==='ArrowDown'?'bottom':e.key==='ArrowUp'?(dock===urlDock?'top-left':'top-right'):dockVertical.get(dock)!=='bottom'?'bottom':(dock===urlDock?'top-left':'top-right');if(!dockSlotAllowed(dock,slot)){if(!dockSlotFree(dock,slot))rejectDockDrop(dock);return;}const otherBefore=otherDock(dock).getBoundingClientRect(),swapped=commitDockSlot(dock,slot);if(swapped)animateDockPair(dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(dock,before);}followZoomDock(swapped?450:320);});
+    grip.addEventListener('pointerup',e=>{if(dockMove?.grip===grip)releaseDockPointer(e);});
+    grip.addEventListener('pointercancel',e=>{if(dockMove?.grip===grip&&dockMove.id===e.pointerId)finishDockMove(null);});
+    // A lost capture is not itself a cancellation: the release can arrive
+    // on another element. Window fallback handles it; blur/escape cancel.
+    grip.addEventListener('lostpointercapture',e=>{const d=dockMove;if(d?.grip===grip&&d.id===e.pointerId&&e.buttons===0)setTimeout(()=>{if(dockMove===d)finishDockMove(null);},80);});
+    grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;e.preventDefault();e.stopPropagation();stopDockSwap();for(const held of [...dockReturnHolds.keys()])settleRejectedDock(held,false);stopDockRefusal(dock);const before=dock.getBoundingClientRect();if(urlDrag)endUrlDrag();let slot=e.key==='ArrowLeft'?'top-left':e.key==='ArrowRight'?'top-right':e.key==='ArrowDown'?'bottom':e.key==='ArrowUp'?(dock===urlDock?'top-left':'top-right'):dockVertical.get(dock)!=='bottom'?'bottom':(dock===urlDock?'top-left':'top-right');if(!dockSlotAllowed(dock,slot)){if(!dockSlotFree(dock,slot))rejectDockDrop(dock);return;}const otherBefore=otherDock(dock).getBoundingClientRect(),swapped=commitDockSlot(dock,slot);if(swapped)animateDockPair(dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(dock,before);}followZoomDock(swapped?450:320);});
   }
+  function releaseDockPointer(e){const d=dockMove;if(!d||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();const side=dockMoveDestination(e,d);finishDockMove(side,true,!side&&d.dropDecision?.blocked===true);}
   setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);
-  window.addEventListener('blur',()=>{finishDockMove(null);for(const d of [urlDock,zoomDock])stopDockRefusal(d);});
-  window.addEventListener('resize',()=>{finishDockMove(null);stopDockSwap();for(const d of [urlDock,zoomDock])stopDockRefusal(d);});
+  // Native pointer capture is normally sufficient, but a grip can move or
+  // lose capture during layout/animation. Route an outside release once.
+  window.addEventListener('pointermove',e=>{const d=dockMove;if(d&&d.id===e.pointerId&&!e.composedPath().includes(d.grip)){e.preventDefault();e.stopPropagation();showDockDropTargets(d,sampleDockMove(e,d));}},true);
+  window.addEventListener('pointerup',e=>{const d=dockMove;if(d&&d.id===e.pointerId&&!e.composedPath().includes(d.grip))releaseDockPointer(e);},true);
+  window.addEventListener('pointercancel',e=>{if(dockMove?.id===e.pointerId)finishDockMove(null);},true);
+  window.addEventListener('blur',()=>{finishDockMove(null);for(const d of [...dockReturnHolds.keys()])settleRejectedDock(d,false);for(const d of [urlDock,zoomDock])stopDockRefusal(d);});
+  window.addEventListener('resize',()=>{finishDockMove(null);stopDockSwap();for(const d of [...dockReturnHolds.keys()])settleRejectedDock(d,false);for(const d of [urlDock,zoomDock])stopDockRefusal(d);});
   window.addEventListener('keydown',e=>{if(e.key==='Escape'&&dockMove){e.preventDefault();e.stopImmediatePropagation();finishDockMove(null);}},true);
   // DEV.20 : suivre le pointeur sans inertie pendant le redimensionnement
   // manuel du panneau, mais animer les changements de mode et de largeur.
@@ -656,7 +698,7 @@
     const nextRight=top?(slot==='top-right'?'12px':'auto'):dockStacked?layout.right+'px':'auto';
     urlDock.classList.toggle('__vwb_stacked',urlRightAnchored());
     const nextTopCss=nextTop+'px',nextSpace=Math.floor(urlAvailable)+'px';
-    if(dockMove?.dock!==urlDock){
+    if(dockMove?.dock!==urlDock&&!dockReturnHolds.has(urlDock)){
     if(urlDock.style.getPropertyValue('left')!==nextLeft)
       urlDock.style.setProperty('left',nextLeft,'important');
     if(urlDock.style.getPropertyValue('right')!==nextRight)
@@ -1055,18 +1097,18 @@
     dockDefaultRects.set(zoomDock,{left:viewport-defaultRight-zoomWidth,top:defaultTop,width:zoomWidth,height:zoomDock.offsetHeight||42});
     const slot=dockVertical.get(zoomDock),top=slot!=='bottom',zoomTop=top?topDockLane(zoomDock,slot).top:defaultTop;
     const nextRight=slot==='top-left'?'auto':(top?12:defaultRight)+'px',nextTop=zoomTop+'px';
-    const nextLeft=slot==='top-left'?'12px':'auto';if(dockMove?.dock!==zoomDock&&(zoomDock.style.left!==nextLeft||zoomDock.style.getPropertyPriority('left')))zoomDock.style.setProperty('left',nextLeft);
+    const nextLeft=slot==='top-left'?'12px':'auto';if(dockMove?.dock!==zoomDock&&!dockReturnHolds.has(zoomDock)&&(zoomDock.style.left!==nextLeft||zoomDock.style.getPropertyPriority('left')))zoomDock.style.setProperty('left',nextLeft);
     const maxWidth=top?topDockBudget(zoomDock,slot)+'px':'';if(zoomDock.style.getPropertyValue('--vwb-top-dock-max')!==maxWidth){if(maxWidth)zoomDock.style.setProperty('--vwb-top-dock-max',maxWidth);else zoomDock.style.removeProperty('--vwb-top-dock-max');}
-    if(dockMove?.dock!==zoomDock){
+    if(dockMove?.dock!==zoomDock&&!dockReturnHolds.has(zoomDock)){
     if(zoomDock.style.right!==nextRight||zoomDock.style.getPropertyPriority('right'))zoomDock.style.setProperty('right',nextRight);
     if(zoomDock.style.top!==nextTop||zoomDock.style.getPropertyPriority('top'))zoomDock.style.setProperty('top',nextTop);
     }
-    positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag));}positionAddressSuggestions();
+    positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag),true);}positionAddressSuggestions();
     // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
     // CSS width transitions handle both manual and automatic compact states.
     if(!NATIVE_DM&&!urlDock.classList.contains('__vwb_dock_swapping')&&layout.changedPlacement&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       [zoomDock,urlDock].forEach((dock,i)=>{
-        if(dockMove?.dock!==dock)animateDockFrom(dock,previousRects[i]);
+        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock))animateDockFrom(dock,previousRects[i]);
       });
     }
     syncPageZoomStyles();

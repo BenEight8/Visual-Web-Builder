@@ -2326,3 +2326,6 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
   color:var(--vwb-text);background:var(--vwb-bg2);border:1px solid var(--vwb-border);padding:6px 8px;border-radius:8px;
 }
 #__vwb_root #__vwb_fields .__vwb_read_hero button#__vwb_docker_retry:hover:not(:disabled){background:var(--vwb-bg3);}
+
+/* DEV.3: reject in place, then return; preserve physical size while held. */
+#__vwb_url_dock.__vwb_dock_reject_hold,#__vwb_zoom_dock.__vwb_dock_reject_hold{transition:none!important;z-index:2147483647!important;border-color:#ff929e!important;box-shadow:0 12px 34px #0008,0 0 0 1px #e65d70!important;}

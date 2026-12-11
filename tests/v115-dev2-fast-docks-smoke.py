@@ -24,7 +24,7 @@ with sync_playwright() as p:
    else:
     page.set_content('<html><body><main>Quick drag</main></body></html>')
     page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};}""")
-    cfg={'panelWidth':560,'panelHeight':300,'extensionVersion':'1.1.5-dev.2','phpPreview':mode=='php'}
+    cfg={'panelWidth':560,'panelHeight':300,'extensionVersion':'1.1.5-dev.3','phpPreview':mode=='php'}
     script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
     marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
     page.add_script_tag(content=script.replace(marker,marker+hooks,1))
@@ -67,13 +67,19 @@ with sync_playwright() as p:
    small=amplitude(zoom);assert .5<small<2,small
    page.wait_for_timeout(110)
    assert zoom.evaluate("e=>getComputedStyle(e).rotate") not in ('none','0deg')
+   before=url.bounding_box();before_center=center(before)
    page.mouse.up()
    assert state()==['bottom','top-right']
    assert not zoom.evaluate("e=>e.classList.contains('__vwb_dock_refusing')")
    assert url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
    big=amplitude(url);assert small<big<=4,(small,big)
-   page.wait_for_timeout(530)
+   page.wait_for_timeout(160)
+   assert url.evaluate("e=>e.classList.contains('__vwb_dock_reject_hold')")
+   c=center(url.bounding_box());assert abs(c[0]-before_center[0])<3 and abs(c[1]-before_center[1])<3,(native,mode,'moved during shake',c,before_center)
+   page.wait_for_timeout(650)
    assert not url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
+   assert not url.evaluate("e=>e.classList.contains('__vwb_dock_reject_hold')")
+   assert abs(center(url.bounding_box())[1]-before_center[1])>100,(native,mode,'did not return')
    assert amplitude(url)==0 and amplitude(zoom)==0
    # Escape is cancellation, not a rejected drop.
    start(url);page.mouse.move(*center(zoom.bounding_box()),steps=1);page.keyboard.press('Escape');page.mouse.up()

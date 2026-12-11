@@ -8,7 +8,7 @@ const pkg=require('../package.json');
 const manifest=require('../tools/parts.json');
 const {selectRelease,channelFor}=require('../src/extension/update-manager');
 test('current development manifest, preserved extension identity and checked source baseline',()=>{
- assert.equal(pkg.version,'1.1.5-dev.2');
+ assert.equal(pkg.version,'1.1.5-dev.3');
  assert.equal(pkg.publisher+'.'+pkg.name,'local-ben.visual-web-builder-dev');
  assert.equal(manifest.targetVersion,pkg.version);
  assert.equal(manifest.profile,'public-dev');

@@ -1,0 +1,30 @@
+name: VWB DEV.3 - Prepare verified bundle
+on:
+  push:
+    branches: [feature/vwb-115-dev3-prep]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node -e "const fs=require('fs'),m=require('./tools/parts.json');m.baselineSha256=require('crypto').createHash('sha256').update(m.parts.map(p=>fs.readFileSync(p,'utf8')).join('')).digest('hex');fs.writeFileSync('tools/parts.json',JSON.stringify(m,null,2)+'\\n')"
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Commit only generated files to candidate branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add tools/parts.json dist/extension.bundle.js
+          git commit -m 'Regenerate verified VWB DEV.3 source bundle'
+          git push origin HEAD:refs/heads/feature/vwb-115-dev3
