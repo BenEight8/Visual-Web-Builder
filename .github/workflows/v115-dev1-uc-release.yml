@@ -1,0 +1,69 @@
+name: VWB 1.1.5 DEV.1 - Update Center validation and prerelease
+on:
+  push:
+    branches: [feature/vwb-115-dev1]
+    paths: ['.github/workflows/v115-dev1-uc-release.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Node regression and verified bundle
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5-dev.1'
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Browser validation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev1-classic-swap-smoke.py
+      - name: Package verified DEV.1 VSIX
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.5-dev.1.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.5-dev.1' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-dev1-uc-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix
+          if-no-files-found: error
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-115-dev1-uc-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish new DEV prerelease without modifying stable or existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5-dev.1'
+          if gh release view v1.1.5-dev.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release already exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.5-dev.1 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix" --target "$GITHUB_SHA" --prerelease --title "VWB 1.1.5-dev.1" --notes-file docs/release-notes/VWB-1.1.5-dev.1-NOTES.md

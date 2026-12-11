@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs/promises');
-const {selectPublicTransition,selectRelease,eligibleUpdate,register}=require('../src/extension/update-manager');
+const {selectPublicTransition,selectDevTransition,selectRelease,eligibleUpdate,register}=require('../src/extension/update-manager');
 const current='1.1.4-dev.50',bytes=Buffer.from('PK transition fixture');
 const digest='sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
 const row=(version,id=1)=>({tag_name:'v'+version,draft:false,prerelease:version.includes('-dev.'),published_at:'2026-12-10T17:31:59Z',body:'Notes '+version,assets:[{id,name:'visual-web-builder-'+(version.includes('-dev.')?'dev-':'')+version+'.vsix',state:'uploaded',size:bytes.length,digest}]});
@@ -13,7 +13,7 @@ test('DEV can graduate to its matching stable or a newer stable, never an older 
  assert.equal(selectRelease([row('1.1.4')],current),null);
  assert(eligibleUpdate(current,'1.1.4'));assert(eligibleUpdate(current,'1.1.4-dev.51'));
  assert(!eligibleUpdate(current,'1.1.3'));assert(!eligibleUpdate(current,'1.1.4-dev.49'));
- assert(!eligibleUpdate('1.1.4','1.1.5-dev.1'));assert(!eligibleUpdate('1.1.4','1.1.4'));
+ assert(eligibleUpdate('1.1.4','1.1.5-dev.1'));assert(!eligibleUpdate('1.1.4','1.1.4-dev.51'));assert.equal(selectDevTransition([row('1.1.4-dev.51'),row('1.1.5-dev.1')],'1.1.4').version,'1.1.5-dev.1');assert(!eligibleUpdate('1.1.4','1.1.4'));
 });
 test('public transition rejects draft, prerelease, duplicate, corrupt and wrong-name assets',()=>{
  const r=row('1.1.4');
@@ -44,9 +44,15 @@ test('same-channel DEV remains default; explicit switch works and is blocked dur
  await h.service.action(h.panel,id,'select-public');await h.service.action(h.panel,id,'download');await h.service.action(h.panel,id,'select-dev');assert.equal(h.service.getState().version,'1.1.4');
  }finally{h.service.dispose();}
 });
-test('public clients ignore DEV releases and invalid stable download never installs',async()=>{
+test('public clients require confirmation for DEV releases and invalid stable download never installs',async()=>{
  const h=harness([row('1.1.5-dev.1'),row('1.1.4')],'1.1.4');
- try{const id=await h.open();assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'select-dev');assert.equal(h.service.getState().phase,'current');}finally{h.service.dispose();}
+ try{const id=await h.open();assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'confirm-dev');assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'select-dev');assert.equal(h.service.getState().phase,'confirm-dev');await h.service.action(h.panel,id,'download');assert.equal(h.downloads.length,0);await h.service.action(h.panel,id,'cancel-dev');assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'select-dev');await h.service.action(h.panel,id,'confirm-dev');assert.equal(h.service.getState().version,'1.1.5-dev.1');assert.equal(h.service.getState().toDev,true);assert.equal(h.service.getState().notes,'Notes 1.1.5-dev.1');await h.service.action(h.panel,id,'select-public');assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'select-dev');await h.service.action(h.panel,id,'confirm-dev');await h.service.action(h.panel,id,'download');assert.deepEqual(h.downloads,[['visual-web-builder-dev-1.1.5-dev.1.vsix',null]]);await h.service.action(h.panel,id,'install');assert.equal(h.service.getState().phase,'done');}finally{h.service.dispose();}
  const bad=harness([row('1.1.4')],current,'github_pat_test',Buffer.from('PK wrong fixture'));
  try{const id=await bad.open();await bad.service.action(bad.panel,id,'download');assert.equal(bad.service.getState().phase,'error');await bad.service.action(bad.panel,id,'install');assert.equal(bad.calls.length,0);}finally{bad.service.dispose();}
+});
+
+test('no rollback, empty alternative channel, cancel on close and installed-channel badge default',async()=>{
+ const h=harness([row('1.1.4'),row('1.1.4-dev.99')],'1.1.5-dev.1');
+ try{const id=await h.open();assert.equal(h.service.getState().phase,'current');await h.service.action(h.panel,id,'select-public');assert.equal(h.service.getState().selectedChannel,'Public');assert.equal(h.service.getState().available,false);assert.equal(h.service.getState().version,null);await h.service.action(h.panel,id,'select-dev');assert.equal(h.service.getState().selectedChannel,'DEV');}finally{h.service.dispose();}
+ const pub=harness([row('1.1.4'),row('1.1.5-dev.1')],'1.1.4');try{let id=await pub.open();assert.equal(pub.service.getState().available,false);await pub.service.action(pub.panel,id,'select-dev');await pub.service.action(pub.panel,id,'close');assert.equal(pub.service.getState().selectedChannel,'Public');assert.equal(pub.service.getState().phase,'current');}finally{pub.service.dispose();}
 });

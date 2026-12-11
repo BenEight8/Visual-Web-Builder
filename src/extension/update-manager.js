@@ -1,5 +1,5 @@
 'use strict';
-// Ordinary updates remain channel-isolated. DEV can explicitly graduate to a newer stable release.
+// Ordinary updates remain channel-isolated. Explicit forward-only channel switches are supported.
 // No GitHub secret enters a webview, workspace or source file.
 const fs=require('node:fs/promises');
 const os=require('node:os');
@@ -31,10 +31,15 @@ function selectPublicTransition(releases,current){
  const floor=dev.slice(0,3).join('.');
  return releaseCandidates(releases,'stable').find(r=>compare(r.version,floor)>=0)||null;
 }
+function selectDevTransition(releases,current){
+ if(!stableVersion(current))return null;
+ return releaseCandidates(releases,'dev').find(r=>compare(devVersion(r.version).slice(0,3).join('.'),current)>0)||null;
+}
 function eligibleUpdate(current,target){
  const from=channelFor(current),to=channelFor(target);if(!from||!to)return false;
  if(from===to)return compare(target,current)>0;
- return from==='dev'&&to==='stable'&&compare(target,devVersion(current).slice(0,3).join('.'))>=0;
+ if(from==='dev'&&to==='stable')return compare(target,devVersion(current).slice(0,3).join('.'))>=0;
+ return from==='stable'&&to==='dev'&&compare(devVersion(target).slice(0,3).join('.'),current)>0;
 }
 // Release notes are independent of the downloadable asset: show published
 // changes within the chosen upgrade range, even if an intermediate VSIX is gone.
@@ -140,8 +145,8 @@ function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
  let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
- let releaseRows=[],sameChannel=null,publicTransition=null,choice='auto';
- let state={phase:'checking',current,channel:channelLabel,transition:false,publicVersion:null,devVersion:null,available:false,indicator:'none',version:null,notes:'',notesCount:0,notesCatalog:'[]',progress:0,message:'Recherche des mises à jour…'};
+ let releaseRows=[],sameChannel=null,publicTransition=null,devTransition=null,choice='auto',devConfirmation=null;
+ let state={phase:'checking',current,channel:channelLabel,selectedChannel:channelLabel,transition:false,toDev:false,publicVersion:null,devVersion:null,available:false,indicator:'none',version:null,notes:'',notesCount:0,notesCatalog:'[]',progress:0,message:'Recherche des mises à jour…'};
  const watchers=new Map();
  function send(target,data){try{Promise.resolve(target.webview.postMessage(data)).catch(()=>{});}catch(_){}}
  function badgeMessage(kind){return {[kind==='dm'?'type':'command']:'vwb-update-status',available:state.available,stage:state.indicator};}
@@ -154,16 +159,21 @@ function register(vscode,context,options={}){
   send(target,badgeMessage(kind));
  }
  function selectionPatch(releases){
-  releaseRows=releases;sameChannel=selectRelease(releases,current);publicTransition=selectPublicTransition(releases,current);
-  selected=choice==='public'?publicTransition:choice==='dev'?sameChannel:(sameChannel||publicTransition);
-  const transition=!!selected&&channel==='dev'&&channelFor(selected.version)==='stable';
-  const summary=selected?(transition?installedReleaseNotes(releases,selected.version):releaseNotesBetween(releases,current,selected.version)):installedReleaseNotes(releases,current);
-  const notesCatalog=transition?releaseCatalog(releases,selected.version):releaseCatalog(releases,current,selected?.version);
-  return {phase:selected?'available':'current',available:!!selected,version:selected?.version||null,transition,publicVersion:publicTransition?.version||null,devVersion:channel==='dev'?sameChannel?.version||null:null,...summary,notesCatalog,progress:0,message:transition?'Version publique disponible':selected?'Nouvelle version disponible':'VWB est à jour !'};
+  releaseRows=releases;sameChannel=selectRelease(releases,current);
+  publicTransition=channel==='dev'?selectPublicTransition(releases,current):sameChannel;
+  devTransition=channel==='stable'?selectDevTransition(releases,current):sameChannel;
+  selected=choice==='public'?publicTransition:choice==='dev'?devTransition:(sameChannel||(channel==='dev'?publicTransition:null));
+  const selectedChannel=choice==='auto'?(selected&&channelFor(selected.version)==='stable'?'Public':channelLabel):choice==='dev'?'DEV':'Public';
+  const cross=!!selected&&channelFor(selected.version)!==channel;
+  const transition=cross&&channelFor(selected.version)==='stable',toDev=cross&&channelFor(selected.version)==='dev';
+  const otherSelected=selectedChannel!==channelLabel;
+  const summary=selected?(cross?installedReleaseNotes(releases,selected.version):releaseNotesBetween(releases,current,selected.version)):otherSelected?{notes:'',notesCount:0}:installedReleaseNotes(releases,current);
+  const notesCatalog=selected&&cross?releaseCatalog(releases,selected.version):otherSelected&&!selected?'[]':releaseCatalog(releases,current,selected?.version);
+  return {phase:selected?'available':'current',available:!!selected,version:selected?.version||null,selectedChannel,transition,toDev,publicVersion:publicTransition?.version||null,devVersion:devTransition?.version||null,...summary,notesCatalog,progress:0,message:transition?'Version publique disponible':toDev?'Version DEV disponible':selected?'Nouvelle version disponible':otherSelected?'Aucune version '+selectedChannel+' plus récente disponible.':'VWB est à jour !'};
  }
  function safeError(e){return String(e?.message||e||'Erreur inconnue').replace(/github_pat_[A-Za-z0-9_]+/g,'[masqué]').slice(0,350);}
  async function check(interactive=false){
-  if(disposed||installing||staged||pendingVersion||authBusy||resetPrevious||!channel||vscode.env.remoteName)return;
+  if(disposed||installing||staged||pendingVersion||authBusy||resetPrevious||devConfirmation||!channel||vscode.env.remoteName)return;
   if(checkTask)return checkTask;
   if(Date.now()<retryAt){if(interactive)set({phase:'error',message:'Limite GitHub atteinte. Réessaie après le délai imposé.'});return;}
   if(!interactive&&(Date.now()<nextSlowCheck||(panel&&state.phase==='error')))return;
@@ -178,7 +188,8 @@ function register(vscode,context,options={}){
      if(e.rateLimited||e.status===429)throw e;
      if(channel!=='dev'||![401,403,404].includes(e.status))throw e;
      nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;
-     set({phase:'auth',message:token?'Le jeton GitHub est expiré ou non autorisé. Reconnecte le dépôt privé.':'Connecte le dépôt DEV privé pour recevoir ses mises à jour.'});return;
+     if(token){try{releases=await list(null);token=null;}catch(fallback){if(fallback.rateLimited||fallback.status===429)throw fallback;if(![401,403,404].includes(fallback.status))throw fallback;}}
+     if(!releases){set({phase:'auth',message:token?'Le jeton GitHub est expiré ou non autorisé. Reconnecte le dépôt privé.':'Connecte le dépôt DEV privé pour recevoir ses mises à jour.'});return;}
     }
     if(token)nextSlowCheck=0;
     if(disposed||installing||pendingVersion)return;
@@ -244,6 +255,7 @@ function register(vscode,context,options={}){
   if(panel&&notifyHost)sendPopup(panel,false);
   panel=null;popupInstance=null;popupAnchor=null;
   if(resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);}
+  if(devConfirmation){const before=devConfirmation;devConfirmation=null;set(before);}
  }
  function safeAnchor(anchor){
   if(!anchor||typeof anchor!=='object')return null;
@@ -269,20 +281,26 @@ function register(vscode,context,options={}){
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible)return;
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
-  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;releaseRows=[];sameChannel=null;publicTransition=null;choice='auto';lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,transition:false,publicVersion:null,devVersion:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
+  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;releaseRows=[];sameChannel=null;publicTransition=null;devTransition=null;choice='auto';lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,transition:false,publicVersion:null,devVersion:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
   if(actionName==='connect'){await authenticate();return;}
+  if(actionName==='cancel-dev'&&devConfirmation&&state.phase==='confirm-dev'){const before=devConfirmation;devConfirmation=null;set(before);return;}
+  if(actionName==='confirm-dev'&&devConfirmation&&state.phase==='confirm-dev'){
+   devConfirmation=null;choice='dev';set(selectionPatch(releaseRows));return;
+  }
   if(actionName==='select-public'||actionName==='select-dev'){
-   if(channel!=='dev'||installing||checkTask||pendingVersion||staged||authBusy||resetPrevious||!['available','current'].includes(state.phase))return;
-   const candidate=actionName==='select-public'?publicTransition:sameChannel;
-   if(!candidate||!eligibleUpdate(current,candidate.version)){sendPopup(target);return;}
-   choice=actionName==='select-public'?'public':'dev';set(selectionPatch(releaseRows));return;
+   if(!channel||installing||checkTask||pendingVersion||staged||authBusy||resetPrevious||devConfirmation||!['available','current'].includes(state.phase))return;
+   const next=actionName==='select-public'?'public':'dev';
+   if(next==='dev'&&channel==='stable'&&state.selectedChannel!=='DEV'){
+    devConfirmation={...state};set({phase:'confirm-dev',message:'Les versions DEV sont expérimentales. Elles peuvent contenir des bugs ou des instabilités. Le retour au canal Public ne sera possible que lorsqu’une version stable au moins aussi récente sera disponible.'});return;
+   }
+   choice=next;set(selectionPatch(releaseRows));return;
   }
   if(actionName==='download'){const requested=selected;if(checkTask)await checkTask;if(disposed||target!==panel||instance!==popupInstance||!target.active||!target.visible)return;if(!selected||!requested||selected.version!==requested.version||selected.asset.id!==requested.asset.id||selected.asset.digest!==requested.asset.digest){sendPopup(target);return;}await prepare();return;}
   if(actionName==='install'){await install();return;}
   if(actionName==='reload'&&pendingVersion&&!installing)await vscode.commands.executeCommand('workbench.action.reloadWindow');
  }
- const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious)return;open(undefined,undefined,false);if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
+ const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious||devConfirmation)return;open(undefined,undefined,false);if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
  const subscriptions=[vscode.commands.registerCommand('visualWebBuilderDev.checkUpdates',open),vscode.commands.registerCommand('visualWebBuilderDev.watchUpdateStatus',watch),vscode.commands.registerCommand('visualWebBuilderDev.updatePopupAction',action),vscode.commands.registerCommand('visualWebBuilderDev.resetUpdateToken',reset)];
  const timer=options.disableTimer?null:setInterval(()=>void check(false),CHECK_INTERVAL);timer?.unref?.();
  const service={check,watch,open,action,getState:()=>({...state}),dispose(){if(panel)closePopup();disposed=true;staged=null;if(timer)clearInterval(timer);watchers.clear();}};
@@ -290,4 +308,4 @@ function register(vscode,context,options={}){
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
  return service;
 }
-module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,selectPublicTransition,eligibleUpdate,releaseNotesBetween,installedReleaseNotes,releaseCatalog,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
+module.exports={register,devVersion,stableVersion,channelFor,compare,selectRelease,selectPublicTransition,selectDevTransition,eligibleUpdate,releaseNotesBetween,installedReleaseNotes,releaseCatalog,redirectAllowed,download,request,publicAssetUrl,CHECK_INTERVAL};
