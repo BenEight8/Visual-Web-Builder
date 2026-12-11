@@ -1,12 +1,12 @@
-# Visual Web Builder — 1.1.4 PUBLIC
+# Visual Web Builder — 1.1.5 PUBLIC
 
-Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version stable est issue de la DEV 49 validée, avec DM V3 expérimental et DM V2 de secours. Le PHP reste en bêta.
+Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version stable est issue de la 1.1.5-dev.3 validée, avec DM V3 expérimental et DM V2 de secours. Le PHP reste en bêta.
 
 ## Installation
 
 - VS Code 1.95 ou supérieur ; installation locale depuis **Extensions → … → Installer à partir d’un VSIX**.
-- Ou `code --install-extension visual-web-builder-1.1.4.vsix --force`.
-- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La version `1.1.4` remplace la version installée. Les installations DEV passent manuellement au VSIX stable, les canaux de mise à jour étant séparés. Gardez le VSIX 1.1.3 PUBLIC pour revenir en arrière avec --force.
+- Ou `code --install-extension visual-web-builder-1.1.5.vsix --force`.
+- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La version `1.1.5` remplace la version installée. Depuis la 1.1.4 PUBLIC ou la 1.1.5 DEV, ouvrez Update Center et choisissez Public si nécessaire, puis téléchargez, installez et rechargez VS Code. Pour une ancienne version dépourvue d’Update Center compatible, installez le VSIX manuellement. Aucun retour vers une version antérieure n’est proposé par Update Center.
 - Ouvrez uniquement un espace de travail de confiance, puis un fichier HTML ou PHP. Lancez **Visual Web Builder : Ouvrir l’aperçu dans VS Code** (Ctrl/Cmd + Alt + B).
 
 ## Detached Mode V3 (expérimental)
@@ -52,7 +52,7 @@ Les réglages d’interface autorisés sont sauvegardés par projet et fichier d
 
 ## Centre de mise à jour et paramètres
 
-Le centre de mise à jour distingue les canaux DEV et Public, affiche les notes cumulées et vérifie la taille et le SHA-256 du paquet avant installation explicite. Le centre de paramètres VWB regroupe les réglages accessibles, avec recherche et réinitialisation. Responsive et les logs PHP disposent de fenêtres flottantes ; le Box Model et le comparateur CSS sont temporairement masqués, leur implémentation est conservée.
+Le centre de mise à jour permet de choisir les canaux DEV et Public, avec confirmation avant le passage en DEV et avertissement expérimental. Les notes de la version installée sont repliées par défaut lorsque VWB est à jour. La taille et le SHA-256 du paquet sont vérifiés avant installation explicite. Le centre de paramètres VWB regroupe les réglages accessibles, avec recherche et réinitialisation. Responsive et les logs PHP disposent de fenêtres flottantes ; le Box Model et le comparateur CSS sont temporairement masqués, leur implémentation est conservée.
 
 ## PHP — bêta
 
@@ -64,14 +64,14 @@ Les règles ambiguës ou partagées peuvent être refusées. VWB ne réécrit pa
 
 ## Sécurité et limites
 
-**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
+**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
 
 ## Documentation et crédits
 
-Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
+Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
 
-**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests. Voir [CONTRIBUTORS.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CONTRIBUTORS.md).
+**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests. Voir [CONTRIBUTORS.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CONTRIBUTORS.md).
 
-[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/SECURITY.md)
+[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/SECURITY.md)
 
-**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.4/vendor/ACORN-LICENSE.txt).
+**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/vendor/ACORN-LICENSE.txt).

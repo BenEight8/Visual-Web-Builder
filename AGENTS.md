@@ -2,7 +2,7 @@
 
 ## Scope and ownership
 - Ben’ is the maintainer. Work on a dedicated feature or release branch; do not merge, publish a release, change visibility, or change the extension identifier/license without explicit approval.
-- Stable release: `1.1.4`, based on validated DEV.49. Keep development builds separate from the stable channel. Never treat a successful build as approval to release.
+- Stable release: `1.1.5`, based on validated `1.1.5-dev.3`. Keep development builds separate from the stable channel. Never treat a successful build as approval to release.
 - The user prefers targeted changes, preservation of existing behavior, and concrete tests. Report failures, skipped checks and native VS Code limitations honestly.
 
 ## AI contribution attribution

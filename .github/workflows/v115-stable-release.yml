@@ -1,0 +1,83 @@
+name: VWB 1.1.5 PUBLIC - Validate and release
+on:
+  push:
+    branches: [release/v1.1.5]
+    paths: ['.github/workflows/v115-stable-release.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm unchanged validated DEV.3 runtime
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5'
+          git diff --exit-code bfcf322d34e237298ff2283e67cb6f56b88a9e44 HEAD -- src dist extension.js dynamic-duplicate.js vendor
+          node -e "const a=require('./tools/parts.json');if(a.baselineSha256!=='2aaf871511888807fe15eb92e20587cb8c773c7c0cb44f033d62e95cce724ff2'||a.profile!=='public-stable')process.exit(1)"
+          git merge-base --is-ancestor ff45b3b8ac8d0018d7576ebbc3462c703bd4621e HEAD
+      - name: Build and verify all regression tests
+        run: |
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Validate stable version UI and Update Center
+        run: |
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/public-release-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+      - name: Package stable VSIX and verify contents
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-1.1.5.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-1.1.5.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.5' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+              assert not any(n.startswith(('extension/tests/','extension/tools/','extension/.github/')) for n in z.namelist())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-public-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-1.1.5.vsix
+          if-no-files-found: error
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-115-public-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish stable release and advance main without force
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5'
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = 'ff45b3b8ac8d0018d7576ebbc3462c703bd4621e'
+          git merge-base --is-ancestor origin/main HEAD
+          if gh release view v1.1.5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.5 "$RUNNER_TEMP/vwb/visual-web-builder-1.1.5.vsix" --target "$GITHUB_SHA" --latest --title "VWB 1.1.5 PUBLIC" --notes-file docs/release-notes/VWB-1.1.5-NOTES.md
+          git push origin HEAD:refs/heads/main

@@ -1,6 +1,6 @@
 # Visual Web Builder
 
-Visual HTML/CSS inspector and editor for Visual Studio Code, with local live previews, experimental PHP support and Detached Mode V3. Current stable release: **1.1.4**. Install the stable VSIX from GitHub Releases. DEV and Public update channels are separate.
+Visual HTML/CSS inspector and editor for Visual Studio Code, with local live previews, experimental PHP support and Detached Mode V3. Current stable release: **1.1.5**. Install the stable VSIX from GitHub Releases. Update Center offers Public and DEV channels, with explicit confirmation before switching to DEV and forward-only upgrades. Existing 1.1.4 Public and 1.1.5 DEV installations can upgrade to 1.1.5 Public from Update Center.
 
 - Inspect, select, move and resize elements; edit CSS and supported static HTML source.
 - Browse the DOM, family path, CSS categories and favorites; undo/redo within the live session.

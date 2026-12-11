@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 manifest=json.loads((root/'package.json').read_text())
 parts=json.loads((root/'tools/parts.json').read_text())
-assert manifest['version']==parts['targetVersion']=='1.1.4'
+assert manifest['version']==parts['targetVersion']=='1.1.5'
 assert manifest['publisher']+'.'+manifest['name']=='local-ben.visual-web-builder-dev'
 assert parts['profile']=='public-stable'
 assert not any('developerPin' in k for k in manifest['contributes']['configuration']['properties'])
@@ -19,9 +19,9 @@ with sync_playwright() as p:
         cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':manifest['version'],'phpPreview':mode=='php'}
         page.add_script_tag(content=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1))
         version=page.locator('vwb-isolated-root').locator('#__vwb_brand_version')
-        assert version.inner_text()=='V1.1.4'
+        assert version.inner_text()=='V1.1.5'
         assert page.locator('vwb-isolated-root').locator('button[data-tab="Développeur"]').count()==0
         assert not errors,errors
-        print('PASS',mode,'public version label V1.1.4 and laboratory hidden by default',flush=True)
+        print('PASS',mode,'public version label V1.1.5 and laboratory hidden by default',flush=True)
         page.close()
     browser.close()
