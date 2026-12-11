@@ -77,6 +77,25 @@ function previewFileKey(file){const resolved=path.resolve(file);return process.p
 // Resolve the actual editor-title command resource before consulting transient focus.
 let lastPreviewCommandUri=null;
 const previewCommandByFile=new Map();
+const previewReopenNotices=new WeakMap();
+function revealExistingPreview(session,notify=true){
+  if(!session?.panel||session.disposed)return session;
+  const panel=session.panel;activeSessionId=session.id;
+  // Keep the original native group/window: visible does not mean focused.
+  try{panel.reveal(undefined,false);}catch(_){}
+  if(!notify)return session;
+  const now=Date.now(),last=previewReopenNotices.get(panel);
+  if(last!==undefined&&now-last<1500)return session;
+  previewReopenNotices.set(panel,now);
+  const message=`Visual Web Builder : ${path.basename(session.entryHtml)} est déjà ouvert dans un aperçu VWB.`;
+  try{
+    const result=vscode.window.showInformationMessage?.(message,'Afficher l’aperçu');
+    if(result)void Promise.resolve(result).then(choice=>{
+      if(choice==='Afficher l’aperçu'&&!session.disposed&&session.panel===panel&&previewSessions.get(session.id)===session)revealExistingPreview(session,false);
+    }).catch(()=>{});
+  }catch(_){}
+  return session;
+}
 function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php)$/i.test(uri.fsPath);}
 function previewCommandOpenUris(){
   const uris=[...(vscode.window.visibleTextEditors||[]).map(e=>e.document?.uri)];
@@ -124,9 +143,9 @@ async function openPreview(explicit) {
   const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
   if(pending)return pending;
   const existing=[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key);
-  if(existing&&(existing.panel.visible||vscode.window.state?.focused===false)){
-    if(vscode.window.state?.focused!==false)activeSessionId=existing.id;
-    return existing;
+  if(existing){
+    if(vscode.window.state?.focused===false&&!isPreviewCommandUri(explicit))return existing;
+    return revealExistingPreview(existing);
   }
   const opening=(async()=>{
     try{return await openPreviewForUri(uri);}
@@ -139,10 +158,10 @@ async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
-  if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement){activeSessionId=restored.id;try{restored.panel.reveal(undefined,false);}catch(_){}}return restored;}}
+  if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement)revealExistingPreview(restored);return restored;}}
   const existingSession=[...previewSessions.values()].find(item=>!item.disposed&&previewFileKey(item.entryHtml)===key&&item.panel);
   if(existingSession){
-    if(!placement){activeSessionId=existingSession.id;try{existingSession.panel.reveal(undefined,false);}catch(_){}vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu déjà ouvert · ${path.basename(entryPath)}`,2500);}
+    if(!placement)revealExistingPreview(existingSession);
     return existingSession;
   }
   if(previewOpeningByFile.has(key))return previewOpeningByFile.get(key);

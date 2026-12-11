@@ -171,7 +171,15 @@
     // Moving outside the drop zones is neutral. Release still cancels.
     return null;
   }
-  function dockMoveDestination(e,drag){placeDraggedDock(drag,e.clientX,e.clientY);const a=dockMoveApproach(drag);return a?.valid?a.side:null;}
+  // Honor the displayed decision on release: a morphing width can change
+  // hit-testing without any pointer movement. Revalidate slot legality.
+  function dockMoveDestination(e,drag){
+    const shown=drag.dropDecision;
+    if(shown&&Math.abs(e.clientX-shown.x)<=1&&Math.abs(e.clientY-shown.y)<=1){
+      return shown.side&&dockSlotAllowed(drag.dock,shown.side)?shown.side:null;
+    }
+    placeDraggedDock(drag,e.clientX,e.clientY);const a=dockMoveApproach(drag);return a?.valid?a.side:null;
+  }
   // Use physical left/top while dragging, regardless of the saved left/right
   // anchor. Changing width on a right-anchored element used to move its centre
   // a second time. Keep the grabbed point on the actual grip under the pointer.
@@ -254,7 +262,10 @@
     if(path){dockSwapPath.setAttribute('d',path);dockSwapGuide.removeAttribute('hidden');}else dockSwapGuide.setAttribute('hidden','');
   }
   function showDockDropTargets(drag,approach){
-    const active=approach?.valid===true;drag.dock.classList.toggle('__vwb_dock_drop_ready',active);drag.dock.classList.toggle('__vwb_dock_drop_blocked',approach?.blocked===true);
+    const active=approach?.valid===true;
+    // Record neutral/blocked decisions too: no stale armed target on release.
+    drag.dropDecision={side:active?approach.side:null,x:drag.lastX,y:drag.lastY};
+    drag.dock.classList.toggle('__vwb_dock_drop_ready',active);drag.dock.classList.toggle('__vwb_dock_drop_blocked',approach?.blocked===true);
     for(const el of dockDropTargets){const slot=el.dataset.side,wrongBottom=slot==='bottom-other';
       if(wrongBottom){
         const r=approach?.side===slot&&approach.blocked&&!approach.occupied?approach.rect:null;

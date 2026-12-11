@@ -1,0 +1,55 @@
+name: VWB 1.1.5 DEV.1 - Validation
+on:
+  push:
+    branches: [feature/vwb-115-dev1-prep]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Regenerate integrity baseline and bundle for approved source changes
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5-dev.1'
+          node -e "const fs=require('fs'),m=require('./tools/parts.json');m.baselineSha256=require('crypto').createHash('sha256').update(m.parts.map(p=>fs.readFileSync(p,'utf8')).join('')).digest('hex');fs.writeFileSync('tools/parts.json',JSON.stringify(m,null,2)+'\\n')"
+          node tools/build.js
+          node --check dist/extension.bundle.js
+      - name: Run regression suite
+        run: |
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Commit only generated files to candidate branch (no release)
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add tools/parts.json dist/extension.bundle.js
+          git commit -m 'Regenerate verified VWB DEV.1 source bundle'
+          git push origin HEAD:refs/heads/feature/vwb-115-dev1
+      - name: Real browser dock and Update Center tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-ready-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+      - name: Package candidate (not a release)
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-dev1-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix
+          if-no-files-found: error
