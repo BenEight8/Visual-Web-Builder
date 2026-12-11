@@ -1,0 +1,24 @@
+name: VWB DEV.1 - Classic swap regression
+on:
+  push:
+    branches: [feature/vwb-115-dev1]
+    paths: ['tests/v115-dev1-classic-swap-smoke.py','.github/workflows/v115-dev1-classic.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev1-classic-swap-smoke.py
