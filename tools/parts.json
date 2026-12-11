@@ -1,6 +1,6 @@
 {
   "baseVersion": "1.1.2",
-  "targetVersion": "1.1.5-dev.1",
+  "targetVersion": "1.1.5-dev.2",
   "profile": "public-dev",
   "baselineSha256": "da4aa414319593b814584ecff5d556a008f508c1ea33a9ecd8d50bc3670e94a4",
   "parts": [

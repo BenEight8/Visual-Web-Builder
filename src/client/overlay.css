@@ -2101,7 +2101,9 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_url_dock.__vwb_dock_moving>.vwb-dock-move-grip,#__vwb_zoom_dock.__vwb_dock_moving>.vwb-dock-move-grip,.vwb-dock-move-grip.__vwb_pointer_grip{outline:none!important;box-shadow:none!important;}
 .vwb-dock-move-grip:focus-visible:not(.__vwb_pointer_grip){outline:1px solid #83b8ff!important;outline-offset:1px!important;}
 #__vwb_url_dock.__vwb_dock_swapping,#__vwb_zoom_dock.__vwb_dock_swapping{transition:none!important;}
-#__vwb_url_dock.__vwb_dock_swapping>.vwb-dock-move-grip,#__vwb_zoom_dock.__vwb_dock_swapping>.vwb-dock-move-grip{pointer-events:none!important;}
+/* A settling grip stays hittable on hover; its existing fade is visual only. */
+.__vwb_side_dock.__vwb_dock_grip_fade:hover>.vwb-dock-move-grip,#__vwb_url_dock.__vwb_dock_swapping:hover>.vwb-dock-move-grip,#__vwb_zoom_dock.__vwb_dock_swapping:hover>.vwb-dock-move-grip{pointer-events:auto!important;}
+#__vwb_url_dock.__vwb_dock_refusing,#__vwb_zoom_dock.__vwb_dock_refusing,#__vwb_url_dock.__vwb_dock_rejected,#__vwb_zoom_dock.__vwb_dock_rejected{transform-origin:center center!important;}
 
 /* DEV.12: directional approach guide, entirely independent of the docks. */
 #__vwb_dock_swap_guide{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;pointer-events:none!important;z-index:2147483646!important;overflow:hidden!important;}

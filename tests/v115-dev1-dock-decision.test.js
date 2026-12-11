@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const src=fs.readFileSync(path.join(__dirname,'../src/client/runtime/01-page-zoom.part.jsfrag'),'utf8');
 test('the rendered drop decision is committed at unchanged release coordinates and revalidated',()=>{
  let allowed=true,measured=0,moved=0,live={side:'top-left',valid:true};
- const ctx=vm.createContext({dockSlotAllowed:()=>allowed,placeDraggedDock:()=>moved++,dockMoveApproach:()=>{measured++;return live;}});
+ const ctx=vm.createContext({dockSlotAllowed:()=>allowed,sampleDockMove:()=>{moved++;measured++;return live;},rememberDockDecision:(d,a)=>{d.dropDecision={side:a?.valid?a.side:null,x:220,y:40};}});
  vm.runInContext(src.slice(src.indexOf('  function dockMoveDestination('),src.indexOf('  // Use physical left/top')),ctx);
  const d={dock:{},dropDecision:{side:'top-right',x:200,y:40}};
  assert.equal(ctx.dockMoveDestination({clientX:200,clientY:40},d),'top-right');assert.equal(measured,0);assert.equal(moved,0);
@@ -15,6 +15,7 @@ test('the rendered drop decision is committed at unchanged release coordinates a
 });
 test('all displayed decisions, including neutral or blocked, replace the previous decision',()=>{
  const dock={classList:{toggle(){}}},ctx=vm.createContext({dockDropTargets:[],updateDockSwapCue(){}});
+ ctx.rememberDockDecision=vm.runInContext('('+src.slice(src.indexOf('  function rememberDockDecision('),src.indexOf('  // Use the independent rotate')).trim()+')',ctx);
  vm.runInContext(src.slice(src.indexOf('  function showDockDropTargets('),src.indexOf('  // Measure the actual final lanes')),ctx);
  const d={dock,lastX:123,lastY:45};
  ctx.showDockDropTargets(d,{valid:true,side:'top-left'});assert.equal(d.dropDecision.side,'top-left');
