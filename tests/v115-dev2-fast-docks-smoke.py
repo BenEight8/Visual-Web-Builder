@@ -1,4 +1,4 @@
-"""DEV.2 real quick pointer drops and distinct blocked/rejected oscillations."""
+"""DEV.3 real pointer release, stable armed target, sequential rejection and return."""
 from pathlib import Path
 import subprocess,json,re,sys
 from playwright.sync_api import sync_playwright
@@ -9,6 +9,8 @@ window.quickState=()=>[dockVertical.get(urlDock),dockVertical.get(zoomDock)];
 window.quickDragging=()=>!!dockMove;
 window.quickSwapping=()=>!!dockSwapMotion;
 window.quickDecision=()=>dockMove?.dropDecision;
+window.quickLayoutRefresh=()=>{if(dockMove)showDockDropTargets(dockMove,null,true);};
+window.quickLoseCapture=()=>{if(dockMove?.grip.hasPointerCapture(dockMove.id))dockMove.grip.releasePointerCapture(dockMove.id);};
 window.quickTarget=(name,slot)=>dockSlotRect(name==='url'?urlDock:zoomDock,slot);"""
 with sync_playwright() as p:
  browser=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
@@ -56,6 +58,28 @@ with sync_playwright() as p:
     fast(url,'top-right',['top-right','top-left'],zoom)
     fast(zoom,'top-right',['top-left','top-right'],url)
     fast(url,'bottom',['bottom','top-right'])
+   # A layout-only refresh must not overwrite an armed, still legal target.
+   # Release after a small pointer drift and lost capture as well.
+   layout('bottom','bottom')
+   start(url)
+   target=remote.locator('.__vwb_dock_drop_target[data-side="top-left"]')
+   x,y=center(target.bounding_box());page.mouse.move(x,y,steps=1)
+   assert call('quickDecision')['side']=='top-left'
+   call('quickLayoutRefresh')
+   assert call('quickDecision')['side']=='top-left'
+   call('quickLoseCapture')
+   page.mouse.move(x+4,y+2,steps=1);page.mouse.up()
+   assert state()==['top-left','bottom'],(native,mode,'lost capture / layout refresh',state())
+   page.wait_for_timeout(480)
+   layout('top-left','top-right')
+   start(url);x,y=center(zoom.bounding_box());page.mouse.move(x,y,steps=1)
+   assert call('quickDecision')['side']=='top-right'
+   call('quickLayoutRefresh')
+   assert call('quickDecision')['side']=='top-right'
+   call('quickLoseCapture')
+   page.mouse.move(x+3,y+3,steps=1);page.mouse.up()
+   assert state()==['top-right','top-left'],(native,mode,'swap after capture loss',state())
+   page.wait_for_timeout(480)
    # Occupied forbidden target: the target wobbles with a small independent
    # rotate effect, a real release rejects with a stronger finite effect.
    layout('bottom','top-right')
@@ -92,6 +116,6 @@ with sync_playwright() as p:
    assert state()==['bottom','top-right']
    assert amplitude(url)==0 and amplitude(zoom)==0
    assert not errors,errors
-   print('PASS', 'DM V3' if native else 'classic',mode,'instant free drops/swaps, forbidden target and rejected rotation, Escape, reduced motion',flush=True)
+   print('PASS', 'DM V3' if native else 'classic',mode,'instant drops/swaps, stable armed target, lost capture, in-place rejection then return, Escape, reduced motion',flush=True)
    page.close()
  browser.close()
