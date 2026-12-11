@@ -1,0 +1,50 @@
+name: VWB DEV.3 - Publish validated VSIX
+on:
+  push:
+    branches: [feature/vwb-115-dev3]
+    paths: ['.github/workflows/v115-dev3-publish.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bfcf322d34e237298ff2283e67cb6f56b88a9e44
+      - name: Confirm exact validated commit and successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = 'bfcf322d34e237298ff2283e67cb6f56b88a9e44'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48755858988" --jq '.conclusion')" = 'success'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48755858988" --jq '.head_sha')" = 'bfcf322d34e237298ff2283e67cb6f56b88a9e44'
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-115-dev3-verified-vsix
+          run-id: 48755858988
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/vwb
+      - name: Verify the original validated VSIX
+        run: |
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.5-dev.3.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.5-dev.3' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - name: Publish new DEV prerelease without replacing other releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.1.5-dev.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.5-dev.3 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.3.vsix" --target "bfcf322d34e237298ff2283e67cb6f56b88a9e44" --prerelease --title "VWB 1.1.5-dev.3" --notes-file docs/release-notes/VWB-1.1.5-dev.3-NOTES.md
