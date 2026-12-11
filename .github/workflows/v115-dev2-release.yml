@@ -1,0 +1,104 @@
+name: VWB DEV.2 - Validate and publish
+on:
+  push:
+    branches: [feature/vwb-115-dev2]
+    paths: ['.github/workflows/v115-dev2-release.yml','tests/v115-dev2-fast-docks-smoke.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5-dev.2'
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node --test --test-timeout=90000 tests/*.test.js
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [classic, dm, legacy-dm, legacy-uc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+      - name: Rapid pointer and refusal animations
+        if: matrix.suite == 'classic' || matrix.suite == 'dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev2-fast-docks-smoke.py "${{ matrix.suite }}"
+      - name: Existing DM V3 tests
+        if: matrix.suite == 'legacy-dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-ready-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-smoke.py
+      - name: Existing UC and classic tests
+        if: matrix.suite == 'legacy-uc'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev1-classic-swap-smoke.py
+  package:
+    needs: [verify, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.2.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.5-dev.2.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.5-dev.2' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-dev2-verified-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.5-dev.2.vsix
+          if-no-files-found: error
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vwb-115-dev2-verified-vsix
+          path: ${{ runner.temp }}/vwb
+      - name: Publish new prerelease, never overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.5-dev.2'
+          if gh release view v1.1.5-dev.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.5-dev.2 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.2.vsix" --target "$GITHUB_SHA" --prerelease --title "VWB 1.1.5-dev.2" --notes-file docs/release-notes/VWB-1.1.5-dev.2-NOTES.md

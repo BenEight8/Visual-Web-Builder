@@ -18,7 +18,7 @@ with sync_playwright() as p:
    errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_default_timeout(6000)
    if native:
     html=subprocess.check_output(['node',str(root/'tests/dm7-controller-html.js')]+(['--php'] if mode=='php' else []),text=True)
-    html=html.replace('window.parent.postMessage({__vwbNativeReady:true}',hooks+'window.parent.postMessage({__vwbNativeReady:true}',1)
+    html=html.replace('window.parent.postMessage({__vwbNativeReady:true}',hooks.replace('\n','')+'window.parent.postMessage({__vwbNativeReady:true}',1)
     page.set_content(html.replace('const api=acquireVsCodeApi()', 'window.acquireVsCodeApi=()=>({postMessage(){}});const api=acquireVsCodeApi()',1))
     remote=page.frame_locator('#projection').locator('vwb-isolated-root')
    else:
@@ -29,7 +29,10 @@ with sync_playwright() as p:
     marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
     page.add_script_tag(content=script.replace(marker,marker+hooks,1))
     remote=page.locator('vwb-isolated-root')
-   panel=remote.locator('#__vwb_root');panel.wait_for();page.wait_for_timeout(650)
+   panel=remote.locator('#__vwb_root')
+   try:panel.wait_for(timeout=15000)
+   except Exception as e:raise AssertionError((native,mode,'projection failed to initialize',errors)) from e
+   page.wait_for_timeout(650)
    url=remote.locator('#__vwb_url_dock');zoom=remote.locator('#__vwb_zoom_dock');cue=remote.locator('#__vwb_dock_swap_cue')
    def call(name,*args):return panel.evaluate('(e,args)=>e.ownerDocument.defaultView[args[0]](...args.slice(1))',[name,*args])
    def state():return call('quickState')
