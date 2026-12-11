@@ -11,7 +11,8 @@ window.quickSwapping=()=>!!dockSwapMotion;
 window.quickDecision=()=>dockMove?.dropDecision;
 window.quickLayoutRefresh=()=>{if(dockMove)showDockDropTargets(dockMove,null,true);};
 window.quickLoseCapture=()=>{if(dockMove?.grip.hasPointerCapture(dockMove.id))dockMove.grip.releasePointerCapture(dockMove.id);};
-window.quickTarget=(name,slot)=>dockSlotRect(name==='url'?urlDock:zoomDock,slot);"""
+window.quickTarget=(name,slot)=>dockSlotRect(name==='url'?urlDock:zoomDock,slot);
+window.quickTraceReject=()=>{const trace={start:null,end:null,frames:[],reason:null};window.quickRejectTrace=trace;const hold=holdRejectedDock,settle=settleRejectedDock;const center=d=>{const r=d.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};holdRejectedDock=function(d,b){const result=hold(d,b);if(d===urlDock&&result){trace.start=performance.now();trace.center=center(d);trace.amplitude=Math.max(0,...d.getAnimations().flatMap(a=>a.effect.getKeyframes().map(k=>Math.abs(parseFloat(k.rotate)||0))));const sample=()=>{if(trace.end!==null)return;const a=d.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.rotate));trace.frames.push({ms:performance.now()-trace.start,center:center(d),held:d.classList.contains('__vwb_dock_reject_hold'),animationTime:a?.currentTime??null});requestAnimationFrame(sample);};requestAnimationFrame(sample);}return result;};settleRejectedDock=function(d,animate=true){if(d===urlDock&&trace.start!==null&&trace.end===null){trace.end=performance.now()-trace.start;trace.reason=new Error().stack;trace.beforeReturn=center(d);holdRejectedDock=hold;settleRejectedDock=settle;}return settle(d,animate);};};"""
 with sync_playwright() as p:
  browser=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
  for native in ([False,True] if len(sys.argv)==1 else [sys.argv[1]=='dm']):
@@ -92,15 +93,24 @@ with sync_playwright() as p:
    page.wait_for_timeout(110)
    assert zoom.evaluate("e=>getComputedStyle(e).rotate") not in ('none','0deg')
    before=url.bounding_box();before_center=center(before)
+   call('quickTraceReject')
    page.mouse.up()
    assert state()==['bottom','top-right']
    assert not zoom.evaluate("e=>e.classList.contains('__vwb_dock_refusing')")
-   assert url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
-   big=amplitude(url);assert small<big<=4,(small,big)
-   page.wait_for_timeout(160)
-   assert url.evaluate("e=>e.classList.contains('__vwb_dock_reject_hold')")
-   c=center(url.bounding_box());assert abs(c[0]-before_center[0])<3 and abs(c[1]-before_center[1])<3,(native,mode,'moved during shake',c,before_center)
-   page.wait_for_timeout(650)
+   # Sample the real browser animation clock, not the elapsed Python/CDP
+   # round trips. DM's larger projection can make locator calls take longer
+   # than the entire 460ms wiggle on a busy CI runner.
+   page.wait_for_timeout(900)
+   trace=panel.evaluate('e=>e.ownerDocument.defaultView.quickRejectTrace')
+   print('REJECT TRACE',native,mode,json.dumps(trace),flush=True)
+   assert trace['start'] is not None and trace['end'] is not None,(native,mode,'missing hold or return',trace)
+   assert small<trace['amplitude']<=4,(small,trace)
+   assert trace['end']>=400,(native,mode,'premature return',trace)
+   assert trace['frames'],(native,mode,'no sampled animation frames',trace)
+   assert any(f['animationTime'] is not None and 50<=f['animationTime']<460 for f in trace['frames']),(native,mode,'no in-place animation sample',trace)
+   assert all(f['held'] and abs(f['center'][0]-trace['center'][0])<3 and abs(f['center'][1]-trace['center'][1])<3 for f in trace['frames']),(native,mode,'moved before shake ended',trace)
+   assert all(abs(trace['beforeReturn'][i]-trace['center'][i])<3 for i in (0,1)),(native,mode,'position changed before return',trace)
+   assert abs(trace['center'][0]-before_center[0])<3 and abs(trace['center'][1]-before_center[1])<3,(native,mode,'hold did not start at release',trace,before_center)
    assert not url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
    assert not url.evaluate("e=>e.classList.contains('__vwb_dock_reject_hold')")
    assert abs(center(url.bounding_box())[1]-before_center[1])>100,(native,mode,'did not return')
