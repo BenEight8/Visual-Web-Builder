@@ -1,0 +1,77 @@
+name: VWB DEV.1 - Verify detached and classic swaps
+on:
+  push:
+    branches: [feature/vwb-115-dev1]
+    paths: ['tests/dm114-dock-swap-ready-smoke.py','.github/workflows/v115-dev1-final-validation.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [baseline, detached, classic, update-center]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+      - name: Verify unchanged baseline behavior and diagnose old smoke test
+        if: matrix.suite == 'baseline'
+        run: |
+          cp tests/dm114-dock-swap-ready-smoke.py "$RUNNER_TEMP/dm-test.py"
+          git checkout ff45b3b8ac8d0018d7576ebbc3462c703bd4621e
+          cp "$RUNNER_TEMP/dm-test.py" tests/dm114-dock-swap-ready-smoke.py
+          node tools/build.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-ready-smoke.py --baseline
+      - name: Verify current source and bundle
+        if: matrix.suite != 'baseline'
+        run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+      - name: Detached pointer and release-drift tests
+        if: matrix.suite == 'detached'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-ready-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-smoke.py
+      - name: Classic pointer and release-drift tests
+        if: matrix.suite == 'classic'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev1-classic-swap-smoke.py
+      - name: Update Center transition tests
+        if: matrix.suite == 'update-center'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+  package:
+    needs: browser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-dev1-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.5-dev.1.vsix
+          if-no-files-found: error
