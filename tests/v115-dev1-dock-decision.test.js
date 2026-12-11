@@ -11,7 +11,7 @@ test('the rendered drop decision is committed at unchanged release coordinates a
  allowed=false;assert.equal(ctx.dockMoveDestination({clientX:200,clientY:40},d),null);
  allowed=true;d.dropDecision.side=null;assert.equal(ctx.dockMoveDestination({clientX:200,clientY:40},d),null);assert.equal(measured,0);
  assert.equal(ctx.dockMoveDestination({clientX:220,clientY:40},d),'top-left');assert.equal(measured,1);assert.equal(moved,1);
- live={valid:false};assert.equal(ctx.dockMoveDestination({clientX:220,clientY:40},d),null);
+ live={valid:false};assert.equal(ctx.dockMoveDestination({clientX:230,clientY:40},d),null);assert.equal(measured,2);
 });
 test('all displayed decisions, including neutral or blocked, replace the previous decision',()=>{
  const dock={classList:{toggle(){}}},ctx=vm.createContext({dockDropTargets:[],updateDockSwapCue(){}});
@@ -19,7 +19,7 @@ test('all displayed decisions, including neutral or blocked, replace the previou
  vm.runInContext(src.slice(src.indexOf('  function showDockDropTargets('),src.indexOf('  // Measure the actual final lanes')),ctx);
  const d={dock,lastX:123,lastY:45};
  ctx.showDockDropTargets(d,{valid:true,side:'top-left'});assert.equal(d.dropDecision.side,'top-left');
- ctx.showDockDropTargets(d,{valid:false,side:'top-right',blocked:true});assert.equal(d.dropDecision.side,null);
- ctx.showDockDropTargets(d,null);assert.equal(d.dropDecision.side,null);
+ ctx.showDockDropTargets(d,{valid:false,side:'top-right',blocked:true,occupied:true,contactReady:true});assert.equal(d.dropDecision.side,null);assert.equal(d.dropDecision.blocked,true);
+ ctx.showDockDropTargets(d,null);assert.equal(d.dropDecision.side,null);assert.equal(d.dropDecision.blocked,false);
  assert.equal(d.dropDecision.x,123);assert.equal(d.dropDecision.y,45);
 });

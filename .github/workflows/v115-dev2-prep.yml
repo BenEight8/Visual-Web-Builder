@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -28,3 +28,64 @@ jobs:
           git add tools/parts.json dist/extension.bundle.js
           git commit -m 'Regenerate verified VWB DEV.2 source bundle'
           git push origin HEAD:refs/heads/feature/vwb-115-dev2
+  browser:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [classic, dm, legacy-dm, legacy-uc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/vwb-115-dev2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+      - name: Rapid pointer and feedback regression
+        if: matrix.suite == 'classic' || matrix.suite == 'dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev2-fast-docks-smoke.py "${{ matrix.suite }}"
+      - name: Existing DM V3 regression
+        if: matrix.suite == 'legacy-dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-ready-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dock-swap-smoke.py
+      - name: Existing Update Center and classic regression
+        if: matrix.suite == 'legacy-uc'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev50-public-transition-browser.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev1-classic-swap-smoke.py
+  package:
+    needs: browser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/vwb-115-dev2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/feature/vwb-115-dev2/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/feature/vwb-115-dev2/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.5-dev.2.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-115-dev2-vsix
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.5-dev.2.vsix
+          if-no-files-found: error

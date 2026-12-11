@@ -1,0 +1,88 @@
+"""DEV.2 real quick pointer drops and distinct blocked/rejected oscillations."""
+from pathlib import Path
+import subprocess,json,re,sys
+from playwright.sync_api import sync_playwright
+root=Path(__file__).resolve().parents[1]
+runtime=(root/'tests/stable_runtime.generated.js').read_text()
+hooks="""window.quickLayout=(us,zs,uw=460)=>{stopDockSwap();for(const d of [urlDock,zoomDock]){stopDockRefusal(d);dockLayoutMotions.get(d)?.cancel();clearDockGripFade(d)}saveDockVertical(urlDock,us);saveDockVertical(zoomDock,zs);urlTopPreferredWidth=uw;setPanelPreferredWidth(560);sharedDrawerHeight=300;syncSharedDrawerHeight();positionZoomDock();};
+window.quickState=()=>[dockVertical.get(urlDock),dockVertical.get(zoomDock)];
+window.quickDragging=()=>!!dockMove;
+window.quickSwapping=()=>!!dockSwapMotion;
+window.quickDecision=()=>dockMove?.dropDecision;
+window.quickTarget=(name,slot)=>dockSlotRect(name==='url'?urlDock:zoomDock,slot);"""
+with sync_playwright() as p:
+ browser=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+ for native in ([False,True] if len(sys.argv)==1 else [sys.argv[1]=='dm']):
+  for mode in ('html','php'):
+   page=browser.new_page(viewport={'width':1740,'height':900})
+   errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_default_timeout(6000)
+   if native:
+    html=subprocess.check_output(['node',str(root/'tests/dm7-controller-html.js')]+(['--php'] if mode=='php' else []),text=True)
+    html=html.replace('window.parent.postMessage({__vwbNativeReady:true}',hooks+'window.parent.postMessage({__vwbNativeReady:true}',1)
+    page.set_content(html.replace('const api=acquireVsCodeApi()', 'window.acquireVsCodeApi=()=>({postMessage(){}});const api=acquireVsCodeApi()',1))
+    remote=page.frame_locator('#projection').locator('vwb-isolated-root')
+   else:
+    page.set_content('<html><body><main>Quick drag</main></body></html>')
+    page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};}""")
+    cfg={'panelWidth':560,'panelHeight':300,'extensionVersion':'1.1.5-dev.2','phpPreview':mode=='php'}
+    script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
+    marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
+    page.add_script_tag(content=script.replace(marker,marker+hooks,1))
+    remote=page.locator('vwb-isolated-root')
+   panel=remote.locator('#__vwb_root');panel.wait_for();page.wait_for_timeout(650)
+   url=remote.locator('#__vwb_url_dock');zoom=remote.locator('#__vwb_zoom_dock');cue=remote.locator('#__vwb_dock_swap_cue')
+   def call(name,*args):return panel.evaluate('(e,args)=>e.ownerDocument.defaultView[args[0]](...args.slice(1))',[name,*args])
+   def state():return call('quickState')
+   def center(r):return r['x']+r['width']/2,r['y']+r['height']/2
+   def layout(us,zs,w=460):
+    call('quickLayout',us,zs,w);page.wait_for_timeout(450)
+   def start(dock):
+    dock.hover();page.wait_for_timeout(180);grip=dock.locator('.vwb-dock-move-grip')
+    page.mouse.move(*center(grip.bounding_box()));page.mouse.down()
+    assert call('quickDragging'),(native,mode,'not grabbed')
+   def fast(dock,slot,expected,other=None):
+    start(dock)
+    target=other if other is not None else remote.locator(f'.__vwb_dock_drop_target[data-side="{slot}"]')
+    page.mouse.move(*center(target.bounding_box()),steps=1);page.mouse.up()
+    assert state()==expected,(native,mode,slot,state(),expected)
+    page.wait_for_timeout(480)
+   for w in (460,1000):
+    layout('bottom','bottom',w)
+    fast(url,'top-left',['top-left','bottom'])
+    fast(zoom,'top-right',['top-left','top-right'])
+    fast(url,'top-right',['top-right','top-left'],zoom)
+    fast(zoom,'top-right',['top-left','top-right'],url)
+    fast(url,'bottom',['bottom','top-right'])
+   # Occupied forbidden target: the target wobbles with a small independent
+   # rotate effect, a real release rejects with a stronger finite effect.
+   layout('bottom','top-right')
+   start(url);dest=center(zoom.bounding_box());page.mouse.move(*dest,steps=1)
+   assert zoom.evaluate("e=>e.classList.contains('__vwb_dock_refusing')"),(native,mode,call('quickDecision'))
+   assert not url.evaluate("e=>e.classList.contains('__vwb_dock_refusing')")
+   def amplitude(dock):
+    return dock.evaluate("""e=>{const a=e.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.rotate));return a?Math.max(...a.effect.getKeyframes().map(k=>Math.abs(parseFloat(k.rotate)||0))):0}""")
+   small=amplitude(zoom);assert .5<small<2,small
+   page.wait_for_timeout(110)
+   assert zoom.evaluate("e=>getComputedStyle(e).rotate") not in ('none','0deg')
+   page.mouse.up()
+   assert state()==['bottom','top-right']
+   assert not zoom.evaluate("e=>e.classList.contains('__vwb_dock_refusing')")
+   assert url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
+   big=amplitude(url);assert small<big<=4,(small,big)
+   page.wait_for_timeout(530)
+   assert not url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
+   assert amplitude(url)==0 and amplitude(zoom)==0
+   # Escape is cancellation, not a rejected drop.
+   start(url);page.mouse.move(*center(zoom.bounding_box()),steps=1);page.keyboard.press('Escape');page.mouse.up()
+   assert not url.evaluate("e=>e.classList.contains('__vwb_dock_rejected')")
+   assert not zoom.evaluate("e=>e.classList.contains('__vwb_dock_refusing')")
+   page.wait_for_timeout(400)
+   # Motion accessibility does not alter legality.
+   page.emulate_media(reduced_motion='reduce')
+   start(url);page.mouse.move(*center(zoom.bounding_box()),steps=1);page.mouse.up()
+   assert state()==['bottom','top-right']
+   assert amplitude(url)==0 and amplitude(zoom)==0
+   assert not errors,errors
+   print('PASS', 'DM V3' if native else 'classic',mode,'instant free drops/swaps, forbidden target and rejected rotation, Escape, reduced motion',flush=True)
+   page.close()
+ browser.close()
