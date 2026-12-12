@@ -20,16 +20,18 @@
     return root.classList.contains('__vwb_edit_off')&&!root.classList.contains('__vwb_navigation_chrome')?hiddenChromeHeight:0;
   }
   function maxSharedDrawerHeight(){
-    const max=parseFloat(getComputedStyle(sharedDrawer).maxHeight);
-    const chrome=sharedDrawerChromeOffset();
-    return Math.max(86,Number.isFinite(max)?max-chrome:innerHeight*.72);
-  }
-  function syncSharedDrawerHeight(){
-    const max=maxSharedDrawerHeight();
-    sharedDrawerHeight=Math.max(86,Math.min(max,sharedDrawerHeight));
     const extra=sharedDrawerChromeOffset();
-    sharedDrawer.style.height=(sharedDrawerHeight+extra)+'px';
-    root.style.setProperty('--vwb-panel-height',sharedDrawerHeight+'px');
+    const base=innerWidth<=900?Math.min(innerHeight*.54,540):innerHeight*.72;
+    return Math.max(86,Math.floor(Math.min(base,panelSafeDrawerLimit-extra)));
+  }
+  function effectiveSharedDrawerHeight(){return Math.max(86,Math.min(maxSharedDrawerHeight(),sharedDrawerHeight));}
+  function syncSharedDrawerHeight(){
+    // sharedDrawerHeight is the user's preferred size, not the temporary
+    // maximum. Automatic constraints must never overwrite that preference.
+    const height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const css=(height+extra)+'px';
+    if(sharedDrawer.style.height!==css)sharedDrawer.style.height=css;
+    const value=height+'px';if(root.style.getPropertyValue('--vwb-panel-height')!==value)root.style.setProperty('--vwb-panel-height',value);
   }
   measureHiddenChrome();
   syncSharedDrawerHeight();

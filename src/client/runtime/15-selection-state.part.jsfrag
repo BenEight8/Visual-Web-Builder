@@ -44,6 +44,7 @@
   function updateBox(){
     if(NATIVE_DM){box.style.display='none';return;}
     if(!STATE.selected||!document.contains(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';if(!(STATE.liveHoverTarget&&document.contains(STATE.liveHoverTarget)))hideHoverBox();if(STATE.previewOverlayTarget&&document.contains(STATE.previewOverlayTarget))positionPreviewBox(STATE.previewOverlayTarget);else if(STATE.previewOverlayTarget)hidePreviewBox();return;}
+    if(domVisibilityReason(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';return;}
     const r=pageOverlayRect(STATE.selected);
     box.style.display='block';
     box.classList.toggle('__vwb_resize_interactive',!!(canVisualGesture()&&!STATE.textEditing&&selectionTargets().length===1&&!gestureRootBlocked()));
@@ -70,7 +71,24 @@
   syncDomSearchExpanded();
   new MutationObserver(syncDomSearchExpanded).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
   const domSearchCount=domSearchPanel.querySelector('#__vwb_dom_search_count');
-  let domSearchMatches=[],domSearchShown=0;
+  let domSearchMatches=[],domSearchShown=0,domVisibilityFilter='all';
+  const domVisibilityReasons=new WeakMap();
+  function domVisibilityReason(el){
+    if(!el)return '';
+    if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).visibilityReason||'';
+    try{
+      const cs=getComputedStyle(el);
+      if(cs.display==='none')return 'display: none';
+      if(cs.visibility==='hidden'||cs.visibility==='collapse')return 'visibility: '+cs.visibility;
+      if(Number(cs.opacity)===0)return 'opacity: 0';
+      if(cs.contentVisibility==='hidden')return 'content-visibility: hidden';
+      for(let parent=el.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent);if(style.display==='none')return 'parent · display: none';if(Number(style.opacity)===0)return 'parent · opacity: 0';if(style.contentVisibility==='hidden')return 'parent · content-visibility: hidden';}
+      if(cs.display==='contents')return 'display: contents · sans boîte';
+      const r=el.getBoundingClientRect();if(!r.width||!r.height)return 'sans rectangle de rendu';
+    }catch(_){}
+    return '';
+  }
+  domSearchPanel.querySelector('.vwb-dom-visibility-filter').addEventListener('click',e=>{const btn=e.target.closest('button[data-visibility]');if(!btn)return;domVisibilityFilter=btn.dataset.visibility;for(const b of domSearchPanel.querySelectorAll('[data-visibility]'))b.setAttribute('aria-pressed',String(b===btn));renderDomSearch();});
   let domTreeRoots=[],domTreeChildren=new Map(),domTreeDepth=new Map(),domTreeMatched=new Set(),domTreeCollapsed=new WeakSet(),domTreeQuery="";
   let domTreeSearchCollapsed=new WeakSet();
   function domTreeClosed(){return domTreeQuery?domTreeSearchCollapsed:domTreeCollapsed;}
@@ -158,6 +176,7 @@
     if(!domSearchPanel.classList.contains('open'))return;
     const el=domSearchMatches[domSearchActiveIndex];
     if(!el||!document.contains(el)){hidePreviewBox();return;}
+    if(domVisibilityReasons.get(el)||domVisibilityReason(el)){restoreNavigationPreviewScroll('dom');hidePreviewBox();if(NATIVE_DM)nativePreview(0);return;}
     if(NATIVE_DM){nativePreview(nativeTreeMeta.get(el)?.id||0);return;}
     // Le survol et la navigation clavier doivent amener la cible au centre,
     // même quand elle n'est que partiellement visible. Ne pas scroll au simple
@@ -192,7 +211,7 @@
         toggle.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();toggleDomTreeBranch(el,true);});row.appendChild(toggle);
       }else{const spacer=document.createElement('span');spacer.className='vwb-dom-tree-spacer';row.appendChild(spacer);}
       const btn=document.createElement('button');btn.type='button';btn.setAttribute('role','option');
-      if(domTreeQuery&&!domTreeMatched.has(el))btn.classList.add('vwb-dom-tree-context');
+      if((domTreeQuery||domVisibilityFilter!=='all')&&!domTreeMatched.has(el))btn.classList.add('vwb-dom-tree-context');
       btn.id='__vwb_dom_result_'+domSearchShown+'_'+frag.childElementCount;
       const path=document.createElement('span');path.className='path';path.textContent=domSearchLabel(el);
       const detail=document.createElement('span');detail.className='detail';
@@ -203,7 +222,8 @@
       try{if(meta){bounds=meta.rect;display=meta.display;}else{bounds=el.getBoundingClientRect();display=getComputedStyle(el).display||'—';}}catch(_){}
       const children=explorerChildren(el).length;
       detail.textContent=(snip?'« '+snip+' » · ':'')+'parent : '+parent+' · '+Math.round(bounds.width)+'×'+Math.round(bounds.height)+' px · X '+Math.round(bounds.left)+' · Y '+Math.round(bounds.top)+' · '+display+' · '+children+' enfant'+(children===1?'':'s')+(!(meta?meta.rect.width&&meta.rect.height:selectablePageElement(el))?' · sans rectangle visible':'');
-      btn.append(path,detail);
+      const reason=domVisibilityReasons.get(el)||'';
+      if(reason){btn.classList.add('vwb-dom-hidden');const mark=document.createElement('span');mark.className='vwb-dom-hidden-reason';mark.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1 8s2.5-4 7-4 7 4 7 4-2.5 4-7 4-7-4-7-4zM2 2l12 12"/></svg>';mark.append(document.createTextNode('Invisible · '+reason));btn.append(path,mark,detail);}else btn.append(path,detail);
       // En lecture, un résultat est uniquement une prévisualisation temporaire.
       function canActivateDomResult(){if(phpStaticEditLocked())return false;return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
       btn.addEventListener('pointerdown',function(e){if(!canActivateDomResult())e.preventDefault();});
@@ -211,9 +231,9 @@
         if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();return;}
         if(!document.contains(el))return;
         if(NATIVE_DM){const id=nativeTreeMeta.get(el)?.id;if(id&&nativeSend('select-node',{target:id})){nativePreviewId=0;btn.blur();domSearchInput.blur();domSearchPanel.classList.remove('open');}return;}
-        commitNavigationPreviewScroll('dom');
+        const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dom');else commitNavigationPreviewScroll('dom');
         select(el);
-        centerNavigationTarget(el);
+        if(!hidden)centerNavigationTarget(el);
         requestAnimationFrame(function(){if(document.contains(el))updateBox();});
         btn.blur();domSearchInput.blur();domSearchPanel.classList.remove('open');
         hidePreviewBox();
@@ -274,6 +294,8 @@
     try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):[document.body,...document.body.querySelectorAll('*')]).forEach(function(el){
       if(isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName||''))return;
       inspectableCount++;inspectable.push(el);
+      const reason=domVisibilityReason(el);domVisibilityReasons.set(el,reason);
+      if(domVisibilityFilter==='visible'&&reason||domVisibilityFilter==='hidden'&&!reason)return;
       const score=terms.length?domSearchScore(el,terms):0;
       if(score<0)return;
       found.push({el,score});
@@ -282,10 +304,10 @@
     domTreeMatched=new Set(found.map(item=>item.el));domTreeRoots=[];domTreeChildren=new Map();domTreeDepth=new Map();
     const all=new Set(inspectable),included=new Set(domTreeMatched);
     // Keep matching elements and their inspectable ancestors in DOM order.
-    if(q){
+    if(q||domVisibilityFilter!=='all'){
       for(const el of domTreeMatched)for(let parent=el.parentElement;parent;parent=parent.parentElement)if(all.has(parent))included.add(parent);
-      const matchingSubtrees=new Set();
-      for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}
+      if(domVisibilityFilter==='all'){const matchingSubtrees=new Set();
+      for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}}
     }
     for(const el of inspectable){if(!included.has(el))continue;let parent=el.parentElement;while(parent&&!included.has(parent))parent=parent.parentElement;
       if(parent){const kids=domTreeChildren.get(parent)||[];kids.push(el);domTreeChildren.set(parent,kids);domTreeDepth.set(el,(domTreeDepth.get(parent)||0)+1);}

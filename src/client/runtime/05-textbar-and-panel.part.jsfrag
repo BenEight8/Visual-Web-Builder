@@ -123,7 +123,7 @@
     if(STATE.textEditing){
       if(e.key==='Escape'){e.preventDefault();cancelTextEdit();return;}
       if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveTextEdit();return;}
-      if(e.key==='Tab'){
+      if(e.key==='Tab'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
         const target=vwbKeyboardTarget(e);if(!STATE.selected||!target||!(target===STATE.selected||STATE.selected.contains(target)))return;
         e.preventDefault();e.stopPropagation();
         if(!e.shiftKey){insertTextIndent();notice.textContent='Édition texte · Tab = 4 espaces · '+(IS_MAC?'⌘Entrée':'Ctrl+Entrée')+' pour enregistrer';}
@@ -365,7 +365,7 @@
     root.style.setProperty('--vwb-panel-elastic',elastic.toFixed(2)+'px');
     if(!resizeWasCollapsed){
       const extra=sharedDrawerChromeOffset();
-      sharedDrawer.style.height=Math.max(1,sharedDrawerHeight+extra-elastic).toFixed(2)+'px';
+      sharedDrawer.style.height=Math.max(1,effectiveSharedDrawerHeight()+extra-elastic).toFixed(2)+'px';
     }
   }
   function resetPanelElastic(spring){
@@ -378,7 +378,7 @@
     root.style.setProperty('--vwb-panel-elastic','0px');
     if(!resizeWasCollapsed){
       const extra=sharedDrawerChromeOffset();
-      sharedDrawer.style.height=(sharedDrawerHeight+extra)+'px';
+      sharedDrawer.style.height=(effectiveSharedDrawerHeight()+extra)+'px';
     }
     if(spring){
       panelElasticTimer=setTimeout(function(){
@@ -418,9 +418,7 @@
     const actualHeight=sharedDrawer.getBoundingClientRect().height;
     const offChrome=sharedDrawerChromeOffset();
     resizeStartH=(!resizeWasCollapsed&&actualHeight>0)?Math.max(MENU_MIN_HEIGHT,actualHeight-offChrome):sharedDrawerHeight;
-    if(!resizeWasCollapsed&&Math.abs(resizeStartH-sharedDrawerHeight)>1){
-      sharedDrawerHeight=resizeStartH;syncSharedDrawerHeight();
-    }
+    // Merely grabbing a constrained panel must not erase its preferred height.
     resizeHandle.classList.remove('gesture-armed');
     // The grip moves (and changes CSS display) during collapse/expand. Capturing
     // on it intermittently loses a drag in Chromium/WebKit. DocumentElement

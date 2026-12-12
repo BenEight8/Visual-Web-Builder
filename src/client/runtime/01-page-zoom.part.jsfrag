@@ -1079,14 +1079,30 @@
     const right=rect?Math.max(8,Math.round(viewport-rect.right)):12;
     const previousRects=dockLayoutInitialized?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
     const layout=updateDockResponsiveState(left,right);
-    if(NATIVE_DM&&rect){
-      // A single geometry budget: top header + occupied top docks + default
-      // dock rows. Side docks don't consume vertical panel space.
-      let floor=Math.max(8,(dmPanelZone?.bottom||0)+48); // Reserve the pin and resize-tooltip clearance even while the header is collapsed.
-      for(const dock of [urlDock,zoomDock]){const slot=dockVertical.get(dock);if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18);}
-      if(!dockSide){const bottom=[urlDock,zoomDock].filter(d=>dockVertical.get(d)==='bottom').length; if(bottom)floor+=dockStacked?100:52;}
-      const chrome=Math.max(0,root.offsetHeight-sharedDrawer.offsetHeight),shellLimit=Math.max(0,innerHeight-floor-10),drawerLimit=Math.max(0,shellLimit-chrome);
-      for(const [key,val] of [['--vwb-dm-shell-limit',shellLimit],['--vwb-dm-drawer-limit',drawerLimit]]){const css=Math.floor(val)+'px';if(root.style.getPropertyValue(key)!==css)root.style.setProperty(key,css);}
+    if(rect){
+      // Reserve the fixed top lanes and any attached rows ABOVE the panel,
+      // not the lower side lanes. This is a geometric budget, independent
+      // of the current/animated drawer height.
+      let floor=NATIVE_DM?Math.max(8,(dmPanelZone?.bottom||0)+48):12;
+      for(const dock of [urlDock,zoomDock]){
+        const slot=dockVertical.get(dock);
+        if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18);
+      }
+      if(!dockSide&&[urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'))floor+=dockStacked?100:52;
+      // Use natural chrome measurements even when the previous shell was
+      // clipped by its max-height. The resize grip must remain on-screen.
+      const shell=root.querySelector('#__vwb_shell');
+      if(!root.classList.contains('collapsed')&&!STATE.collapseAnimation&&sharedDrawer.offsetHeight){
+        panelNaturalChrome=Math.max(0,sharedDrawer.getBoundingClientRect().top-shell.getBoundingClientRect().top+sharedFooter.offsetHeight+2);
+      }
+      const shellLimit=Math.max(0,Math.floor(innerHeight-floor-10));
+      const drawerLimit=Math.max(0,Math.floor(shellLimit-panelNaturalChrome));
+      if(panelSafeDrawerLimit!==drawerLimit||panelSafeShellLimit!==shellLimit){
+        panelSafeDrawerLimit=drawerLimit;panelSafeShellLimit=shellLimit;
+        root.style.setProperty('--vwb-panel-safe-shell',shellLimit+'px');
+        root.style.setProperty('--vwb-panel-safe-drawer',drawerLimit+'px');
+        syncSharedDrawerHeight();
+      }
       rect=root.getBoundingClientRect();
     }
     const baseTop=dockSide&&rect?Math.round(rect.bottom-zoomDock.offsetHeight):rect?Math.round(rect.top-zoomDock.offsetHeight-10):Math.round(innerHeight-zoomDock.offsetHeight-62);
@@ -1750,4 +1766,4 @@
   let sharedDrawerHeight=sharedDrawer.getBoundingClientRect().height;
   if(!(sharedDrawerHeight>0))sharedDrawerHeight=Math.max(86,Number(CONFIG.panelHeight)||400);
   if(Number.isFinite(savedDrawer))sharedDrawerHeight=savedDrawer;
-  let hiddenChromeHeight=0;
+  let hiddenChromeHeight=0,panelNaturalChrome=150,panelSafeDrawerLimit=Infinity,panelSafeShellLimit=Infinity;

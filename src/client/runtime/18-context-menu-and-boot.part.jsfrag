@@ -765,7 +765,7 @@
     // Only bounded plain metadata, never markup, attributes or executable code.
     const rows=[],stack=[{el:document.body,parent:0}];let truncated=false;
     while(stack.length){const {el,parent}=stack.pop();if(!el||isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName))continue;if(rows.length>=2000){truncated=true;break;}
-      const id=dmNodeId(el),r=el.getBoundingClientRect();rows.push({id,parent,tag:el.tagName.toLowerCase(),domId:el.id||'',classes:Array.from(el.classList||[]).filter(c=>!c.startsWith('__vwb_')).slice(0,20),label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el).slice(0,400),display:getComputedStyle(el).display,position:getComputedStyle(el).position,rect:{width:r.width,height:r.height,left:r.left,top:r.top}});
+      const id=dmNodeId(el),r=el.getBoundingClientRect();rows.push({id,parent,tag:el.tagName.toLowerCase(),domId:el.id||'',classes:Array.from(el.classList||[]).filter(c=>!c.startsWith('__vwb_')).slice(0,20),label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el).slice(0,400),display:getComputedStyle(el).display,visibilityReason:domVisibilityReason(el),position:getComputedStyle(el).position,rect:{width:r.width,height:r.height,left:r.left,top:r.top}});
       const kids=explorerChildren(el);for(let i=kids.length-1;i>=0;i--)stack.push({el:kids[i],parent:id});
     }dmTree={version:++dmTreeVersion,rows,truncated};
   }
@@ -787,7 +787,7 @@
         values=dmNativeValues;
       }else for(const prop of dmProperties)values[prop]={value:computed.getPropertyValue(prop).trim().slice(0,512),active:editable&&propertyApplicability(prop).active};
     }
-    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
+    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,sourceTip:root.querySelector('#__vwb_reveal').getAttribute('data-vwb-action-tip')||'',cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
     if(dmNative&&el&&document.contains(el)&&available){
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
@@ -834,9 +834,9 @@
       if(a.action==='preview-clear'){restoreNavigationPreviewScroll('dm-native');hidePreviewBox();return;}
       if(a.action==='preview-node'||a.action==='select-node'){
         const el=dmValidNode(a.target);if(!el)return;
-        if(a.action==='preview-node'){restoreNavigationPreviewScroll('dm-native');const geometry=previewGeometry(el);beginNavigationPreviewScroll('dm-native',geometry?geometry.visual:el);centerNavigationTarget(el);positionPreviewBox(el);return;}
+        if(a.action==='preview-node'){restoreNavigationPreviewScroll('dm-native');if(domVisibilityReason(el)){hidePreviewBox();return;}const geometry=previewGeometry(el);beginNavigationPreviewScroll('dm-native',geometry?geometry.visual:el);centerNavigationTarget(el);positionPreviewBox(el);return;}
         if(!canInspect())return; // Lecture : aucune validation, même si une action tardive arrive du DM.
-        commitNavigationPreviewScroll('dm-native');hidePreviewBox();select(el,{additive:a.additive===true,toggle:a.additive===true});centerNavigationTarget(el);dmSnapshot();return;
+        const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dm-native');else commitNavigationPreviewScroll('dm-native');hidePreviewBox();select(el,{additive:a.additive===true,toggle:a.additive===true});if(!hidden)centerNavigationTarget(el);dmSnapshot();return;
       }
     }
     dmBusy=true;dmSnapshot();

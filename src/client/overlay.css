@@ -2329,3 +2329,19 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 
 /* DEV.3: reject in place, then return; preserve physical size while held. */
 #__vwb_url_dock.__vwb_dock_reject_hold,#__vwb_zoom_dock.__vwb_dock_reject_hold{transition:none!important;z-index:2147483647!important;border-color:#ff929e!important;box-shadow:0 12px 34px #0008,0 0 0 1px #e65d70!important;}
+
+/* DEV.1: automatic height budget follows the fixed/attached dock lanes. */
+#__vwb_root #__vwb_shell,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_shell{max-height:var(--vwb-panel-safe-shell,calc(100vh - 18px))!important;}
+#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:min(calc(72vh + var(--vwb-hidden-chrome-height,0px)),var(--vwb-panel-safe-drawer,100vh))!important;}
+@media(max-width:900px){#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:min(calc(min(54vh,540px) + var(--vwb-hidden-chrome-height,0px)),var(--vwb-panel-safe-drawer,100vh))!important;}}
+@media(prefers-reduced-motion:no-preference){
+:host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning):not(.__vwb_elastic_spring) #__vwb_drawer{transition:height .35s cubic-bezier(.22,.8,.25,1),max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
+:host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning) #__vwb_shell{transition:max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
+}
+#__vwb_dom_search_panel .vwb-dom-visibility-filter{display:flex;gap:5px;flex:0 0 auto;margin:3px 0;}
+#__vwb_dom_search_panel .vwb-dom-visibility-filter button{flex:1;padding:5px 8px;border:1px solid #3b424d;border-radius:7px;background:#1d2127;color:#b8c5d5;cursor:pointer;font:inherit;}
+#__vwb_dom_search_panel .vwb-dom-visibility-filter button[aria-pressed=true]{background:#263a54;border-color:#58749a;color:#e9edf4;}
+#__vwb_dom_search_results button.vwb-dom-hidden .path{color:#aab3bf!important;}
+#__vwb_dom_search_results .vwb-dom-hidden-reason{display:flex;align-items:center;gap:5px;font-size:10px;color:#b7a5c9;white-space:normal;}
+#__vwb_dom_search_results .vwb-dom-hidden-reason svg{width:13px;height:13px;flex:none;}
+#__vwb_action_tip .__vwb_source_tip_reason{color:#ffd2a3!important;white-space:normal;}

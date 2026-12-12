@@ -5,6 +5,15 @@ function clientScript(config = {}) {
   const NATIVE_DM=CONFIG.detachedNative===true;
   const IDLE_DM=NATIVE_DM&&CONFIG.detachedIdle===true;
   // about:srcdoc can have no persistent storage in sandboxed Webviews.
+  // Ctrl+Tab belongs to the editor group, not the embedded page. A trusted
+  // fallback covers webviews which consume the shortcut before VS Code sees it.
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Tab'||!e.ctrlKey||e.altKey||e.metaKey||!e.isTrusted||e.isComposing||window.parent===window)return;
+    if(!NATIVE_DM&&!CONFIG.previewHostHandshake)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(e.repeat)return;
+    window.parent.postMessage(NATIVE_DM?{__vwbNativeEditorTab:true,reverse:e.shiftKey===true}:{__vwbHost:'editor-tab',reverse:e.shiftKey===true},'*');
+  },true);
   const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
@@ -794,7 +803,7 @@ function clientScript(config = {}) {
   root.querySelector('#__vwb_shell').appendChild(narrowGuard);
   ${VERSION_EASTER_EGG_SOURCE}
   if(SAVED_COLLAPSED)root.classList.add('collapsed');
-  const domSearchPanel=document.createElement('section');domSearchPanel.id='__vwb_dom_search_panel';domSearchPanel.innerHTML='<div class="__vwb_dom_search_header"><strong>Explorer les éléments HTML</strong><span id="__vwb_dom_search_count"></span></div><input type="search" placeholder="Filtrer par balise, classe, ID ou texte…" aria-label="Filtrer les éléments HTML"><div id="__vwb_dom_search_results" role="listbox"></div>';
+  const domSearchPanel=document.createElement('section');domSearchPanel.id='__vwb_dom_search_panel';domSearchPanel.innerHTML='<div class="__vwb_dom_search_header"><strong>Explorer les éléments HTML</strong><span id="__vwb_dom_search_count"></span></div><input type="search" placeholder="Filtrer par balise, classe, ID ou texte…" aria-label="Filtrer les éléments HTML"><div class="vwb-dom-visibility-filter" role="group" aria-label="Visibilité des éléments"><button type="button" data-visibility="all" aria-pressed="true">Tous</button><button type="button" data-visibility="visible" aria-pressed="false">Visibles</button><button type="button" data-visibility="hidden" aria-pressed="false">Invisibles</button></div><div id="__vwb_dom_search_results" role="listbox"></div>';
   vwbUiMount.appendChild(domSearchPanel);
   const domSearchInput=domSearchPanel.querySelector('input'),domSearchResults=domSearchPanel.querySelector('#__vwb_dom_search_results');
   const smartTooltip=document.createElement('div');smartTooltip.id='__vwb_tooltip';vwbUiMount.appendChild(smartTooltip);

@@ -557,7 +557,7 @@
     if(STATE.menuResizing&&resizeReleaseArmed)return resizeWasCollapsed?'✓ Relâche pour déployer VWB':'✓ Relâche pour réduire VWB';
     if(STATE.menuResizing&&resizeGesture>0)return (resizeWasCollapsed?'Tire vers le haut pour déployer':'Tire vers le bas pour réduire')+' · '+Math.round(resizeGesture)+'/40 px';
     if(root.classList.contains('collapsed'))return 'Glisser vers le haut pour déployer VWB';
-    return 'Hauteur VWB : '+Math.round(sharedDrawerHeight)+' px / '+maxPanelDrawerHeight()+' px maximum';
+    return 'Hauteur VWB : '+Math.round(Math.min(maxSharedDrawerHeight(),Math.max(0,sharedDrawer.getBoundingClientRect().height-sharedDrawerChromeOffset())))+' px / '+maxPanelDrawerHeight()+' px maximum';
   }
   // Track only a visual control identity and local coordinates; no page content.
   let reloadTipPointer=null,reloadTipSent='',reloadTipFrame=0;
@@ -593,7 +593,7 @@
     const split=base.indexOf(' · Shift + clic');
     const add=(text,cls)=>{const line=document.createElement('span');line.className=cls;line.textContent=text;actionTooltip.appendChild(line);};
     actionTooltip.replaceChildren();
-    add(split<0?base:base.slice(0,split),'__vwb_source_tip_main');
+    add(split<0?base:base.slice(0,split),target.disabled?'__vwb_source_tip_reason':'__vwb_source_tip_main');
     if(split>=0)add(base.slice(split+3),'__vwb_source_tip_shortcut');
     const feedback=sourceLabel.textContent.trim();
     if((!EXTERNAL_READONLY||PHP_PREVIEW)&&CONFIG.showSourceBadge!==false&&feedback){
@@ -622,6 +622,7 @@
     renderActionTipContent(actionTipTarget,actionTipText(actionTipTarget));scheduleActionTipPosition();
   });
   sourceTipObserver.observe(sourceLabel,{childList:true,subtree:true,characterData:true});
+  sourceTipObserver.observe(root.querySelector('#__vwb_reveal'),{attributes:true,attributeFilter:['disabled','data-vwb-action-tip']});
   function syncActionTitle(button){
     if(!button||button.nodeType!==1||!button.matches('#__vwb_top button[title],#__vwb_resize_handle[title]'))return;
     const title=button.getAttribute('title');if(!title)return;

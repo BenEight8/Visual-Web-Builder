@@ -285,7 +285,7 @@
 
   function syncSourceButton(){
     const b=root.querySelector('#__vwb_reveal');if(!b)return;
-    if(NATIVE_DM){const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':'Ouvrir la source dans VS Code';b.disabled=phpStaticEditLocked()||!nativeState?.source;b.title=tip;b.setAttribute('aria-label',tip);return;}
+    if(NATIVE_DM){b.disabled=phpStaticEditLocked()||!nativeState?.source;const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':nativeState?.sourceTip||(b.disabled?(nativeState?.available?'Source indisponible : aucune source associée à la sélection.':'Source indisponible : aucun aperçu connecté.'):'Ouvrir la source dans VS Code');b.title=tip;b.setAttribute('data-vwb-action-tip',tip);b.setAttribute('aria-label',tip);return;}
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
       if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
@@ -294,7 +294,7 @@
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
     }else if(EXTERNAL_READONLY)reason='Source indisponible : ce site externe ne possède pas de fichier source local associé.';
     else if(STATE.selected&&!STATE.nodeId)reason='Source indisponible : cet élément dynamique ne correspond pas à un nœud HTML source identifié.';
-    b.disabled=!!reason;b.title=reason||tip;b.setAttribute('aria-label',reason||tip);
+    b.disabled=!!reason;b.title=reason||tip;b.setAttribute('data-vwb-action-tip',reason||tip);b.setAttribute('aria-label',reason||tip);
   }
   // PHP: resolve the verified local rule without a separate property editor.
   let phpRuleGeneration=0,dmPhpRulePending=null;

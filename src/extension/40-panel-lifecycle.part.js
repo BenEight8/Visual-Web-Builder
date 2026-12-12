@@ -800,6 +800,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // est perdu car le gestionnaire de la page vit dans l'iframe remplacée.
   document.addEventListener('keydown',event=>{
     if((event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&String(event.key).toLowerCase()==='l'){event.preventDefault();event.stopImmediatePropagation();childCommand('focus-address');return;}
+    if(event.isTrusted&&event.key==='Tab'&&event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)vscode.postMessage({command:'editor-tab',reverse:event.shiftKey===true});return;}
     const reloadKey=(event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&
       String(event.key||'').toLowerCase()==='r';
     if(!reloadKey||event.defaultPrevented||event.isComposing)return;
@@ -918,6 +919,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
     if(d.__vwbHost==='source-sync-token'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)syncSourceToken(d.token);return;}
     if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
     if(d.__vwbHost==='dm-ui'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'dm-ui',channel:d.channel,ui:d.ui});return;}
@@ -1059,6 +1061,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
       if(session.phpLogReadPending)return;
