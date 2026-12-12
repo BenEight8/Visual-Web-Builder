@@ -610,12 +610,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   }
   let currentSafe=false, errorCount=0, toastTimeout=0;
   const responsiveTool=(${require(path.join(__dirname,'..','src/extension/viewport-tools.js')).mountViewportTools.toString()})(()=>fit());
-  function fit(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
+  function fit(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
     const vv=window.visualViewport;
     const w=Math.max(1,Math.ceil(vv&&vv.width?vv.width:document.documentElement.clientWidth||innerWidth));
     const h=Math.max(1,Math.ceil(vv&&vv.height?vv.height:document.documentElement.clientHeight||innerHeight));
     const viewport=responsiveTool?responsiveTool.fit(w,h):{width:w,height:h};
-    for(const frame of [f,pendingFrame])if(frame){frame.style.width=viewport.width+'px';frame.style.height=viewport.height+'px';frame.style.minWidth=viewport.width+'px';frame.style.minHeight=viewport.height+'px';}
+    for(const frame of [f,pendingFrame])if(frame){const w=viewport.width+'px',h=viewport.height+'px';if(frame.style.width!==w)frame.style.width=w;if(frame.style.height!==h)frame.style.height=h;if(frame.style.minWidth!==w)frame.style.minWidth=w;if(frame.style.minHeight!==h)frame.style.minHeight=h;}
     window.__vwbDevtoolsFit?.();
   });}
   // Direct native navigation: keep an inert visual copy of both docks above

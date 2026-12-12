@@ -1232,12 +1232,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   }
   let currentSafe=false, errorCount=0, toastTimeout=0;
   const responsiveTool=(${require(path.join(__dirname,'..','src/extension/viewport-tools.js')).mountViewportTools.toString()})(()=>fit());
-  function fit(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
+  function fit(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
     const vv=window.visualViewport;
     const w=Math.max(1,Math.ceil(vv&&vv.width?vv.width:document.documentElement.clientWidth||innerWidth));
     const h=Math.max(1,Math.ceil(vv&&vv.height?vv.height:document.documentElement.clientHeight||innerHeight));
     const viewport=responsiveTool?responsiveTool.fit(w,h):{width:w,height:h};
-    for(const frame of [f,pendingFrame])if(frame){frame.style.width=viewport.width+'px';frame.style.height=viewport.height+'px';frame.style.minWidth=viewport.width+'px';frame.style.minHeight=viewport.height+'px';}
+    for(const frame of [f,pendingFrame])if(frame){const w=viewport.width+'px',h=viewport.height+'px';if(frame.style.width!==w)frame.style.width=w;if(frame.style.height!==h)frame.style.height=h;if(frame.style.minWidth!==w)frame.style.minWidth=w;if(frame.style.minHeight!==h)frame.style.minHeight=h;}
     window.__vwbDevtoolsFit?.();
   });}
   // Direct native navigation: keep an inert visual copy of both docks above
@@ -8737,12 +8737,18 @@ function clientScript(config = {}) {
     };
     zoomFollowFrame=requestAnimationFrame(step);
   }
+  // Share one geometry pass between overlapping viewport and observer notifications.
+  let dockGeometryFrame=0;
+  function queueDockGeometry(){
+    if(dockGeometryFrame)return;
+    dockGeometryFrame=requestAnimationFrame(()=>{dockGeometryFrame=0;positionZoomDock();});
+  }
   if(typeof ResizeObserver==='function'){
-    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))positionZoomDock();});
+    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))queueDockGeometry();});
     zoomResizeObserver.observe(root);
   }
-  addEventListener('resize',positionZoomDock,{passive:true});
-  if(window.visualViewport)window.visualViewport.addEventListener('resize',positionZoomDock,{passive:true});
+  addEventListener('resize',queueDockGeometry,{passive:true});
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',queueDockGeometry,{passive:true});
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerdown',function(){followZoomDock(1600);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointermove',function(){if(STATE.menuResizing)followZoomDock(300);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerup',function(){followZoomDock(700);},true);
@@ -8851,8 +8857,10 @@ function clientScript(config = {}) {
     shortHeightActive=shortHeightActive?height<SHORT_EXIT_PX:height<SHORT_ENTER_PX;
     const next=narrowWidthActive||shortHeightActive;
     // Keep the message accurate when a second axis becomes constrained.
-    guardTitle.textContent=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
-    guardDirection.textContent=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    const nextGuardTitle=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
+    const nextGuardDirection=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    if(guardTitle.textContent!==nextGuardTitle)guardTitle.textContent=nextGuardTitle;
+    if(guardDirection.textContent!==nextGuardDirection)guardDirection.textContent=nextGuardDirection;
     if(next===narrowViewActive)return;
     narrowViewActive=next;
     clearTimeout(guardExitTimer);root.classList.remove('__vwb_guard_exiting');
@@ -8870,7 +8878,7 @@ function clientScript(config = {}) {
       if(active&&root.contains(active)&&active!==narrowGuard)try{active.blur();}catch(_){}
     }
     // Do not modify editor mode, selected element, active tab, history or height.
-    requestAnimationFrame(positionZoomDock);
+    queueDockGeometry();
   }
   addEventListener('resize',updateNarrowView,{passive:true});
   if(window.visualViewport)window.visualViewport.addEventListener('resize',updateNarrowView,{passive:true});
@@ -12813,14 +12821,16 @@ function clientScript(config = {}) {
     hoverBox.style.height=r.height+'px';
   }
   function hideHoverBox(){hoverBox.style.display='none';}
+  let hoverInfoMarkup=null;
   function renderHoverInfo(el,x,y){
     if(pageMenu.classList.contains('open')||!pageHoverValid()||!el||!document.contains(el)||isBuilder(el)||!canInspect()||STATE.menuResizing){hideHoverInfo();return;}
     let r,cs;try{r=pageOverlayRect(el);cs=getComputedStyle(el);}catch(_){hideHoverInfo();return;}
     const pageX=Math.round(r.left+scrollX),pageY=Math.round(r.top+scrollY),vx=Math.round(r.left),vy=Math.round(r.top),w=Math.round(r.width),h=Math.round(r.height);const direct=explorerChildren(el).length;
     let badges=[];const display=String(cs.display||'');if(display.includes('flex'))badges.push('Flex');if(display.includes('grid'))badges.push('Grid');if(cs.position&&cs.position!=='static')badges.push(cs.position);
     let context='';const tag=String(el.tagName||'').toLowerCase();if(tag==='a'){try{const u=new URL(el.href,location.href);context='Lien · '+u.host+(u.pathname&&u.pathname!=='/'?u.pathname:'');}catch(_){context='Lien';}}else if(tag==='img'){context='Image · '+(el.naturalWidth||0)+'×'+(el.naturalHeight||0);}else if(tag==='input'){context='Input · '+(el.type||'text')+(el.name?' · '+el.name:'');}else if(tag==='button'){context='Bouton · '+(el.type||'button');}
-    hoverInfo.innerHTML='<div class="title">'+escapeUi(hoverInfoLabel(el))+'</div><div class="line"><b>'+w+' × '+h+' px</b><span>·</span><span>X '+pageX+' · Y '+pageY+'</span></div><div class="line"><span>Viewport '+vx+' · '+vy+'</span><span>·</span><span>'+escapeUi(display||'—')+'</span>'+(direct?'<span>· '+direct+' enfant'+(direct>1?'s':'')+'</span>':'')+'</div>'+(badges.length?'<div class="line">'+badges.map(function(b){return '<span class="badge">'+escapeUi(b)+'</span>';}).join('')+'</div>':'')+(context?'<div class="line">'+escapeUi(context)+'</div>':'');
-    hoverInfo.style.display='block';hoverInfo.classList.add('show');hoverInfo.setAttribute('aria-hidden','false');
+    const markup='<div class="title">'+escapeUi(hoverInfoLabel(el))+'</div><div class="line"><b>'+w+' × '+h+' px</b><span>·</span><span>X '+pageX+' · Y '+pageY+'</span></div><div class="line"><span>Viewport '+vx+' · '+vy+'</span><span>·</span><span>'+escapeUi(display||'—')+'</span>'+(direct?'<span>· '+direct+' enfant'+(direct>1?'s':'')+'</span>':'')+'</div>'+(badges.length?'<div class="line">'+badges.map(function(b){return '<span class="badge">'+escapeUi(b)+'</span>';}).join('')+'</div>':'')+(context?'<div class="line">'+escapeUi(context)+'</div>':'');
+    if(hoverInfoMarkup!==markup){hoverInfo.innerHTML=markup;hoverInfoMarkup=markup;}
+    hoverInfo.style.display='block';hoverInfo.classList.add('show');if(hoverInfo.getAttribute('aria-hidden')!=='false')hoverInfo.setAttribute('aria-hidden','false');
     const hr=hoverInfo.getBoundingClientRect(),pad=8,gap=12;let left=x+gap,top=y+gap;if(left+hr.width>innerWidth-pad)left=x-hr.width-gap;if(top+hr.height>innerHeight-pad)top=y-hr.height-gap;left=Math.max(pad,Math.min(innerWidth-hr.width-pad,left));top=Math.max(pad,Math.min(innerHeight-hr.height-pad,top));hoverInfo.style.left=left+'px';hoverInfo.style.top=top+'px';
   }
   function scheduleHoverInfo(target,x,y){
@@ -12966,6 +12976,17 @@ function clientScript(config = {}) {
   // zoom. Ils ne doivent pas interrompre le survol du VRAI élément HTML.
   function isOverlayResizeHandle(el){return !!(el&&el.closest&&el.closest('#__vwb_box .h,#__vwb_box .edge'));}
   let pagePointerInside=false,hoverExitPoint=null;
+  // Keep native click hit testing synchronous; coalesce visual hover only.
+  let hoverMoveFrame=0,hoverMovePending=null;
+  function cancelQueuedPageHover(){if(hoverMoveFrame)cancelAnimationFrame(hoverMoveFrame);hoverMoveFrame=0;hoverMovePending=null;}
+  function queuePageHover(x,y,target){
+    hoverMovePending={x,y,target};if(hoverMoveFrame)return;
+    hoverMoveFrame=requestAnimationFrame(()=>{
+      hoverMoveFrame=0;const p=hoverMovePending;hoverMovePending=null;
+      if(!p||!pagePointerInside||document.hidden||STATE.dragging||STATE.resizing||STATE.textEditing||STATE.lassoActive||STATE.menuResizing||!canInspect()||STATE.gestureX!==p.x||STATE.gestureY!==p.y)return;
+      syncHoverAt(p.x,p.y,p.target?.isConnected?p.target:null);
+    });
+  }
   let nativeHoverWatching=false,nativeHoverLastGeometry='',nativeHoverSerial=0;
   function stopNativeHoverWatch(){if(!nativeHoverWatching)return;nativeHoverWatching=false;nativeHoverLastGeometry='';try{window.parent.postMessage({__vwbHost:'hover-watch-stop'},'*');}catch(_){}}
   function reportNativeHover(e){
@@ -12978,7 +12999,7 @@ function clientScript(config = {}) {
     nativeHoverWatching=true;nativeHoverLastGeometry=key;reportNativeHover.x=x;reportNativeHover.y=y;
     try{window.parent.postMessage({__vwbHost:'hover-watch',serial:++nativeHoverSerial,x:x,y:y,left:left,top:top,width:w,height:h},'*');}catch(_){}
   }
-  function clearTransientPageHover(event){if(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmReplay&&event?.isTrusted===false)return;if(navigationPreviewScroll?.owner==='dom')clearDomSearchPointerHighlight();stopNativeHoverWatch();hoverExitPoint={x:STATE.gestureX,y:STATE.gestureY};pagePointerInside=false;STATE.hoveredSelected=false;clearHover();hideHoverInfo();clearCrumbPreview();hideSmartTooltip();hideActionTooltip();if(!STATE.dragging&&!STATE.resizing){clearGestureClasses();hideGestureHint();}}
+  function clearTransientPageHover(event){if(vwbUiHost.classList.contains('__vwb_dm_mirror')&&dmReplay&&event?.isTrusted===false)return;cancelQueuedPageHover();if(navigationPreviewScroll?.owner==='dom')clearDomSearchPointerHighlight();stopNativeHoverWatch();hoverExitPoint={x:STATE.gestureX,y:STATE.gestureY};pagePointerInside=false;STATE.hoveredSelected=false;clearHover();hideHoverInfo();clearCrumbPreview();hideSmartTooltip();hideActionTooltip();if(!STATE.dragging&&!STATE.resizing){clearGestureClasses();hideGestureHint();}}
   function pageHoverValid(){
     // A stationary pointer is still hovering. Only actual exit signals or
     // invalid viewport geometry invalidate it; never use an inactivity lease.
@@ -13001,8 +13022,8 @@ function clientScript(config = {}) {
   document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearTransientPageHover(e);},true);
   let hadDocumentFocus=document.hasFocus();
   setInterval(()=>{const focused=document.hasFocus();if((hadDocumentFocus&&!focused)||(pagePointerInside&&!pageHoverValid()))clearTransientPageHover();hadDocumentFocus=focused;},125);
-  document.addEventListener('mouseover',function(e){if(!notePagePointer(e)||!canInspect()||STATE.textEditing||STATE.dragging||STATE.resizing||STATE.menuResizing||(isBuilder(e.target)&&!isOverlayResizeHandle(vwbEventTarget(e))))return;STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;syncHoverAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);},true);
-  document.addEventListener('mousemove',function(e){const onPage=notePagePointer(e);STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;if(!canInspect()||STATE.menuResizing){clearHover();hideHoverInfo();return;}if(STATE.lassoPending&&!STATE.dragging&&!STATE.resizing){const dx=e.clientX-STATE.lassoStartX,dy=e.clientY-STATE.lassoStartY;if(!STATE.lassoActive&&Math.hypot(dx,dy)>=6){STATE.lassoActive=true;clearHover();hideGestureHint();}if(STATE.lassoActive){e.preventDefault();scheduleLasso(e.clientX,e.clientY);return;}}if(onPage&&!STATE.dragging&&!STATE.resizing&&(!isBuilder(e.target)||isOverlayResizeHandle(vwbEventTarget(e))))syncHoverAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);if((STATE.altHeld||STATE.shiftHeld)&&!STATE.dragging&&!STATE.resizing&&gestureHint.style.display!=='none')placeGestureHint(e.clientX,e.clientY);},true);
+  document.addEventListener('mouseover',function(e){cancelQueuedPageHover();if(!notePagePointer(e)||!canInspect()||STATE.textEditing||STATE.dragging||STATE.resizing||STATE.menuResizing||(isBuilder(e.target)&&!isOverlayResizeHandle(vwbEventTarget(e))))return;STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;syncHoverAt(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);},true);
+  document.addEventListener('mousemove',function(e){const onPage=notePagePointer(e);STATE.gestureX=e.clientX;STATE.gestureY=e.clientY;if(!canInspect()||STATE.menuResizing){clearHover();hideHoverInfo();return;}if(STATE.lassoPending&&!STATE.dragging&&!STATE.resizing){const dx=e.clientX-STATE.lassoStartX,dy=e.clientY-STATE.lassoStartY;if(!STATE.lassoActive&&Math.hypot(dx,dy)>=6){STATE.lassoActive=true;clearHover();hideGestureHint();}if(STATE.lassoActive){e.preventDefault();scheduleLasso(e.clientX,e.clientY);return;}}if(onPage&&!STATE.dragging&&!STATE.resizing&&(!isBuilder(e.target)||isOverlayResizeHandle(vwbEventTarget(e))))queuePageHover(e.clientX,e.clientY,isBuilder(e.target)?null:e.target);if((STATE.altHeld||STATE.shiftHeld)&&!STATE.dragging&&!STATE.resizing&&gestureHint.style.display!=='none')placeGestureHint(e.clientX,e.clientY);},true);
   document.addEventListener('mouseout',function(e){if(!isBuilder(e.target)&&e.target&&e.target.classList)e.target.classList.remove('__vwb_hover');if(!e.relatedTarget||(isBuilder(e.relatedTarget)&&!isOverlayResizeHandle(e.relatedTarget))){stopNativeHoverWatch();pagePointerInside=false;hideHoverInfo();clearHover();hideGestureHint();}},true);
   // Après défilement la souris ne bouge pas : recalculer la cible SOUS le curseur,
   // et non déplacer le contour bleu avec son ancien élément.

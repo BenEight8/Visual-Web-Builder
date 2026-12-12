@@ -2,7 +2,7 @@ name: VWB 1.1.6 DEV.1 - Browser regression
 on:
   push:
     branches: [feature/vwb-116-dev1]
-    paths: ['.github/workflows/v116-dev1-validation.yml','tests/v116-dev1-height-search-smoke.py','tests/dev2_panel_height_smoke.py','tests/dm114-dom-search-native-position-smoke.py']
+    paths: ['.github/workflows/v116-dev1-validation.yml','src/client/runtime/**','src/extension/**','tests/v116-dev1-height-search-smoke.py','tests/dev2_panel_height_smoke.py','tests/dm114-dom-search-native-position-smoke.py','tests/v116-dev1-devtools-performance.test.js']
 permissions:
   contents: read
 jobs:

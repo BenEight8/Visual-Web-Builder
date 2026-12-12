@@ -1164,12 +1164,18 @@
     };
     zoomFollowFrame=requestAnimationFrame(step);
   }
+  // Share one geometry pass between overlapping viewport and observer notifications.
+  let dockGeometryFrame=0;
+  function queueDockGeometry(){
+    if(dockGeometryFrame)return;
+    dockGeometryFrame=requestAnimationFrame(()=>{dockGeometryFrame=0;positionZoomDock();});
+  }
   if(typeof ResizeObserver==='function'){
-    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))positionZoomDock();});
+    const zoomResizeObserver=new ResizeObserver(function(){if(!root.classList.contains('__vwb_width_dragging'))queueDockGeometry();});
     zoomResizeObserver.observe(root);
   }
-  addEventListener('resize',positionZoomDock,{passive:true});
-  if(window.visualViewport)window.visualViewport.addEventListener('resize',positionZoomDock,{passive:true});
+  addEventListener('resize',queueDockGeometry,{passive:true});
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',queueDockGeometry,{passive:true});
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerdown',function(){followZoomDock(1600);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointermove',function(){if(STATE.menuResizing)followZoomDock(300);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerup',function(){followZoomDock(700);},true);
@@ -1278,8 +1284,10 @@
     shortHeightActive=shortHeightActive?height<SHORT_EXIT_PX:height<SHORT_ENTER_PX;
     const next=narrowWidthActive||shortHeightActive;
     // Keep the message accurate when a second axis becomes constrained.
-    guardTitle.textContent=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
-    guardDirection.textContent=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    const nextGuardTitle=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
+    const nextGuardDirection=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    if(guardTitle.textContent!==nextGuardTitle)guardTitle.textContent=nextGuardTitle;
+    if(guardDirection.textContent!==nextGuardDirection)guardDirection.textContent=nextGuardDirection;
     if(next===narrowViewActive)return;
     narrowViewActive=next;
     clearTimeout(guardExitTimer);root.classList.remove('__vwb_guard_exiting');
@@ -1297,7 +1305,7 @@
       if(active&&root.contains(active)&&active!==narrowGuard)try{active.blur();}catch(_){}
     }
     // Do not modify editor mode, selected element, active tab, history or height.
-    requestAnimationFrame(positionZoomDock);
+    queueDockGeometry();
   }
   addEventListener('resize',updateNarrowView,{passive:true});
   if(window.visualViewport)window.visualViewport.addEventListener('resize',updateNarrowView,{passive:true});
