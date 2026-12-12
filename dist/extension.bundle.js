@@ -1422,6 +1422,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // est perdu car le gestionnaire de la page vit dans l'iframe remplacée.
   document.addEventListener('keydown',event=>{
     if((event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&String(event.key).toLowerCase()==='l'){event.preventDefault();event.stopImmediatePropagation();childCommand('focus-address');return;}
+    if(event.isTrusted&&event.key==='Tab'&&event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)vscode.postMessage({command:'editor-tab',reverse:event.shiftKey===true});return;}
     const reloadKey=(event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&
       String(event.key||'').toLowerCase()==='r';
     if(!reloadKey||event.defaultPrevented||event.isComposing)return;
@@ -1540,6 +1541,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
     if(d.__vwbHost==='source-sync-token'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)syncSourceToken(d.token);return;}
     if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
     if(d.__vwbHost==='dm-ui'){if(dmChannel&&d.channel===dmChannel&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'dm-ui',channel:d.channel,ui:d.ui});return;}
@@ -1681,6 +1683,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
       if(session.phpLogReadPending)return;
@@ -1969,7 +1972,7 @@ function acceptDetachedSnapshot(session,message){
   const s=message.snapshot;
   if(typeof s.document!=='string'||!/^[a-f0-9]{32}$/.test(s.document)||!Number.isSafeInteger(s.selection)||s.selection<0)return;
   // Only data, never HTML or executable commands, and never page input values.
-  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',phpInternalSource:s.phpInternalSource===true,phpDockerOffline:s.phpDockerOffline===true,available:s.available===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
+  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',phpInternalSource:s.phpInternalSource===true,phpDockerOffline:s.phpDockerOffline===true,available:s.available===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,sourceTip:typeof s.sourceTip==='string'?s.sourceTip.slice(0,500):'',cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
   const keys=dm.native&&s.values&&typeof s.values==='object'?Object.keys(s.values).filter(k=>/^[a-z][a-z0-9-]{0,80}$/.test(k)).slice(0,1000):detachedProperties;
   for(const key of keys){const value=s.values?.[key];if(value&&typeof value.value==='string'){safe.values[key]={value:value.value.slice(0,512),active:value.active===true};if(dm.native){safe.values[key].authored=typeof value.authored==='string'?value.authored.slice(0,512):'';safe.values[key].priority=value.priority==='important'?'important':'';}}}
   if(dm.native){
@@ -1982,7 +1985,7 @@ function acceptDetachedSnapshot(session,message){
     const historyRows=(rows,max)=>Array.isArray(rows)?rows.slice(0,max).filter(x=>x&&Number.isSafeInteger(x.index)&&x.index>=0).map(x=>({index:x.index,active:x.active===true,label:str(x.label,320),detail:str(x.detail,500),file:str(x.file,2048),line:Math.max(0,Number(x.line)||0),at:Math.max(0,Number(x.at)||0)})):[];safe.navBackItems=historyRows(s.navBackItems,30);safe.navForwardItems=historyRows(s.navForwardItems,30);if(Array.isArray(s.historyItems))safe.historyItems=historyRows(s.historyItems,60);
     safe.family=(Array.isArray(s.family)?s.family:[]).slice(0,81).filter(x=>x&&id(x.id)).map(x=>({id:x.id,crumb:str(x.crumb,320),info:str(x.info,900),current:x.current===true,future:x.future===true}));safe.childCount=Math.max(0,Math.min(100000,Number(s.childCount)||0));
     if(s.tree&&Number.isSafeInteger(s.tree.version)&&Array.isArray(s.tree.rows)){
-      if(dm.treeDocument!==s.document||dm.treeVersion!==s.tree.version){dm.treeDocument=s.document;dm.treeVersion=s.tree.version;dm.treeSafe={version:s.tree.version,truncated:s.tree.truncated===true,rows:s.tree.rows.slice(0,2000).filter(x=>x&&id(x.id)).map(x=>({id:x.id,parent:id(x.parent),tag:str(x.tag,80),domId:str(x.domId,320),classes:(Array.isArray(x.classes)?x.classes:[]).slice(0,20).map(c=>str(c,100)),label:str(x.label,320),crumb:str(x.crumb,320),text:str(x.text,400),display:str(x.display,80),position:str(x.position,80),rect:Object.fromEntries(['width','height','left','top'].map(k=>[k,Math.max(-10000000,Math.min(10000000,Number(x.rect?.[k])||0))]))}))};}safe.tree=dm.treeSafe;
+      if(dm.treeDocument!==s.document||dm.treeVersion!==s.tree.version){dm.treeDocument=s.document;dm.treeVersion=s.tree.version;dm.treeSafe={version:s.tree.version,truncated:s.tree.truncated===true,rows:s.tree.rows.slice(0,2000).filter(x=>x&&id(x.id)).map(x=>({id:x.id,parent:id(x.parent),tag:str(x.tag,80),domId:str(x.domId,320),classes:(Array.isArray(x.classes)?x.classes:[]).slice(0,20).map(c=>str(c,100)),label:str(x.label,320),crumb:str(x.crumb,320),text:str(x.text,400),display:str(x.display,80),visibilityReason:str(x.visibilityReason,120),position:str(x.position,80),rect:Object.fromEntries(['width','height','left','top'].map(k=>[k,Math.max(-10000000,Math.min(10000000,Number(x.rect?.[k])||0))]))}))};}safe.tree=dm.treeSafe;
     }else{dm.treeVersion=null;dm.treeSafe=null;}
   }
   if(dm.native){safe.address=typeof s.address==='string'?s.address.slice(0,2048):'';safe.pageName=typeof s.pageName==='string'?s.pageName.slice(0,100):'';safe.back=s.back===true;safe.forward=s.forward===true;safe.backTip=typeof s.backTip==='string'?s.backTip.slice(0,300):'';safe.forwardTip=typeof s.forwardTip==='string'?s.forwardTip.slice(0,300):'';safe.loading={active:s.loading?.active===true,completed:s.loading?.completed===true,phase:Math.max(0,Math.min(100,Number(s.loading?.phase)||0)),label:typeof s.loading?.label==='string'?s.loading.label.slice(0,120):''};}
@@ -2065,6 +2068,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
+    if(m.type==='editor-tab'){if(panel.active&&vscode.workspace.isTrusted===true&&typeof m.reverse==='boolean'){try{await vscode.commands.executeCommand(m.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
     if(m.type==='vwb-settings-request'){if(native&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterOpen',panel,'dm',m.anchor,session.dmIdle?undefined:vscode.Uri.file(session.entryHtml));return;}
     if(m.type==='vwb-settings-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterAction',panel,m.instance,m.action,m.payload);return;}
     if(m.type==='vwb-update-watch'){if(native)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');}catch(_){}return;}
@@ -2681,7 +2685,7 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
       if(type==='pointerover'||type==='pointerout')queueAvatar();
     },true);
     for(const type of ['input','change'])shadow.addEventListener(type,e=>{const el=target(e);if(!el||!el.matches('input,textarea,select')||['checkbox','radio','file','password'].includes(el.type))return;if(type==='input')dirty.set(el,Date.now());else dirty.delete(el);send(el,type,{value:el.value,checked:el.checked});},true);
-    for(const type of ['keydown','keyup'])shadow.addEventListener(type,e=>{if(e.key==='Tab')return;const el=target(e)||shadow.getElementById('__vwb_root');if(!el)return;if(e.key==='Enter'&&el.matches('input:not([type=button]):not([type=checkbox]),textarea')&&type==='keydown'&&!el.readOnly&&el.dataset.prop&&dirty.has(el)){dirty.delete(el);send(el,'change',{value:el.value});}send(el,type,{key:e.key,code:e.code,ctrl:e.ctrlKey,shift:e.shiftKey,alt:e.altKey,meta:e.metaKey,repeat:e.repeat});},true);
+    for(const type of ['keydown','keyup'])shadow.addEventListener(type,e=>{if(e.key==='Tab'){if(type==='keydown'&&e.isTrusted&&e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)api.postMessage({type:'editor-tab',reverse:e.shiftKey===true});}return;}const el=target(e)||shadow.getElementById('__vwb_root');if(!el)return;if(e.key==='Enter'&&el.matches('input:not([type=button]):not([type=checkbox]),textarea')&&type==='keydown'&&!el.readOnly&&el.dataset.prop&&dirty.has(el)){dirty.delete(el);send(el,'change',{value:el.value});}send(el,type,{key:e.key,code:e.code,ctrl:e.ctrlKey,shift:e.shiftKey,alt:e.altKey,meta:e.metaKey,repeat:e.repeat});},true);
     for(const type of ['focus','blur'])shadow.addEventListener(type,e=>{const el=target(e);if(el)send(el,type);},true);
     shadow.addEventListener('scroll',e=>{const el=target(e);if(el){const old=records.get(nodeKeys.get(el))?.scroll||[0,0];if(Math.abs(el.scrollLeft-old[0])>1||Math.abs(el.scrollTop-old[1])>1)send(el,'scroll',{sx:el.scrollLeft,sy:el.scrollTop});}},true);
     shadow.addEventListener('lostpointercapture',e=>{if(gesture&&e.pointerId===gesture.id){if(gesture.local)finishGeometry({type:'pointercancel'},coords(e));else{send(gesture.el,'pointercancel',coords(e));gesture=null;}}},true);
@@ -2852,6 +2856,7 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   window.addEventListener('message',e=>{
     const d=e.data;if(!d||typeof d!=='object')return;
     if(e.source===frame.contentWindow){
+      if(d.__vwbNativeEditorTab===true&&typeof d.reverse==='boolean'){api.postMessage({type:'editor-tab',reverse:d.reverse});return;}
       if(d.__vwbNativeReady===true){ready=true;fit(true);deliver();api.postMessage({type:'ready'});api.postMessage({type:'vwb-update-watch'});return;}
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
@@ -6753,6 +6758,15 @@ function clientScript(config = {}) {
   const NATIVE_DM=CONFIG.detachedNative===true;
   const IDLE_DM=NATIVE_DM&&CONFIG.detachedIdle===true;
   // about:srcdoc can have no persistent storage in sandboxed Webviews.
+  // Ctrl+Tab belongs to the editor group, not the embedded page. A trusted
+  // fallback covers webviews which consume the shortcut before VS Code sees it.
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Tab'||!e.ctrlKey||e.altKey||e.metaKey||!e.isTrusted||e.isComposing||window.parent===window)return;
+    if(!NATIVE_DM&&!CONFIG.previewHostHandshake)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(e.repeat)return;
+    window.parent.postMessage(NATIVE_DM?{__vwbNativeEditorTab:true,reverse:e.shiftKey===true}:{__vwbHost:'editor-tab',reverse:e.shiftKey===true},'*');
+  },true);
   const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
@@ -7542,7 +7556,7 @@ function clientScript(config = {}) {
   root.querySelector('#__vwb_shell').appendChild(narrowGuard);
   ${VERSION_EASTER_EGG_SOURCE}
   if(SAVED_COLLAPSED)root.classList.add('collapsed');
-  const domSearchPanel=document.createElement('section');domSearchPanel.id='__vwb_dom_search_panel';domSearchPanel.innerHTML='<div class="__vwb_dom_search_header"><strong>Explorer les éléments HTML</strong><span id="__vwb_dom_search_count"></span></div><input type="search" placeholder="Filtrer par balise, classe, ID ou texte…" aria-label="Filtrer les éléments HTML"><div id="__vwb_dom_search_results" role="listbox"></div>';
+  const domSearchPanel=document.createElement('section');domSearchPanel.id='__vwb_dom_search_panel';domSearchPanel.innerHTML='<div class="__vwb_dom_search_header"><strong>Explorer les éléments HTML</strong><span id="__vwb_dom_search_count"></span></div><input type="search" placeholder="Filtrer par balise, classe, ID ou texte…" aria-label="Filtrer les éléments HTML"><div class="vwb-dom-visibility-filter" role="group" aria-label="Visibilité des éléments"><button type="button" data-visibility="all" aria-pressed="true">Tous</button><button type="button" data-visibility="visible" aria-pressed="false">Visibles</button><button type="button" data-visibility="hidden" aria-pressed="false">Invisibles</button></div><div id="__vwb_dom_search_results" role="listbox"></div>';
   vwbUiMount.appendChild(domSearchPanel);
   const domSearchInput=domSearchPanel.querySelector('input'),domSearchResults=domSearchPanel.querySelector('#__vwb_dom_search_results');
   const smartTooltip=document.createElement('div');smartTooltip.id='__vwb_tooltip';vwbUiMount.appendChild(smartTooltip);
@@ -8638,14 +8652,30 @@ function clientScript(config = {}) {
     const right=rect?Math.max(8,Math.round(viewport-rect.right)):12;
     const previousRects=dockLayoutInitialized?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
     const layout=updateDockResponsiveState(left,right);
-    if(NATIVE_DM&&rect){
-      // A single geometry budget: top header + occupied top docks + default
-      // dock rows. Side docks don't consume vertical panel space.
-      let floor=Math.max(8,(dmPanelZone?.bottom||0)+48); // Reserve the pin and resize-tooltip clearance even while the header is collapsed.
-      for(const dock of [urlDock,zoomDock]){const slot=dockVertical.get(dock);if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18);}
-      if(!dockSide){const bottom=[urlDock,zoomDock].filter(d=>dockVertical.get(d)==='bottom').length; if(bottom)floor+=dockStacked?100:52;}
-      const chrome=Math.max(0,root.offsetHeight-sharedDrawer.offsetHeight),shellLimit=Math.max(0,innerHeight-floor-10),drawerLimit=Math.max(0,shellLimit-chrome);
-      for(const [key,val] of [['--vwb-dm-shell-limit',shellLimit],['--vwb-dm-drawer-limit',drawerLimit]]){const css=Math.floor(val)+'px';if(root.style.getPropertyValue(key)!==css)root.style.setProperty(key,css);}
+    if(rect){
+      // Reserve the fixed top lanes and any attached rows ABOVE the panel,
+      // not the lower side lanes. This is a geometric budget, independent
+      // of the current/animated drawer height.
+      let floor=NATIVE_DM?Math.max(8,(dmPanelZone?.bottom||0)+48):12;
+      for(const dock of [urlDock,zoomDock]){
+        const slot=dockVertical.get(dock);
+        if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18);
+      }
+      if(!dockSide&&[urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'))floor+=dockStacked?100:52;
+      // Use natural chrome measurements even when the previous shell was
+      // clipped by its max-height. The resize grip must remain on-screen.
+      const shell=root.querySelector('#__vwb_shell');
+      if(!root.classList.contains('collapsed')&&!STATE.collapseAnimation&&sharedDrawer.offsetHeight){
+        panelNaturalChrome=Math.max(0,sharedDrawer.getBoundingClientRect().top-shell.getBoundingClientRect().top+sharedFooter.offsetHeight+2);
+      }
+      const shellLimit=Math.max(0,Math.floor(innerHeight-floor-10));
+      const drawerLimit=Math.max(0,Math.floor(shellLimit-panelNaturalChrome));
+      if(panelSafeDrawerLimit!==drawerLimit||panelSafeShellLimit!==shellLimit){
+        panelSafeDrawerLimit=drawerLimit;panelSafeShellLimit=shellLimit;
+        root.style.setProperty('--vwb-panel-safe-shell',shellLimit+'px');
+        root.style.setProperty('--vwb-panel-safe-drawer',drawerLimit+'px');
+        syncSharedDrawerHeight();
+      }
       rect=root.getBoundingClientRect();
     }
     const baseTop=dockSide&&rect?Math.round(rect.bottom-zoomDock.offsetHeight):rect?Math.round(rect.top-zoomDock.offsetHeight-10):Math.round(innerHeight-zoomDock.offsetHeight-62);
@@ -9309,7 +9339,7 @@ function clientScript(config = {}) {
   let sharedDrawerHeight=sharedDrawer.getBoundingClientRect().height;
   if(!(sharedDrawerHeight>0))sharedDrawerHeight=Math.max(86,Number(CONFIG.panelHeight)||400);
   if(Number.isFinite(savedDrawer))sharedDrawerHeight=savedDrawer;
-  let hiddenChromeHeight=0;
+  let hiddenChromeHeight=0,panelNaturalChrome=150,panelSafeDrawerLimit=Infinity,panelSafeShellLimit=Infinity;
   function measureHiddenChrome(){
     // Même si VWB démarre déjà « Réduit », les barres doivent être mesurées
     // pour que le tout premier passage ON/OFF conserve la même hauteur.
@@ -9332,16 +9362,18 @@ function clientScript(config = {}) {
     return root.classList.contains('__vwb_edit_off')&&!root.classList.contains('__vwb_navigation_chrome')?hiddenChromeHeight:0;
   }
   function maxSharedDrawerHeight(){
-    const max=parseFloat(getComputedStyle(sharedDrawer).maxHeight);
-    const chrome=sharedDrawerChromeOffset();
-    return Math.max(86,Number.isFinite(max)?max-chrome:innerHeight*.72);
-  }
-  function syncSharedDrawerHeight(){
-    const max=maxSharedDrawerHeight();
-    sharedDrawerHeight=Math.max(86,Math.min(max,sharedDrawerHeight));
     const extra=sharedDrawerChromeOffset();
-    sharedDrawer.style.height=(sharedDrawerHeight+extra)+'px';
-    root.style.setProperty('--vwb-panel-height',sharedDrawerHeight+'px');
+    const base=innerWidth<=900?Math.min(innerHeight*.54,540):innerHeight*.72;
+    return Math.max(86,Math.floor(Math.min(base,panelSafeDrawerLimit-extra)));
+  }
+  function effectiveSharedDrawerHeight(){return Math.max(86,Math.min(maxSharedDrawerHeight(),sharedDrawerHeight));}
+  function syncSharedDrawerHeight(){
+    // sharedDrawerHeight is the user's preferred size, not the temporary
+    // maximum. Automatic constraints must never overwrite that preference.
+    const height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const css=(height+extra)+'px';
+    if(sharedDrawer.style.height!==css)sharedDrawer.style.height=css;
+    const value=height+'px';if(root.style.getPropertyValue('--vwb-panel-height')!==value)root.style.setProperty('--vwb-panel-height',value);
   }
   measureHiddenChrome();
   syncSharedDrawerHeight();
@@ -11224,7 +11256,7 @@ function clientScript(config = {}) {
     if(STATE.menuResizing&&resizeReleaseArmed)return resizeWasCollapsed?'✓ Relâche pour déployer VWB':'✓ Relâche pour réduire VWB';
     if(STATE.menuResizing&&resizeGesture>0)return (resizeWasCollapsed?'Tire vers le haut pour déployer':'Tire vers le bas pour réduire')+' · '+Math.round(resizeGesture)+'/40 px';
     if(root.classList.contains('collapsed'))return 'Glisser vers le haut pour déployer VWB';
-    return 'Hauteur VWB : '+Math.round(sharedDrawerHeight)+' px / '+maxPanelDrawerHeight()+' px maximum';
+    return 'Hauteur VWB : '+Math.round(Math.min(maxSharedDrawerHeight(),Math.max(0,sharedDrawer.getBoundingClientRect().height-sharedDrawerChromeOffset())))+' px / '+maxPanelDrawerHeight()+' px maximum';
   }
   // Track only a visual control identity and local coordinates; no page content.
   let reloadTipPointer=null,reloadTipSent='',reloadTipFrame=0;
@@ -11260,7 +11292,7 @@ function clientScript(config = {}) {
     const split=base.indexOf(' · Shift + clic');
     const add=(text,cls)=>{const line=document.createElement('span');line.className=cls;line.textContent=text;actionTooltip.appendChild(line);};
     actionTooltip.replaceChildren();
-    add(split<0?base:base.slice(0,split),'__vwb_source_tip_main');
+    add(split<0?base:base.slice(0,split),target.disabled?'__vwb_source_tip_reason':'__vwb_source_tip_main');
     if(split>=0)add(base.slice(split+3),'__vwb_source_tip_shortcut');
     const feedback=sourceLabel.textContent.trim();
     if((!EXTERNAL_READONLY||PHP_PREVIEW)&&CONFIG.showSourceBadge!==false&&feedback){
@@ -11289,6 +11321,7 @@ function clientScript(config = {}) {
     renderActionTipContent(actionTipTarget,actionTipText(actionTipTarget));scheduleActionTipPosition();
   });
   sourceTipObserver.observe(sourceLabel,{childList:true,subtree:true,characterData:true});
+  sourceTipObserver.observe(root.querySelector('#__vwb_reveal'),{attributes:true,attributeFilter:['disabled','data-vwb-action-tip']});
   function syncActionTitle(button){
     if(!button||button.nodeType!==1||!button.matches('#__vwb_top button[title],#__vwb_resize_handle[title]'))return;
     const title=button.getAttribute('title');if(!title)return;
@@ -11688,7 +11721,7 @@ function clientScript(config = {}) {
     if(STATE.textEditing){
       if(e.key==='Escape'){e.preventDefault();cancelTextEdit();return;}
       if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveTextEdit();return;}
-      if(e.key==='Tab'){
+      if(e.key==='Tab'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
         const target=vwbKeyboardTarget(e);if(!STATE.selected||!target||!(target===STATE.selected||STATE.selected.contains(target)))return;
         e.preventDefault();e.stopPropagation();
         if(!e.shiftKey){insertTextIndent();notice.textContent='Édition texte · Tab = 4 espaces · '+(IS_MAC?'⌘Entrée':'Ctrl+Entrée')+' pour enregistrer';}
@@ -11930,7 +11963,7 @@ function clientScript(config = {}) {
     root.style.setProperty('--vwb-panel-elastic',elastic.toFixed(2)+'px');
     if(!resizeWasCollapsed){
       const extra=sharedDrawerChromeOffset();
-      sharedDrawer.style.height=Math.max(1,sharedDrawerHeight+extra-elastic).toFixed(2)+'px';
+      sharedDrawer.style.height=Math.max(1,effectiveSharedDrawerHeight()+extra-elastic).toFixed(2)+'px';
     }
   }
   function resetPanelElastic(spring){
@@ -11943,7 +11976,7 @@ function clientScript(config = {}) {
     root.style.setProperty('--vwb-panel-elastic','0px');
     if(!resizeWasCollapsed){
       const extra=sharedDrawerChromeOffset();
-      sharedDrawer.style.height=(sharedDrawerHeight+extra)+'px';
+      sharedDrawer.style.height=(effectiveSharedDrawerHeight()+extra)+'px';
     }
     if(spring){
       panelElasticTimer=setTimeout(function(){
@@ -11983,9 +12016,7 @@ function clientScript(config = {}) {
     const actualHeight=sharedDrawer.getBoundingClientRect().height;
     const offChrome=sharedDrawerChromeOffset();
     resizeStartH=(!resizeWasCollapsed&&actualHeight>0)?Math.max(MENU_MIN_HEIGHT,actualHeight-offChrome):sharedDrawerHeight;
-    if(!resizeWasCollapsed&&Math.abs(resizeStartH-sharedDrawerHeight)>1){
-      sharedDrawerHeight=resizeStartH;syncSharedDrawerHeight();
-    }
+    // Merely grabbing a constrained panel must not erase its preferred height.
     resizeHandle.classList.remove('gesture-armed');
     // The grip moves (and changes CSS display) during collapse/expand. Capturing
     // on it intermittently loses a drag in Chromium/WebKit. DocumentElement
@@ -13720,7 +13751,7 @@ function clientScript(config = {}) {
 
   function syncSourceButton(){
     const b=root.querySelector('#__vwb_reveal');if(!b)return;
-    if(NATIVE_DM){const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':'Ouvrir la source dans VS Code';b.disabled=phpStaticEditLocked()||!nativeState?.source;b.title=tip;b.setAttribute('aria-label',tip);return;}
+    if(NATIVE_DM){b.disabled=phpStaticEditLocked()||!nativeState?.source;const tip=phpStaticEditLocked()?'Texte PHP de prévisualisation : aucune balise source directe.':nativeState?.sourceTip||(b.disabled?(nativeState?.available?'Source indisponible : aucune source associée à la sélection.':'Source indisponible : aucun aperçu connecté.'):'Ouvrir la source dans VS Code');b.title=tip;b.setAttribute('data-vwb-action-tip',tip);b.setAttribute('aria-label',tip);return;}
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
       if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
@@ -13729,7 +13760,7 @@ function clientScript(config = {}) {
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
     }else if(EXTERNAL_READONLY)reason='Source indisponible : ce site externe ne possède pas de fichier source local associé.';
     else if(STATE.selected&&!STATE.nodeId)reason='Source indisponible : cet élément dynamique ne correspond pas à un nœud HTML source identifié.';
-    b.disabled=!!reason;b.title=reason||tip;b.setAttribute('aria-label',reason||tip);
+    b.disabled=!!reason;b.title=reason||tip;b.setAttribute('data-vwb-action-tip',reason||tip);b.setAttribute('aria-label',reason||tip);
   }
   // PHP: resolve the verified local rule without a separate property editor.
   let phpRuleGeneration=0,dmPhpRulePending=null;
@@ -15692,6 +15723,7 @@ function clientScript(config = {}) {
   function updateBox(){
     if(NATIVE_DM){box.style.display='none';return;}
     if(!STATE.selected||!document.contains(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';if(!(STATE.liveHoverTarget&&document.contains(STATE.liveHoverTarget)))hideHoverBox();if(STATE.previewOverlayTarget&&document.contains(STATE.previewOverlayTarget))positionPreviewBox(STATE.previewOverlayTarget);else if(STATE.previewOverlayTarget)hidePreviewBox();return;}
+    if(domVisibilityReason(STATE.selected)){box.style.display='none';multiBoxes.innerHTML='';return;}
     const r=pageOverlayRect(STATE.selected);
     box.style.display='block';
     box.classList.toggle('__vwb_resize_interactive',!!(canVisualGesture()&&!STATE.textEditing&&selectionTargets().length===1&&!gestureRootBlocked()));
@@ -15718,7 +15750,24 @@ function clientScript(config = {}) {
   syncDomSearchExpanded();
   new MutationObserver(syncDomSearchExpanded).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
   const domSearchCount=domSearchPanel.querySelector('#__vwb_dom_search_count');
-  let domSearchMatches=[],domSearchShown=0;
+  let domSearchMatches=[],domSearchShown=0,domVisibilityFilter='all';
+  const domVisibilityReasons=new WeakMap();
+  function domVisibilityReason(el){
+    if(!el)return '';
+    if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).visibilityReason||'';
+    try{
+      const cs=getComputedStyle(el);
+      if(cs.display==='none')return 'display: none';
+      if(cs.visibility==='hidden'||cs.visibility==='collapse')return 'visibility: '+cs.visibility;
+      if(Number(cs.opacity)===0)return 'opacity: 0';
+      if(cs.contentVisibility==='hidden')return 'content-visibility: hidden';
+      for(let parent=el.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent);if(style.display==='none')return 'parent · display: none';if(Number(style.opacity)===0)return 'parent · opacity: 0';if(style.contentVisibility==='hidden')return 'parent · content-visibility: hidden';}
+      if(cs.display==='contents')return 'display: contents · sans boîte';
+      const r=el.getBoundingClientRect();if(!r.width||!r.height)return 'sans rectangle de rendu';
+    }catch(_){}
+    return '';
+  }
+  domSearchPanel.querySelector('.vwb-dom-visibility-filter').addEventListener('click',e=>{const btn=e.target.closest('button[data-visibility]');if(!btn)return;domVisibilityFilter=btn.dataset.visibility;for(const b of domSearchPanel.querySelectorAll('[data-visibility]'))b.setAttribute('aria-pressed',String(b===btn));renderDomSearch();});
   let domTreeRoots=[],domTreeChildren=new Map(),domTreeDepth=new Map(),domTreeMatched=new Set(),domTreeCollapsed=new WeakSet(),domTreeQuery="";
   let domTreeSearchCollapsed=new WeakSet();
   function domTreeClosed(){return domTreeQuery?domTreeSearchCollapsed:domTreeCollapsed;}
@@ -15806,6 +15855,7 @@ function clientScript(config = {}) {
     if(!domSearchPanel.classList.contains('open'))return;
     const el=domSearchMatches[domSearchActiveIndex];
     if(!el||!document.contains(el)){hidePreviewBox();return;}
+    if(domVisibilityReasons.get(el)||domVisibilityReason(el)){restoreNavigationPreviewScroll('dom');hidePreviewBox();if(NATIVE_DM)nativePreview(0);return;}
     if(NATIVE_DM){nativePreview(nativeTreeMeta.get(el)?.id||0);return;}
     // Le survol et la navigation clavier doivent amener la cible au centre,
     // même quand elle n'est que partiellement visible. Ne pas scroll au simple
@@ -15840,7 +15890,7 @@ function clientScript(config = {}) {
         toggle.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();toggleDomTreeBranch(el,true);});row.appendChild(toggle);
       }else{const spacer=document.createElement('span');spacer.className='vwb-dom-tree-spacer';row.appendChild(spacer);}
       const btn=document.createElement('button');btn.type='button';btn.setAttribute('role','option');
-      if(domTreeQuery&&!domTreeMatched.has(el))btn.classList.add('vwb-dom-tree-context');
+      if((domTreeQuery||domVisibilityFilter!=='all')&&!domTreeMatched.has(el))btn.classList.add('vwb-dom-tree-context');
       btn.id='__vwb_dom_result_'+domSearchShown+'_'+frag.childElementCount;
       const path=document.createElement('span');path.className='path';path.textContent=domSearchLabel(el);
       const detail=document.createElement('span');detail.className='detail';
@@ -15851,7 +15901,8 @@ function clientScript(config = {}) {
       try{if(meta){bounds=meta.rect;display=meta.display;}else{bounds=el.getBoundingClientRect();display=getComputedStyle(el).display||'—';}}catch(_){}
       const children=explorerChildren(el).length;
       detail.textContent=(snip?'« '+snip+' » · ':'')+'parent : '+parent+' · '+Math.round(bounds.width)+'×'+Math.round(bounds.height)+' px · X '+Math.round(bounds.left)+' · Y '+Math.round(bounds.top)+' · '+display+' · '+children+' enfant'+(children===1?'':'s')+(!(meta?meta.rect.width&&meta.rect.height:selectablePageElement(el))?' · sans rectangle visible':'');
-      btn.append(path,detail);
+      const reason=domVisibilityReasons.get(el)||'';
+      if(reason){btn.classList.add('vwb-dom-hidden');const mark=document.createElement('span');mark.className='vwb-dom-hidden-reason';mark.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1 8s2.5-4 7-4 7 4 7 4-2.5 4-7 4-7-4-7-4zM2 2l12 12"/></svg>';mark.append(document.createTextNode('Invisible · '+reason));btn.append(path,mark,detail);}else btn.append(path,detail);
       // En lecture, un résultat est uniquement une prévisualisation temporaire.
       function canActivateDomResult(){if(phpStaticEditLocked())return false;return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
       btn.addEventListener('pointerdown',function(e){if(!canActivateDomResult())e.preventDefault();});
@@ -15859,9 +15910,9 @@ function clientScript(config = {}) {
         if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();return;}
         if(!document.contains(el))return;
         if(NATIVE_DM){const id=nativeTreeMeta.get(el)?.id;if(id&&nativeSend('select-node',{target:id})){nativePreviewId=0;btn.blur();domSearchInput.blur();domSearchPanel.classList.remove('open');}return;}
-        commitNavigationPreviewScroll('dom');
+        const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dom');else commitNavigationPreviewScroll('dom');
         select(el);
-        centerNavigationTarget(el);
+        if(!hidden)centerNavigationTarget(el);
         requestAnimationFrame(function(){if(document.contains(el))updateBox();});
         btn.blur();domSearchInput.blur();domSearchPanel.classList.remove('open');
         hidePreviewBox();
@@ -15922,6 +15973,8 @@ function clientScript(config = {}) {
     try{Array.from(NATIVE_DM?(nativeTreeRoot?.querySelectorAll('[data-dm-tree]')||[]):[document.body,...document.body.querySelectorAll('*')]).forEach(function(el){
       if(isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName||''))return;
       inspectableCount++;inspectable.push(el);
+      const reason=domVisibilityReason(el);domVisibilityReasons.set(el,reason);
+      if(domVisibilityFilter==='visible'&&reason||domVisibilityFilter==='hidden'&&!reason)return;
       const score=terms.length?domSearchScore(el,terms):0;
       if(score<0)return;
       found.push({el,score});
@@ -15930,10 +15983,10 @@ function clientScript(config = {}) {
     domTreeMatched=new Set(found.map(item=>item.el));domTreeRoots=[];domTreeChildren=new Map();domTreeDepth=new Map();
     const all=new Set(inspectable),included=new Set(domTreeMatched);
     // Keep matching elements and their inspectable ancestors in DOM order.
-    if(q){
+    if(q||domVisibilityFilter!=='all'){
       for(const el of domTreeMatched)for(let parent=el.parentElement;parent;parent=parent.parentElement)if(all.has(parent))included.add(parent);
-      const matchingSubtrees=new Set();
-      for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}
+      if(domVisibilityFilter==='all'){const matchingSubtrees=new Set();
+      for(const el of inspectable)if(domTreeMatched.has(el)||matchingSubtrees.has(el.parentElement)){matchingSubtrees.add(el);included.add(el);}}
     }
     for(const el of inspectable){if(!included.has(el))continue;let parent=el.parentElement;while(parent&&!included.has(parent))parent=parent.parentElement;
       if(parent){const kids=domTreeChildren.get(parent)||[];kids.push(el);domTreeChildren.set(parent,kids);domTreeDepth.set(el,(domTreeDepth.get(parent)||0)+1);}
@@ -16793,7 +16846,7 @@ function clientScript(config = {}) {
     // Only bounded plain metadata, never markup, attributes or executable code.
     const rows=[],stack=[{el:document.body,parent:0}];let truncated=false;
     while(stack.length){const {el,parent}=stack.pop();if(!el||isBuilder(el)||/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName))continue;if(rows.length>=2000){truncated=true;break;}
-      const id=dmNodeId(el),r=el.getBoundingClientRect();rows.push({id,parent,tag:el.tagName.toLowerCase(),domId:el.id||'',classes:Array.from(el.classList||[]).filter(c=>!c.startsWith('__vwb_')).slice(0,20),label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el).slice(0,400),display:getComputedStyle(el).display,position:getComputedStyle(el).position,rect:{width:r.width,height:r.height,left:r.left,top:r.top}});
+      const id=dmNodeId(el),r=el.getBoundingClientRect();rows.push({id,parent,tag:el.tagName.toLowerCase(),domId:el.id||'',classes:Array.from(el.classList||[]).filter(c=>!c.startsWith('__vwb_')).slice(0,20),label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el).slice(0,400),display:getComputedStyle(el).display,visibilityReason:domVisibilityReason(el),position:getComputedStyle(el).position,rect:{width:r.width,height:r.height,left:r.left,top:r.top}});
       const kids=explorerChildren(el);for(let i=kids.length-1;i>=0;i--)stack.push({el:kids[i],parent:id});
     }dmTree={version:++dmTreeVersion,rows,truncated};
   }
@@ -16815,7 +16868,7 @@ function clientScript(config = {}) {
         values=dmNativeValues;
       }else for(const prop of dmProperties)values[prop]={value:computed.getPropertyValue(prop).trim().slice(0,512),active:editable&&propertyApplicability(prop).active};
     }
-    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
+    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,sourceTip:root.querySelector('#__vwb_reveal').getAttribute('data-vwb-action-tip')||'',cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
     if(dmNative&&el&&document.contains(el)&&available){
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
@@ -16862,9 +16915,9 @@ function clientScript(config = {}) {
       if(a.action==='preview-clear'){restoreNavigationPreviewScroll('dm-native');hidePreviewBox();return;}
       if(a.action==='preview-node'||a.action==='select-node'){
         const el=dmValidNode(a.target);if(!el)return;
-        if(a.action==='preview-node'){restoreNavigationPreviewScroll('dm-native');const geometry=previewGeometry(el);beginNavigationPreviewScroll('dm-native',geometry?geometry.visual:el);centerNavigationTarget(el);positionPreviewBox(el);return;}
+        if(a.action==='preview-node'){restoreNavigationPreviewScroll('dm-native');if(domVisibilityReason(el)){hidePreviewBox();return;}const geometry=previewGeometry(el);beginNavigationPreviewScroll('dm-native',geometry?geometry.visual:el);centerNavigationTarget(el);positionPreviewBox(el);return;}
         if(!canInspect())return; // Lecture : aucune validation, même si une action tardive arrive du DM.
-        commitNavigationPreviewScroll('dm-native');hidePreviewBox();select(el,{additive:a.additive===true,toggle:a.additive===true});centerNavigationTarget(el);dmSnapshot();return;
+        const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dm-native');else commitNavigationPreviewScroll('dm-native');hidePreviewBox();select(el,{additive:a.additive===true,toggle:a.additive===true});if(!hidden)centerNavigationTarget(el);dmSnapshot();return;
       }
     }
     dmBusy=true;dmSnapshot();
