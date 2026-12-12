@@ -1,0 +1,44 @@
+name: VWB 1.1.6 DEV.1 - Browser regression
+on:
+  push:
+    branches: [feature/vwb-116-dev1]
+    paths: ['.github/workflows/v116-dev1-validation.yml','tests/v116-dev1-height-search-smoke.py']
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [classic, dm, height-legacy, tree-legacy, docks-legacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+      - if: matrix.suite == 'classic' || matrix.suite == 'dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev1-height-search-smoke.py "${{ matrix.suite }}"
+      - if: matrix.suite == 'height-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev2_panel_height_smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-panel-gap-smoke.py
+      - if: matrix.suite == 'tree-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-reading-tree-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dom-search-native-position-smoke.py
+      - if: matrix.suite == 'docks-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev2-fast-docks-smoke.py
