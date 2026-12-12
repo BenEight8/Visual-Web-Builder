@@ -2,15 +2,13 @@
 Chromium with offline storage and HTTP stubs; no native VS Code host required.
 """
 from pathlib import Path
-import subprocess
+import subprocess, json, re
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-# Generate both configurations directly from the current source fragments.
-GEN = r'''const fs=require('fs'),p='src/client/runtime/';
-const src=fs.readdirSync(p).sort().filter(x=>x.endsWith('.jsfrag')).map(x=>fs.readFileSync(p+x,'utf8')).join('');
-const script=Function('overlayCss','VERSION_EASTER_EGG_SOURCE',src+'\nreturn clientScript;')(()=>fs.readFileSync('src/client/overlay.css','utf8'),fs.readFileSync('src/client/version-easter-egg.js','utf8'));
-process.stdout.write(script({panelWidth:1480,panelHeight:400,phpPreview:process.argv[1]==='php'}));'''
+# Use the canonical generator, including the shared detached helpers.
+subprocess.run(['node','tools/generate-stable-test-runtime.js'],cwd=ROOT,check=True)
+generated=(ROOT/'tests/stable_runtime.generated.js').read_text()
 
 def near(actual, expected, label):
     assert abs(actual-expected)<=1, (label, actual, expected)
@@ -18,7 +16,7 @@ def near(actual, expected, label):
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage'])
     for mode in ['html','php']:
-        runtime=subprocess.check_output(['node','-e',GEN,mode],cwd=ROOT,text=True)
+        runtime=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps({'panelWidth':1480,'panelHeight':400,'phpPreview':mode=='php'})+';',generated,count=1)
         for width in [1350,720]:
             page=browser.new_page(viewport={'width':width,'height':850});page.set_default_timeout(5000)
             errors=[];page.on('pageerror',lambda error:errors.append(str(error)))

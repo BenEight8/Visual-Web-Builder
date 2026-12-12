@@ -2,7 +2,7 @@ name: VWB 1.1.6 DEV.1 - Browser regression
 on:
   push:
     branches: [feature/vwb-116-dev1]
-    paths: ['.github/workflows/v116-dev1-validation.yml','tests/v116-dev1-height-search-smoke.py']
+    paths: ['.github/workflows/v116-dev1-validation.yml','tests/v116-dev1-height-search-smoke.py','tests/dev2_panel_height_smoke.py','tests/dm114-dom-search-native-position-smoke.py']
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [classic, dm, height-legacy, tree-legacy, docks-legacy]
+        suite: [classic, dm, height-legacy, tree-legacy, docks-legacy, baseline]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,12 +28,21 @@ jobs:
           if [ ! -x /usr/bin/chromium ]; then
             sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
           fi
+      - name: Compare legacy popup geometry against stable 1.1.5
+        if: matrix.suite == 'baseline'
+        run: |
+          git fetch origin main
+          git checkout 497158744bf3d94807b56e84c164ab25d4104eac
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dom-search-native-position-smoke.py
       - if: matrix.suite == 'classic' || matrix.suite == 'dm'
         run: |
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev1-height-search-smoke.py "${{ matrix.suite }}"
       - if: matrix.suite == 'height-legacy'
         run: |
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev2_panel_height_smoke.py
+      - if: matrix.suite == 'height-legacy' && !cancelled()
+        run: |
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-panel-gap-smoke.py
       - if: matrix.suite == 'tree-legacy'
         run: |
