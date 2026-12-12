@@ -8659,7 +8659,7 @@ function clientScript(config = {}) {
       let floor=NATIVE_DM?Math.max(8,(dmPanelZone?.bottom||0)+48):12;
       for(const dock of [urlDock,zoomDock]){
         const slot=dockVertical.get(dock);
-        if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18);
+        if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18,NATIVE_DM?rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18:0);
       }
       if(!dockSide&&[urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'))floor+=dockStacked?100:52;
       // Use natural chrome measurements even when the previous shell was
@@ -8674,8 +8674,8 @@ function clientScript(config = {}) {
         panelSafeDrawerLimit=drawerLimit;panelSafeShellLimit=shellLimit;
         root.style.setProperty('--vwb-panel-safe-shell',shellLimit+'px');
         root.style.setProperty('--vwb-panel-safe-drawer',drawerLimit+'px');
-        syncSharedDrawerHeight();
       }
+      if(!root.classList.contains('__vwb_panel_elastic')&&!STATE.collapseAnimation)syncSharedDrawerHeight();
       rect=root.getBoundingClientRect();
     }
     const baseTop=dockSide&&rect?Math.round(rect.bottom-zoomDock.offsetHeight):rect?Math.round(rect.top-zoomDock.offsetHeight-10):Math.round(innerHeight-zoomDock.offsetHeight-62);
@@ -9370,7 +9370,8 @@ function clientScript(config = {}) {
   function syncSharedDrawerHeight(){
     // sharedDrawerHeight is the user's preferred size, not the temporary
     // maximum. Automatic constraints must never overwrite that preference.
-    const height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const max=maxSharedDrawerHeight(),height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const cap=(max+extra)+'px';if(root.style.getPropertyValue('--vwb-panel-effective-max')!==cap)root.style.setProperty('--vwb-panel-effective-max',cap);
     const css=(height+extra)+'px';
     if(sharedDrawer.style.height!==css)sharedDrawer.style.height=css;
     const value=height+'px';if(root.style.getPropertyValue('--vwb-panel-height')!==value)root.style.setProperty('--vwb-panel-height',value);
@@ -15794,6 +15795,7 @@ function clientScript(config = {}) {
   if(typeof ResizeObserver==='function'){
     const domSearchResizeObserver=new ResizeObserver(positionDomSearch);
     domSearchResizeObserver.observe(domSearchPanel,{box:'border-box'});
+    domSearchResizeObserver.observe(root,{box:'border-box'});
   }
   function showDomSearch(){
     if(NATIVE_DM&&!domSearchPanel.classList.contains('open'))nativeSend('tree');
