@@ -115,6 +115,7 @@
   if(typeof ResizeObserver==='function'){
     const domSearchResizeObserver=new ResizeObserver(positionDomSearch);
     domSearchResizeObserver.observe(domSearchPanel,{box:'border-box'});
+    domSearchResizeObserver.observe(root,{box:'border-box'});
   }
   function showDomSearch(){
     if(NATIVE_DM&&!domSearchPanel.classList.contains('open'))nativeSend('tree');

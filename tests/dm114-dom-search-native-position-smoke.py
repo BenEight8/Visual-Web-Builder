@@ -66,10 +66,14 @@ try:
       page.wait_for_timeout(180);return acts
     # Reposition the actual DM V3 popup during the collapse and expansion.
     for expanding in (False,True):
-      geometry=menu.evaluate('''async e=>{const s=e.getRootNode(),a=s.getElementById('__vwb_dom_search'),toggle=s.querySelector('.vwb-dom-tree-toggle[aria-label$="main"]');const frames=[];toggle.click();const end=performance.now()+360;while(performance.now()<end){await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));const b=e.getBoundingClientRect(),t=a.getBoundingClientRect();frames.push({top:b.top,bottom:b.bottom,h:b.height,at:t.top,ab:t.bottom,vh:innerHeight});}return frames;}''')
+      geometry=menu.evaluate('''async e=>{const s=e.getRootNode(),a=s.getElementById('__vwb_dom_search'),toggle=s.querySelector('.vwb-dom-tree-toggle[aria-label$="main"]');const panel=s.getElementById('__vwb_root');const frames=[];toggle.click();const end=performance.now()+360;while(performance.now()<end){await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));const b=e.getBoundingClientRect(),t=a.getBoundingClientRect();const pr=panel.getBoundingClientRect();frames.push({top:b.top,bottom:b.bottom,h:b.height,at:t.top,ab:t.bottom,pt:pr.top,pb:pr.bottom,vh:innerHeight});}return frames;}''')
       for f in geometry:assert f['top']>=7 and f['bottom']<=f['vh']-7,f
       f=geometry[-1]
-      if f['at']-14>=f['h']+1 or f['vh']-f['ab']-14>=f['h']+1:assert abs(f['bottom']-(f['at']-6))<=2 or abs(f['top']-(f['ab']+6))<=2,f
+      # HTML and CSS search are intentionally aligned with the panel edge,
+      # not the trigger inside the toolbar (also true in stable 1.1.5).
+      edge=min(f['at'],f['pt'],f['vh'])
+      if edge>=f['h']+16 or f['vh']-f['pb']>=f['h']+16:
+        assert abs(f['bottom']-(edge-8))<=2 or abs(f['top']-(f['pb']+8))<=2,f
       assert (row.count()>0)==expanding
       actions()
     print('PASS DM V3 animated geometry',url,flush=True)

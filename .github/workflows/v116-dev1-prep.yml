@@ -1,7 +1,7 @@
 name: VWB 1.1.6 DEV.1 - Prepare bundle
 on:
   push:
-    branches: [feature/vwb-116-dev1-prep]
+    branches: [feature/vwb-116-dev1-fix-prep]
 permissions:
   contents: read
 jobs:
@@ -28,3 +28,54 @@ jobs:
           git add tools/parts.json dist/extension.bundle.js
           git commit -m 'Regenerate verified VWB 1.1.6 DEV.1 bundle'
           git push origin HEAD:refs/heads/feature/vwb-116-dev1
+
+  browser:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [classic, dm, height-legacy, tree-legacy, docks-legacy, baseline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/vwb-116-dev1
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tools/build.js
+          git diff --exit-code -- dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+      - name: Compare legacy popup geometry against stable 1.1.5
+        if: matrix.suite == 'baseline'
+        run: |
+          cp tests/dm114-dom-search-native-position-smoke.py "$RUNNER_TEMP/popup-test.py"
+          git checkout 497158744bf3d94807b56e84c164ab25d4104eac
+          cp "$RUNNER_TEMP/popup-test.py" tests/dm114-dom-search-native-position-smoke.py
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dom-search-native-position-smoke.py
+      - if: matrix.suite == 'classic' || matrix.suite == 'dm'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev1-height-search-smoke.py "${{ matrix.suite }}"
+      - if: matrix.suite == 'height-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev2_panel_height_smoke.py
+      - if: matrix.suite == 'height-legacy' && !cancelled()
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-panel-gap-smoke.py
+      - if: matrix.suite == 'tree-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-reading-tree-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dm114-dom-search-native-position-smoke.py
+      - if: matrix.suite == 'docks-legacy'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev2-fast-docks-smoke.py

@@ -28,7 +28,8 @@
   function syncSharedDrawerHeight(){
     // sharedDrawerHeight is the user's preferred size, not the temporary
     // maximum. Automatic constraints must never overwrite that preference.
-    const height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const max=maxSharedDrawerHeight(),height=effectiveSharedDrawerHeight(),extra=sharedDrawerChromeOffset();
+    const cap=(max+extra)+'px';if(root.style.getPropertyValue('--vwb-panel-effective-max')!==cap)root.style.setProperty('--vwb-panel-effective-max',cap);
     const css=(height+extra)+'px';
     if(sharedDrawer.style.height!==css)sharedDrawer.style.height=css;
     const value=height+'px';if(root.style.getPropertyValue('--vwb-panel-height')!==value)root.style.setProperty('--vwb-panel-height',value);

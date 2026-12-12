@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 runtime=(root/'tests/stable_runtime.generated.js').read_text()
 hooks="""window.heightLayout=(us,zs,width,height)=>{saveDockVertical(urlDock,us);saveDockVertical(zoomDock,zs);setPanelPreferredWidth(width);if(height!==null)sharedDrawerHeight=height;syncSharedDrawerHeight();positionZoomDock();};
-window.heightState=()=>({preferred:sharedDrawerHeight,maximum:maxSharedDrawerHeight(),effective:effectiveSharedDrawerHeight(),tip:resizeTipText(),actual:sharedDrawer.getBoundingClientRect().height-sharedDrawerChromeOffset()});
+window.heightState=()=>({preferred:sharedDrawerHeight,maximum:maxSharedDrawerHeight(),effective:effectiveSharedDrawerHeight(),cssMax:parseFloat(getComputedStyle(sharedDrawer).maxHeight)-sharedDrawerChromeOffset(),tip:resizeTipText(),actual:sharedDrawer.getBoundingClientRect().height-sharedDrawerChromeOffset()});
 window.heightTrace=()=>{window.heightFrames=[];const start=performance.now();const tick=()=>{window.heightFrames.push({ms:performance.now()-start,h:sharedDrawer.getBoundingClientRect().height,top:root.getBoundingClientRect().top});if(performance.now()-start<550)requestAnimationFrame(tick);};requestAnimationFrame(tick);};"""
 fixture='<main data-vwb-node="main"><h1 id="visible" data-vwb-node="visible">Visible</h1><section id="hidden-parent" style="display:none" data-vwb-node="hidden-parent"><p id="hidden-child" data-vwb-node="hidden-child">Hidden text</p></section><p id="transparent" style="opacity:0" data-vwb-node="transparent">Transparent</p><p id="hidden-visibility" style="visibility:hidden">Hidden visibility</p><p id="offscreen" style="position:absolute;top:2000px">Offscreen</p><p id="dynamic">Dynamic</p></main>'
 with sync_playwright() as p:
@@ -32,7 +32,7 @@ with sync_playwright() as p:
    def layout(u,z,w,h=None):call('heightLayout',u,z,w,h);page.wait_for_timeout(580)
    def safe():
     v=state();r=panel.bounding_box();handle=remote.locator('#__vwb_resize_handle').bounding_box()
-    assert v['actual']<=v['maximum']+2,(native,mode,v)
+    assert v['actual']<=v['maximum']+2 and abs(v['cssMax']-v['maximum'])<=1,(native,mode,v)
     assert r['y']>=-1 and handle and handle['y']>=0,(native,mode,r,handle,v)
     return v
    layout('bottom','bottom',560,1200)

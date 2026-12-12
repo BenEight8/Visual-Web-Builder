@@ -2332,8 +2332,8 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 
 /* DEV.1: automatic height budget follows the fixed/attached dock lanes. */
 #__vwb_root #__vwb_shell,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_shell{max-height:var(--vwb-panel-safe-shell,calc(100vh - 18px))!important;}
-#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:min(calc(72vh + var(--vwb-hidden-chrome-height,0px)),var(--vwb-panel-safe-drawer,100vh))!important;}
-@media(max-width:900px){#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:min(calc(min(54vh,540px) + var(--vwb-hidden-chrome-height,0px)),var(--vwb-panel-safe-drawer,100vh))!important;}}
+#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:var(--vwb-panel-effective-max,72vh)!important;}
+@media(max-width:900px){#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:var(--vwb-panel-effective-max,min(54vh,540px))!important;}}
 @media(prefers-reduced-motion:no-preference){
 :host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning):not(.__vwb_elastic_spring) #__vwb_drawer{transition:height .35s cubic-bezier(.22,.8,.25,1),max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
 :host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning) #__vwb_shell{transition:max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
