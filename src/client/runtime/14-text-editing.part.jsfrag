@@ -5,7 +5,7 @@
     if(!el||STATE.textEditing||STATE.resizing||STATE.dragging||gestureCommitting)return;
     const dynamicDescendant=hasNonSourceDescendant(el);
     if(dynamicDescendant||(!el.hasAttribute('data-vwb-node')&&el.children.length)){
-      notice.textContent='Édition texte : ce bloc contient du HTML dynamique imbriqué. Sélectionne directement un élément texte sans enfant.';
+      notice.textContent='Édition texte : ce bloc contient du HTML dynamique imbriqué. Sélectionnez directement un élément texte sans enfant.';
       return;
     }
     // Édition réelle possible sur un texte JS simple, dont la source AST sera
@@ -122,7 +122,7 @@
       if(String(anchor.textContent||'')!==displayText)anchor.textContent=displayText;
       applyLinkTarget(anchor,blank.checked);
     }else{
-      const sel=getSelection();if(!sel||!sel.rangeCount){setLinkPanelError('Impossible de retrouver la sélection de texte. Ferme la fenêtre avec Annuler puis recommence la sélection.');return;}
+      const sel=getSelection();if(!sel||!sel.rangeCount){setLinkPanelError('Impossible de retrouver la sélection de texte. Fermez la fenêtre avec Annuler puis recommencez la sélection.');return;}
       const range=sel.getRangeAt(0);
       const selectedText=String(range.toString()||'');
       if(range.collapsed)anchor=insertCollapsedElement('a',{href:href},displayText);
@@ -136,7 +136,7 @@
     hideLinkPanel(true);captureTextRange();syncTextFormatButtons();notice.textContent='Lien appliqué · texte « '+displayText+' » · il sera enregistré avec le texte.';
   }
   function removeLinkFromPanel(){
-    let anchor=STATE.linkEditingAnchor&&document.contains(STATE.linkEditingAnchor)?STATE.linkEditingAnchor:null;if(!anchor){hideLinkPanel(true);return;}unwrapElement(anchor);hideLinkPanel(true);captureTextRange();syncTextFormatButtons();notice.textContent='Lien retiré · enregistre le texte pour valider.';
+    let anchor=STATE.linkEditingAnchor&&document.contains(STATE.linkEditingAnchor)?STATE.linkEditingAnchor:null;if(!anchor){hideLinkPanel(true);return;}unwrapElement(anchor);hideLinkPanel(true);captureTextRange();syncTextFormatButtons();notice.textContent='Lien retiré · enregistrez le texte pour valider.';
   }
   linkPanel.querySelector('#__vwb_link_apply').onclick=function(e){e.preventDefault();e.stopPropagation();applyLinkFromPanel();};
   linkPanel.querySelector('#__vwb_link_cancel').onclick=function(e){e.preventDefault();e.stopPropagation();hideLinkPanel(true);};

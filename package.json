@@ -289,7 +289,7 @@
         "visualWebBuilderDev.restoreFreshPreviewsOnReload": {
           "type": "boolean",
           "default": true,
-          "description": "Mode de secours si la restauration native est désactivée : recrée les aperçus HTML/PHP dans un groupe de code, sans DM. Désactive aussi ce réglage pour ne rien restaurer."
+          "description": "Mode de secours si la restauration native est désactivée : recrée les aperçus HTML/PHP dans un groupe de code, sans DM. Désactivez aussi ce réglage pour ne rien restaurer."
         },
         "visualWebBuilderDev.appearanceAccent": {
           "type": "string",

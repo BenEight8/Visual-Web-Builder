@@ -24,14 +24,15 @@ with sync_playwright() as p:
  eye=crumb.locator('.vwb-family-hidden-reason');eye.wait_for()
  assert eye.evaluate('e=>getComputedStyle(e).color')=='rgb(183, 165, 201)'
  crumb.hover();tip=ui.locator('#__vwb_crumb_info')
- assert 'Invisible · opacity: 0' in tip.inner_text()
+ tip.locator('.vwb-family-hidden-reason.with-text').wait_for(state='visible',timeout=4000)
+ assert 'Invisible · opacity: 0' in tip.text_content(),(tip.text_content(),errors)
  assert tip.locator('.vwb-family-hidden-reason svg').count()==1
  page.evaluate("testFamilySelect('parent')")
  ui.locator('#__vwb_child_toggle').click()
  row=ui.locator('.__vwb_child_row').filter(has_text='p#invisible')
  row.locator('.vwb-family-hidden-reason').wait_for()
- row.hover();page.wait_for_timeout(120)
- assert 'Invisible · opacity: 0' in tip.inner_text()
+ row.hover();tip.locator('.vwb-family-hidden-reason.with-text').wait_for(state='visible',timeout=4000)
+ assert 'Invisible · opacity: 0' in tip.text_content(),(tip.text_content(),errors)
  assert ui.locator('#__vwb_preview_box').is_hidden()
  assert page.locator('#invisible').evaluate('e=>getComputedStyle(e).opacity')=='0'
  assert not errors,errors

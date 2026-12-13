@@ -175,7 +175,7 @@ function register(vscode,context,options={}){
  async function check(interactive=false){
   if(disposed||installing||staged||pendingVersion||authBusy||resetPrevious||devConfirmation||!channel||vscode.env.remoteName)return;
   if(checkTask)return checkTask;
-  if(Date.now()<retryAt){if(interactive)set({phase:'error',message:'Limite GitHub atteinte. Réessaie après le délai imposé.'});return;}
+  if(Date.now()<retryAt){if(interactive)set({phase:'error',message:'Limite GitHub atteinte. Réessayez après le délai imposé.'});return;}
   if(!interactive&&(Date.now()<nextSlowCheck||(panel&&state.phase==='error')))return;
   if(interactive)set({phase:'checking',message:'Recherche des mises à jour…',progress:0});
   checkTask=(async()=>{
@@ -189,7 +189,7 @@ function register(vscode,context,options={}){
      if(channel!=='dev'||![401,403,404].includes(e.status))throw e;
      nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;
      if(token){try{releases=await list(null);token=null;}catch(fallback){if(fallback.rateLimited||fallback.status===429)throw fallback;if(![401,403,404].includes(fallback.status))throw fallback;}}
-     if(!releases){set({phase:'auth',message:token?'Le jeton GitHub est expiré ou non autorisé. Reconnecte le dépôt privé.':'Connecte le dépôt DEV privé pour recevoir ses mises à jour.'});return;}
+     if(!releases){set({phase:'auth',message:token?'Le jeton GitHub est expiré ou non autorisé. Reconnectez le dépôt privé.':'Connectez le dépôt DEV privé pour recevoir ses mises à jour.'});return;}
     }
     if(token)nextSlowCheck=0;
     if(disposed||installing||pendingVersion)return;
@@ -209,7 +209,7 @@ function register(vscode,context,options={}){
   if(disposed||authBusy||installing||!panel?.active||state.phase!=='auth')return;
   authBusy=true;let token;
   try{
-   token=await vscode.window.showInputBox({title:'VWB · Connexion GitHub privée',prompt:'Jeton fine-grained limité à Visual-Web-Builder, Contents: Read-only. Stockage sécurisé VS Code.',password:true,ignoreFocusOut:true,validateInput:v=>v.trim().startsWith('github_pat_')?undefined:'Utilise un jeton fine-grained GitHub (github_pat_…).'});
+   token=await vscode.window.showInputBox({title:'VWB · Connexion GitHub privée',prompt:'Jeton fine-grained limité à Visual-Web-Builder, Contents: Read-only. Stockage sécurisé VS Code.',password:true,ignoreFocusOut:true,validateInput:v=>v.trim().startsWith('github_pat_')?undefined:'Utilisez un jeton fine-grained GitHub (github_pat_…).'});
    if(!token){set({phase:'auth',message:'Connexion annulée. Tu peux réessayer.'});return;}
    token=token.trim();set({phase:'checking',message:'Vérification de la connexion…'});
    const releases=await list(token);await context.secrets.store(SECRET,token);
@@ -247,7 +247,7 @@ function register(vscode,context,options={}){
    await fs.writeFile(file,data,{mode:0o600,flag:'wx'});
    await vscode.commands.executeCommand('workbench.extensions.installExtension',vscode.Uri.file(file));
    pendingVersion=update.version;staged=null;
-   set({phase:'done',progress:100,message:'Installation réussie ! Recharge VS Code pour utiliser la nouvelle version.'});
+   set({phase:'done',progress:100,message:'Installation réussie ! Rechargez VS Code pour utiliser la nouvelle version.'});
   }catch(e){set({phase:'ready',message:'Installation impossible : '+safeError(e)+' · Tu peux réessayer.',progress:100});}
   finally{if(dir)await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});installing=false;}
  }
@@ -267,7 +267,7 @@ function register(vscode,context,options={}){
   if(disposed)return;
   const explicit=!!target;
   if(!target)target=[...watchers.keys()].find(p=>p.active&&p.visible);
-  if(!target||!watchers.has(target)||!target.visible){if(!explicit)vscode.window.setStatusBarMessage?.('VWB · Ouvre un aperçu pour afficher Update Center.',3500);return;}
+  if(!target||!watchers.has(target)||!target.visible){if(!explicit)vscode.window.setStatusBarMessage?.('VWB · Ouvrez un aperçu pour afficher Update Center.',3500);return;}
   if(panel===target){if(explicit&&toggle)closePopup();else sendPopup(panel);return;}
   if(panel)closePopup();
   panel=target;popupInstance=crypto.randomBytes(24).toString('hex');popupAnchor=safeAnchor(anchor);
@@ -281,7 +281,7 @@ function register(vscode,context,options={}){
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible)return;
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
-  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;releaseRows=[];sameChannel=null;publicTransition=null;devTransition=null;choice='auto';lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,transition:false,publicVersion:null,devVersion:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connecte le dépôt privé si nécessaire.'});return;}
+  if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;releaseRows=[];sameChannel=null;publicTransition=null;devTransition=null;choice='auto';lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,transition:false,publicVersion:null,devVersion:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connectez le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
   if(actionName==='connect'){await authenticate();return;}
   if(actionName==='cancel-dev'&&devConfirmation&&state.phase==='confirm-dev'){const before=devConfirmation;devConfirmation=null;set(before);return;}

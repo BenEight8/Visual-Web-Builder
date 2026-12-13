@@ -331,7 +331,7 @@
       const info=document.createElement('p');info.className='vwb-dom-empty-description';
       info.textContent=noNodes?
         'Cette page ne contient aucun élément inspectable pour le moment.':
-        'Aucun élément ne correspond à ta recherche. Essaie une autre balise, classe, ID ou un autre texte.';
+        'Aucun élément ne correspond à votre recherche. Essayez une autre balise, classe, ID ou un autre texte.';
       empty.append(icon,title,info);
       if(q){
         const reset=document.createElement('button');reset.type='button';reset.className='vwb-dom-empty-reset';
