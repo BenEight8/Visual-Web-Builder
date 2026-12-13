@@ -138,7 +138,7 @@
     // Deleting a selected parent already deletes its children. Never submit
     // overlapping dynamic targets as separate source edits.
     const selected=initiallySelected.filter(el=>!initiallySelected.some(other=>other!==el&&other.contains(el)));
-    if(!selected.length){notice.textContent='⚠ Sélectionne un élément à supprimer.';return false;}
+    if(!selected.length){notice.textContent='⚠ Sélectionnez un élément à supprimer.';return false;}
     if(selected.some(el=>/^(html|head|body)$/i.test(el.tagName))){notice.textContent='⚠ Suppression bloquée : un élément structurel fait partie de la sélection.';return false;}
     // Release 1.0: HTML source is the only deletable owner. Elements created
     // at runtime by JavaScript remain inspectable and CSS-editable (including
@@ -149,7 +149,7 @@
     const generatedDescendant=selected.some(hasNonSourceDescendant);
     if(dynamicTarget||generatedDescendant){
       const explanation=dynamicTarget
-        ? 'Élément généré par JavaScript : suppression indisponible depuis VWB. Modifie son fichier source pour le supprimer.'
+        ? 'Élément généré par JavaScript : suppression indisponible depuis VWB. Modifiez son fichier source pour le supprimer.'
         : 'Ce conteneur contient des éléments générés par JavaScript : suppression indisponible depuis VWB.';
       notice.textContent='⚠ '+explanation+(selected.length>1?' Aucun élément supprimé.':'');
       return false;
@@ -161,7 +161,7 @@
     const mustConfirm=group||frozen[0].element.querySelectorAll('*').length>0;
     if(mustConfirm&&!remoteConfirmed){const ok=await confirmDeleteTargets(frozen.map(x=>x.element));if(!ok){notice.textContent='Suppression annulée';return false;}}
     if(frozen.some(x=>!document.contains(x.element)||x.domPath!==liveSourcePath(x.element)||x.nodeId!==(x.element.getAttribute('data-vwb-node')||''))){
-      notice.textContent='Suppression annulée : le DOM ou la sélection a changé. Recharge l’aperçu.';return false;
+      notice.textContent='Suppression annulée : le DOM ou la sélection a changé. Rechargez l’aperçu.';return false;
     }
     // Figé au même instant que la sélection, AVANT l'écriture HTML.
     const visualSnapshot=captureDeleteVisualSnapshot();

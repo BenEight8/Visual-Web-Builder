@@ -212,7 +212,7 @@
   function closeExternalNavDialog(){pendingExternalUrl='';externalNavDialog.classList.remove('open');externalNavDialog.setAttribute('aria-hidden','true');}
   let addressExternalOnly=false;
   function openExternalNavDialog(url,browserOnly=false){
-    addressExternalOnly=browserOnly;for(const name of ['inspect','browse'])externalNavDialog.querySelector('[data-action='+name+']').hidden=browserOnly;externalNavDialog.querySelector('.hint').hidden=browserOnly;externalNavDialog.querySelector('.message').textContent=browserOnly?'Cette adresse quitte le serveur de ton projet. Ouvre-la dans le navigateur intégré de VS Code ou dans ton navigateur système, sans accès aux commandes VWB.':'Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.';
+    addressExternalOnly=browserOnly;for(const name of ['inspect','browse'])externalNavDialog.querySelector('[data-action='+name+']').hidden=browserOnly;externalNavDialog.querySelector('.hint').hidden=browserOnly;externalNavDialog.querySelector('.message').textContent=browserOnly?'Cette adresse quitte le serveur de votre projet. Ouvrez-la dans le navigateur intégré de VS Code ou dans votre navigateur système, sans accès aux commandes VWB.':'Ce lien quitte votre projet local. Choisissez entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou votre navigateur système.';
     externalNavDialog.querySelector('.native-error').hidden=true;externalNavDialog.querySelector('.native-error').textContent='';pendingExternalUrl=String(url||'');externalNavDialog.querySelector('.url').textContent=pendingExternalUrl;externalNavDialog.querySelector('.url').title=pendingExternalUrl;externalNavDialog.classList.add('open');externalNavDialog.setAttribute('aria-hidden','false');
   }
   externalNavDialog.querySelector('[data-action=cancel]').onclick=function(e){e.preventDefault();e.stopPropagation();closeExternalNavDialog();};
@@ -221,7 +221,7 @@
   externalNavDialog.querySelector('[data-action=browser]').onclick=async function(e){e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const result=await postJson(location.origin+(addressExternalOnly?'/__vwb/open-address':'/__vwb/open-external'),{url:url});if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur système';}else{notice.textContent='Impossible d’ouvrir le site externe · '+((result&&result.error)||'erreur inconnue');}};
   externalNavDialog.querySelector('[data-action=native]').onclick=async function(e){
     e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const button=this,error=externalNavDialog.querySelector('.native-error');button.disabled=true;error.hidden=true;
-    try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilise le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
+    try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilisez le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
   };
   // Keep the backdrop mounted through pointerup/click: closing on pointerdown
   // lets Chromium retarget the click to the inspected page and lose its selection.
@@ -390,12 +390,12 @@
         stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null)
       :clickTargetAt(stable?frozen.x:e.clientX,stable?frozen.y:e.clientY,
         stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null);
-    if(!target){if(!e.shiftKey)clearSelection('canvas');notice.textContent='Canevas de page · aucune sélection. Glisse pour sélectionner dans toutes les directions · Shift + glissement : parents et enfants · Ctrl/Cmd + glissement : ajouter.';return;}
+    if(!target){if(!e.shiftKey)clearSelection('canvas');notice.textContent='Canevas de page · aucune sélection. Glissez pour sélectionner dans toutes les directions · Shift + glissement : parents et enfants · Ctrl/Cmd + glissement : ajouter.';return;}
     select(target,{additive:e.shiftKey,toggle:e.shiftKey});
     if(INSPECT_ONLY)notice.textContent=PHP_PREVIEW?labelFor(target)+' · CSS local modifiable, HTML protégé.':'🌐 Lecture seule · '+labelFor(target)+' sélectionné · inspection uniquement, aucune modification possible.';
     else if(STATE.selection.length>1)notice.textContent=STATE.selection.length+' éléments sélectionnés · ⇧ clic ajoute/retire · clic répété au même endroit remonte vers les parents.';
   },true);
-  document.addEventListener('submit',function(e){if(!canInspect())return;e.preventDefault();e.stopPropagation();notice.textContent=INSPECT_ONLY?'Snapshot externe · formulaire neutralisé en lecture seule.':'Mode édition strict · envoi du formulaire bloqué. Désactive Édition pour tester la page normalement.';},true);
+  document.addEventListener('submit',function(e){if(!canInspect())return;e.preventDefault();e.stopPropagation();notice.textContent=INSPECT_ONLY?'Snapshot externe · formulaire neutralisé en lecture seule.':'Mode édition strict · envoi du formulaire bloqué. Désactivez Édition pour tester la page normalement.';},true);
   document.addEventListener('focusin',function(e){if(!canInspect()||STATE.textEditing||isBuilder(e.target))return;const t=e.target;if(t&&t.matches&&t.matches('input,textarea,select,button,a,[contenteditable]')){try{t.blur();}catch(_){}}},true);
   // Same native-selection guard for HTML and rendered PHP. Never block VWB
   // inputs, active text editing, or the site's normal reading mode.

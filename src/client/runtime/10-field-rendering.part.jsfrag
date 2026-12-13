@@ -6,7 +6,7 @@
   function isReplacedElement(el){if(!el)return false;const tag=el.tagName.toLowerCase();if(REPLACED_TAGS.has(tag))return true;return tag==='input'&&String(el.type||'').toLowerCase()==='image';}
   function propertyApplicability(prop,context){
     if(NATIVE_DM&&STATE.selected){const v=nativeState?.values?.[prop];return {active:!!v?.active,reason:v?'Propriété non modifiable dans la sélection actuelle.':'Propriété non encore transmise par le DM V3.'};}
-    if(!STATE.selected)return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(!STATE.selected)return{active:false,reason:'Sélectionnez d’abord un élément.'};
     if(prop==='display'||prop==='visibility'||prop==='opacity')return{active:true};
     // Les propositions expérimentales non reconnues par le navigateur sont affichées
     // mais explicitement désactivées, sans proposer une écriture CSS invalide.
@@ -48,7 +48,7 @@
     button.setAttribute('aria-label',(active?'Désactiver':'Activer')+' !important pour '+prop);
     button.title=enabled
       ?(active?'Retirer !important de '+prop+' (enregistrer dans le CSS)':'Ajouter !important à '+prop+' (enregistrer dans le CSS)')
-      :'Sélectionne un élément et une propriété CSS applicable.';
+      :'Sélectionnez un élément et une propriété CSS applicable.';
   }
 
 

@@ -17,7 +17,7 @@
 
     const keywords=supportedValues(prop,[].concat(spec.keywords||[],GLOBAL_VALUES));
     if(keywords.length){
-      number.title='Nombre libre ou valeur CSS spéciale · clique pour rechercher dans les propositions';
+      number.title='Nombre libre ou valeur CSS spéciale · cliquez pour rechercher dans les propositions';
       const openKeywordMenu=function(){if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===number)return;openSmartMenu(number,keywords,number.value,function(v){number.value=String(v);syncUnitAvailability();previewCss(prop,standardValue());commitStandard();},null,{focusSearch:false,query:'',placeholder:'Rechercher : normal, auto, inherit…'});};
       number.addEventListener('focus',openKeywordMenu);
       number.addEventListener('click',function(e){e.stopPropagation();openKeywordMenu();});
@@ -140,7 +140,7 @@
   function renderMultiTargetHeader(kind){
     const targets=selectionTargets();
     const header=document.createElement('div');header.className='full __vwb_context_banner __vwb_multi_target_mode';
-    header.innerHTML='<div class="text"><b>Mode plusieurs cibles · '+targets.length+' éléments</b><div style="color:var(--vwb-muted);margin-top:3px">Les opérations structurelles HTML ne doivent pas affecter accidentellement tout le groupe. Choisis un élément précis, ou travaille sur les styles CSS du groupe.</div></div>';
+    header.innerHTML='<div class="text"><b>Mode plusieurs cibles · '+targets.length+' éléments</b><div style="color:var(--vwb-muted);margin-top:3px">Les opérations structurelles HTML ne doivent pas affecter accidentellement tout le groupe. Choisissez un élément précis, ou travaillez sur les styles CSS du groupe.</div></div>';
     fields.appendChild(header);
     const group=document.createElement('div');group.className='full __vwb_target_picker';
     const heading=document.createElement('div');heading.className='title';heading.textContent='Cibles sélectionnées · '+kind;group.appendChild(heading);
@@ -149,7 +149,7 @@
   }
   function renderMultiHtmlFields(){
     renderMultiTargetHeader('HTML');
-    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Pour éditer le texte, dupliquer ou modifier les attributs, choisis une cible ci-dessus. Une suppression groupée exige une confirmation avant toute modification.';fields.appendChild(info);
+    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Pour éditer le texte, dupliquer ou modifier les attributs, choisissez une cible ci-dessus. Une suppression groupée exige une confirmation avant toute modification.';fields.appendChild(info);
     const groupDelete=document.createElement('button');groupDelete.type='button';groupDelete.id='__vwb_multi_delete';groupDelete.className='__vwb_multi_delete_button';groupDelete.textContent='Supprimer les '+selectionTargets().length+' éléments sélectionnés…';groupDelete.title='Demander confirmation et supprimer le groupe en une seule opération annulable';
     groupDelete.onclick=function(){requestDeleteSelected('multi-panel');};fields.appendChild(groupDelete);
     const css=document.createElement('button');css.type='button';css.className='__vwb_multi_css_button';css.textContent='Modifier les propriétés CSS du groupe';css.onclick=function(){setTab('Essentiel');};fields.appendChild(css);
@@ -175,8 +175,8 @@
     }
     if(selectionTargets().length>1){renderMultiHtmlFields();return;}
     if(!STATE.selected){
-      fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">&lt;/&gt;</div><h3>Aucun élément HTML sélectionné</h3><p>Clique directement sur un contenu visible dans la page, ou utilise le fil d’Ariane pour choisir volontairement un conteneur parent. VWB n’impose aucune sélection quand tu travailles dans le canevas.</p><div class="features"><span class="feature">Balise</span><span class="feature">Texte</span><span class="feature">ID & classes</span><span class="feature">Attributs</span><span class="feature">Dupliquer</span><span class="feature">Supprimer</span></div><div class="actions"><button type="button" id="__vwb_html_pick_body">Sélectionner &lt;body&gt;</button><button type="button" id="__vwb_html_go_page">Retour au canevas</button></div></div></div>';
-      const pick=fields.querySelector('#__vwb_html_pick_body');if(pick)pick.onclick=function(){if(NATIVE_DM)nativeSend('html-body');else select(document.body);};const canvas=fields.querySelector('#__vwb_html_go_page');if(canvas)canvas.onclick=function(){clearSelection(NATIVE_DM?'escape':'canvas');notice.textContent='Canevas de page · aucune sélection. Clique sur un contenu visible pour commencer.';};return;
+      fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">&lt;/&gt;</div><h3>Aucun élément HTML sélectionné</h3><p>Cliquez directement sur un contenu visible dans la page, ou utilisez le fil d’Ariane pour choisir volontairement un conteneur parent. VWB n’impose aucune sélection quand vous travaillez dans le canevas.</p><div class="features"><span class="feature">Balise</span><span class="feature">Texte</span><span class="feature">ID & classes</span><span class="feature">Attributs</span><span class="feature">Dupliquer</span><span class="feature">Supprimer</span></div><div class="actions"><button type="button" id="__vwb_html_pick_body">Sélectionner &lt;body&gt;</button><button type="button" id="__vwb_html_go_page">Retour au canevas</button></div></div></div>';
+      const pick=fields.querySelector('#__vwb_html_pick_body');if(pick)pick.onclick=function(){if(NATIVE_DM)nativeSend('html-body');else select(document.body);};const canvas=fields.querySelector('#__vwb_html_go_page');if(canvas)canvas.onclick=function(){clearSelection(NATIVE_DM?'escape':'canvas');notice.textContent='Canevas de page · aucune sélection. Cliquez sur un contenu visible pour commencer.';};return;
     }
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='full __vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Les onglets CSS agissent sur tout le groupe. Les actions HTML structurelles restent ciblées sur l’élément principal orange pour éviter les modifications ambiguës.</div></div>';fields.appendChild(multi);}
     const selectedTag=NATIVE_DM?(data?.tag||'div'):STATE.selected.tagName.toLowerCase();
@@ -247,14 +247,14 @@
     const state=nativeState,data=state?.advanced;
     const valid=()=>state?.document===nativeState?.document&&state?.selection===nativeState?.selection;
     if(!state?.selected||!state.count){
-      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionne un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
+      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionnez un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
     }
     root.classList.toggle('__vwb_advanced_compact',true);
     const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
     const apply=raw.querySelector('button');apply.textContent=state.count>1?'Appliquer au groupe':'Appliquer';
     raw.querySelectorAll('input,button').forEach(el=>el.disabled=!state.editable);
     apply.onclick=()=>{const property=raw.querySelector('#__vwb_raw_prop').value.trim(),value=raw.querySelector('#__vwb_raw_value').value;if(!valid()||!nativeState?.editable)return;if(!/^[a-z][a-z0-9-]{0,80}$/.test(property)||!validateFieldValue(property,value)){notice.textContent='⚠ Propriété ou valeur CSS invalide.';return;}nativeSend('raw-css',{property,value});};
-    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionne une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
+    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionnez une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
     for(const [label,value] of [['Sélecteur ciblé',data?.selector||''],['Source automatique',data?.source||'Déterminée à la prochaine modification']]){const wrap=document.createElement('label');wrap.className='wide';wrap.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=value;wrap.appendChild(input);fields.appendChild(wrap);}
     const html=htmlTextarea('HTML interne — édition code',data?.inner||'','inner','full'),ta=html.querySelector('textarea');ta.style.minHeight='150px';ta.style.fontFamily='ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';ta.readOnly=!data?.innerEditable;
     const button=document.createElement('button');button.textContent='Appliquer le HTML interne';button.disabled=!data?.innerEditable;button.onclick=()=>{if(valid()&&nativeState?.advanced?.innerEditable&&ta.value.length<=16384)nativeSend('html',{operation:'setInnerHtml',value:ta.value});};html.appendChild(button);fields.appendChild(html);
@@ -262,7 +262,7 @@
   function renderAdvancedFields(){
     root.classList.toggle('__vwb_advanced_compact',!!STATE.selected);
     if(selectionTargets().length>1){renderMultiAdvancedFields();return;}
-    if(!STATE.selected){fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Les outils avancés agissent directement sur l’élément actif. Sélectionne un élément de la page pour accéder au CSS libre, au sélecteur ciblé, à la source et à l’édition HTML interne.</p><div class="features"><span class="feature">CSS libre</span><span class="feature">Sélecteur</span><span class="feature">Source</span><span class="feature">HTML interne</span></div><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div></div>';const pick=fields.querySelector('#__vwb_advanced_pick_body');if(pick)pick.onclick=function(){select(document.body);};return;}
+    if(!STATE.selected){fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Les outils avancés agissent directement sur l’élément actif. Sélectionnez un élément de la page pour accéder au CSS libre, au sélecteur ciblé, à la source et à l’édition HTML interne.</p><div class="features"><span class="feature">CSS libre</span><span class="feature">Sélecteur</span><span class="feature">Source</span><span class="feature">HTML interne</span></div><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div></div>';const pick=fields.querySelector('#__vwb_advanced_pick_body');if(pick)pick.onclick=function(){select(document.body);};return;}
     const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
     raw.querySelector('#__vwb_raw_apply').onclick=function(){const p=raw.querySelector('#__vwb_raw_prop').value.trim(),v=raw.querySelector('#__vwb_raw_value').value;if(p)commitCss(p,v);};
     const selector=document.createElement('label');selector.className='wide';selector.textContent='Sélecteur ciblé';const s=document.createElement('input');s.value=STATE.selector+STATE.pseudo;s.readOnly=true;selector.appendChild(s);fields.appendChild(selector);

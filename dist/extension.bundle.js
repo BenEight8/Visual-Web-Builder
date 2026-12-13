@@ -1824,7 +1824,7 @@ async function stopPreview() {
 
 async function closePreviewSession(session, disposePanel, preserveDm=false) {
   if (!session || session.disposed) return;
-  clearTimeout(session.dmRestoreTimer);session.restoreDmIntent=false;
+  if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}session.restoreDmIntent=false;
   if(!disposePanel&&extensionShuttingDown){if(session.detached)releaseDmBinding(session,session.detached);}else if(preserveDm&&vscode.workspace.isTrusted)parkDetachedController(session);else closeDetachedController(session);
   session.disposed = true;
   stopPhpPreview(session);
@@ -1904,7 +1904,7 @@ function finishDmRestore(panel,record,session){
 function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 function scheduleMissingDmRestore(session){
   if(!session.restoreDmIntent||session.detached||session.disposed)return;
-  clearTimeout(session.dmRestoreTimer);
+  if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}
   const retry=()=>{
     session.dmRestoreTimer=null;
     if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||session.disposed||session.detached||!session.restoreDmIntent||!session.panel)return;
@@ -1970,7 +1970,7 @@ function detachedSend(session,message){
   try{return Promise.resolve(session.panel.webview.postMessage(message)).catch(()=>false);}catch(_){return Promise.resolve(false);}
 }
 const idleDmSessions=new Set();
-function releaseDmBinding(session,dm){session.restoreDmIntent=false;clearTimeout(session.dmRestoreTimer);session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
+function releaseDmBinding(session,dm){session.restoreDmIntent=false;if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
 function parkDetachedController(session){
   const dm=session.detached;if(!dm?.native)return closeDetachedController(session);
   let previousColumn;try{previousColumn=session.panel?.viewColumn;}catch(_){}
@@ -2078,11 +2078,11 @@ function dmPreviewPlacement(source,controller,target){
   return {viewColumn:preferredPreviewColumn(source,controller)??vscode.ViewColumn.Beside,preserveFocus:true};
 }
 async function openDetachedController(session=previewSessions.get(activeSessionId),native=false,reusePanel=null,reuseLayout=null){
-  if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvre un aperçu HTML ou PHP local de confiance.');return;}
+  if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvrez un aperçu HTML ou PHP local de confiance.');return;}
   if(session.detached){if(!reusePanel)session.detached.panel.reveal(undefined,false);return;}
   const idle=session.dmIdle===true;
   const panel=reusePanel||vscode.window.createWebviewPanel('visualWebBuilderDev.detached','VWB DM · '+path.basename(session.entryHtml),vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
-  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;session.restoreDmIntent=native&&!idle;clearTimeout(session.dmRestoreTimer);if(idle)panel.title='VWB DM · Aucun aperçu';
+  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;session.restoreDmIntent=native&&!idle;if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}if(idle)panel.title='VWB DM · Aucun aperçu';
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,viewportNarrow:dm.viewportNarrow===true,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
@@ -10067,7 +10067,7 @@ function clientScript(config = {}) {
   // DEV.5 — Aide discrète au survol, gestion accessible au clic droit.
   // Ces deux surfaces sont dans le Shadow DOM de VWB, jamais dans le site inspecté.
   const CATEGORY_DESCRIPTIONS={
-    'Favoris':'Tes propriétés CSS préférées, classées comme tu le souhaites.',
+    'Favoris':'Tes propriétés CSS préférées, classées comme vous le souhaitez.',
     'Essentiel':'Display, dimensions et propriétés de base d’un élément.',
     'Position':'Positionnement, décalages, z-index et comportement dans la page.',
     'Espacement':'Marges, padding et espace entre les éléments.',
@@ -10460,11 +10460,11 @@ function clientScript(config = {}) {
   function phpGestureBlockReason(){
     if(!PHP_PREVIEW||!INSPECT_ONLY||!STATE.selected)return '';
     if(selectionTargets().length!==1)return 'Sélection multiple : un seul élément PHP peut être déplacé à la fois.';
-    if(STATE.phpCssBusy)return 'Modification CSS en cours : réessaie après l’enregistrement.';
+    if(STATE.phpCssBusy)return 'Modification CSS en cours : réessayez après l’enregistrement.';
     const source=STATE.phpSource;
-    if(!source||source.target!==STATE.selected)return (STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.')+' Utilise une règle CSS dédiée.';
+    if(!source||source.target!==STATE.selected)return (STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.')+' Utilisez une règle CSS dédiée.';
     if(source.rule.ancestors.length)return 'Règle CSS conditionnelle : le déplacement nécessite une règle non conditionnelle.';
-    if(source.count!==1)return 'Règle CSS partagée ('+source.rule.selector+' · '+source.count+' éléments). Utilise une règle CSS dédiée pour déplacer uniquement cet élément.';
+    if(source.count!==1)return 'Règle CSS partagée ('+source.rule.selector+' · '+source.count+' éléments). Utilisez une règle CSS dédiée pour déplacer uniquement cet élément.';
     return '';
   }
 
@@ -10473,7 +10473,7 @@ function clientScript(config = {}) {
   // maintenant une priorité propre à CHAQUE déclaration CSS, jamais globale.
   function syncCssContextControls(){
     const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText());
-    const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : active l’édition pour utiliser ces réglages.':'Sélectionne un élément pour utiliser les réglages CSS.';
+    const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : activez l’édition pour utiliser ces réglages.':'Sélectionnez un élément pour utiliser les réglages CSS.';
     for(const id of ['__vwb_pseudo','__vwb_media']){
       const control=root.querySelector('#'+id);
       if(!control)continue;
@@ -10502,7 +10502,7 @@ function clientScript(config = {}) {
       if(!locked)clearEditLockedDenied();
       editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
       editToggle.classList.toggle('active',INSPECT_ONLY);editToggle.setAttribute('aria-pressed',String(INSPECT_ONLY));
-      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et recharge l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
+      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et rechargez l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Cliquez pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
       root.classList.add('__vwb_external_readonly');root.classList.toggle('__vwb_edit_off',!INSPECT_ONLY);
       syncSharedDrawerHeight();searchToggle.disabled=false;domSearchButton.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
       syncSourceButton();
@@ -10514,7 +10514,7 @@ function clientScript(config = {}) {
       editToggle.classList.remove('active');
       editToggle.disabled=false;
       editToggle.setAttribute('aria-pressed','false');
-      editToggle.title='Mode navigateur externe en lecture seule · clique pour passer à l’inspecteur.';
+      editToggle.title='Mode navigateur externe en lecture seule · cliquez pour passer à l’inspecteur.';
       root.classList.add('__vwb_external_readonly','__vwb_external_browser');restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();
       root.classList.remove('__vwb_edit_off');
       searchToggle.disabled=true;
@@ -10530,7 +10530,7 @@ function clientScript(config = {}) {
       editToggle.classList.add('active');
       editToggle.disabled=false;
       editToggle.setAttribute('aria-pressed','true');
-      editToggle.title=PHP_PREVIEW?'PHP : inspection du HTML généré, fichiers protégés.':'Mode inspecteur externe en lecture seule · clique pour passer au navigateur.';
+      editToggle.title=PHP_PREVIEW?'PHP : inspection du HTML généré, fichiers protégés.':'Mode inspecteur externe en lecture seule · cliquez pour passer au navigateur.';
       if(PHP_PREVIEW)editToggle.disabled=true;
       root.classList.add('__vwb_external_readonly');
       root.classList.remove('__vwb_external_browser','__vwb_edit_off');
@@ -10562,7 +10562,7 @@ function clientScript(config = {}) {
     if(phpStaticEditLocked())return;
     if(NATIVE_DM){if(nativeState&&enabled!==nativeState.edit)nativeSend('toggle');return;}
     if(PHP_PREVIEW){INSPECT_ONLY=!!enabled;STATE.edit=false;try{sessionStorage.setItem('__vwb_php_inspect',INSPECT_ONLY?'1':'0');}catch(_){}clearSelection('mode-off');closeSearch(false);updateEditUi();renderFields();hideActionTooltip();return;}
-    if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passe en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
+    if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passez en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
     options=options||{};const next=!!enabled;
     if(STATE.edit===next&&!options.force){updateEditUi();return;}
     STATE.edit=next;
@@ -10579,7 +10579,7 @@ function clientScript(config = {}) {
       STATE.emptyReason='';
       const active=document.activeElement;if(active&&!isBuilder(active)&&active!==document.body&&active!==document.documentElement){try{active.blur();}catch(_){}}
       renderBreadcrumbs();renderFields();
-      notice.textContent='Mode édition strict activé · clique un élément pour le sélectionner. Les actions natives de la page sont bloquées pendant l’édition.';
+      notice.textContent='Mode édition strict activé · cliquez sur un élément pour le sélectionner. Les actions natives de la page sont bloquées pendant l’édition.';
     }
     updateEditUi();hideActionTooltip();
     if(STATE.edit)refreshHistoryAvailability();
@@ -10982,7 +10982,7 @@ function clientScript(config = {}) {
       return Array.from(new Uint8Array(bits),byte=>byte.toString(16).padStart(2,'0')).join('')===developerPinDigest;
     }
     const pinOverlay=document.createElement('div');pinOverlay.id='__vwb_developer_pin';pinOverlay.hidden=true;
-    pinOverlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="__vwb_pin_title" class="vwb-pin-card"><svg class="vwb-pin-ring" aria-hidden="true"><rect x="1" y="1" rx="16" pathLength="100"/></svg><button type="button" class="vwb-pin-close" aria-label="Annuler">×</button><h2 id="__vwb_pin_title">Mode Développeur</h2><p>Entre le code d’accès pour ouvrir le laboratoire.</p><div class="vwb-pin-dots" role="status" aria-live="polite"></div><div class="vwb-pin-attempts" role="status"></div><div class="vwb-pin-error" role="status"></div><div class="vwb-pin-grid"></div><div class="vwb-pin-terminal" aria-hidden="true"><div class="vwb-pin-orbit"></div><div class="vwb-pin-orbit second"></div><div class="vwb-pin-scan"></div><strong>ACCÈS INTERROMPU</strong><span>PROTOCOLE DE SÉCURITÉ · 03</span><i>◆ ━ ━ ━ ◆</i></div></section>';
+    pinOverlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="__vwb_pin_title" class="vwb-pin-card"><svg class="vwb-pin-ring" aria-hidden="true"><rect x="1" y="1" rx="16" pathLength="100"/></svg><button type="button" class="vwb-pin-close" aria-label="Annuler">×</button><h2 id="__vwb_pin_title">Mode Développeur</h2><p>Saisissez le code d’accès pour ouvrir le laboratoire.</p><div class="vwb-pin-dots" role="status" aria-live="polite"></div><div class="vwb-pin-attempts" role="status"></div><div class="vwb-pin-error" role="status"></div><div class="vwb-pin-grid"></div><div class="vwb-pin-terminal" aria-hidden="true"><div class="vwb-pin-orbit"></div><div class="vwb-pin-orbit second"></div><div class="vwb-pin-scan"></div><strong>ACCÈS INTERROMPU</strong><span>PROTOCOLE DE SÉCURITÉ · 03</span><i>◆ ━ ━ ━ ◆</i></div></section>';
     vwbUiMount.appendChild(pinOverlay);
     const pinDots=pinOverlay.querySelector('.vwb-pin-dots'),pinError=pinOverlay.querySelector('.vwb-pin-error'),pinGrid=pinOverlay.querySelector('.vwb-pin-grid'),pinClose=pinOverlay.querySelector('.vwb-pin-close');
     const pinCard=pinOverlay.querySelector('.vwb-pin-card'),pinAttempts=pinOverlay.querySelector('.vwb-pin-attempts'),pinTerminal=pinOverlay.querySelector('.vwb-pin-terminal');
@@ -11007,11 +11007,11 @@ function clientScript(config = {}) {
     function pinLockout(){
       developerPinTerminal=true;calmPin();pinError.textContent='Accès interrompu';updatePin();
       for(const b of pinOverlay.querySelectorAll('button'))b.disabled=true;pinTerminal.setAttribute('aria-hidden','false');pinOverlay.classList.add('vwb-pin-lockout');
-      pinEndTimer=setTimeout(()=>{if(!developerPinTerminal)return;closePin(false);notice.textContent='Mode Développeur · accès interrompu, tu peux réessayer';},matchMedia('(prefers-reduced-motion: reduce)').matches?400:1750);
+      pinEndTimer=setTimeout(()=>{if(!developerPinTerminal)return;closePin(false);notice.textContent='Mode Développeur · accès interrompu, vous pouvez réessayer';},matchMedia('(prefers-reduced-motion: reduce)').matches?400:1750);
     }
     async function pinAction(key){
       if(!developerPinOpen||developerPinTerminal)return;if(key==='cancel'){closePin(false);return;}if(developerPinChecking)return;
-      if(key==='confirm'&&developerPinValue.length!==developerPinLength){pinError.textContent='Entre les 4 chiffres avant de valider.';excitePin();return;}
+      if(key==='confirm'&&developerPinValue.length!==developerPinLength){pinError.textContent='Saisissez les 4 chiffres avant de valider.';excitePin();return;}
       pinError.textContent='';
       if(key==='delete'){developerPinValue=developerPinValue.slice(0,-1);}
       else if(key==='confirm'){
@@ -11021,7 +11021,7 @@ function clientScript(config = {}) {
         developerPinChecking=false;if(valid){closePin(true);return;}
         developerPinValue='';if(!failed)developerPinFailures++;
         if(developerPinFailures>=3){pinLockout();return;}
-        pinError.textContent=failed?'Vérification indisponible. Recharge VWB.':'Code incorrect. Réessaie.';excitePin();
+        pinError.textContent=failed?'Vérification indisponible. Rechargez VWB.':'Code incorrect. Réessayez.';excitePin();
       }else if(/^[0-9]$/.test(key)&&developerPinValue.length<developerPinLength)developerPinValue+=key;updatePin();
     }
     for(const key of ['1','2','3','4','5','6','7','8','9','delete','0','confirm']){const b=document.createElement('button');b.type='button';b.dataset.key=key;b.textContent=key==='delete'?'←':key==='confirm'?'→':key;b.setAttribute('aria-label',key==='delete'?'Effacer un chiffre':key==='confirm'?'Confirmer le code':key);b.onclick=()=>pinAction(key);pinGrid.appendChild(b);}
@@ -11151,16 +11151,16 @@ function clientScript(config = {}) {
   // The secret stays in the same action tooltip. Only its text changes.
   const versionStoryCredits='Crédits : Ben’ & ChatGPT — création et développement de VWB';
   const versionStoryFacts=[
-    'Le savais-tu ? Le titre de VWB possède 59 familles d’animations.',
+    'Le saviez-vous ? Le titre de VWB possède 59 familles d’animations.',
     'Power Outage : le titre peut simuler une petite panne de courant.',
     'Astuce : survole le titre pour faire danser les couleurs de l’arc-en-ciel.',
     'VWB est né pour modifier visuellement le HTML et le CSS directement dans VS Code.',
     'HTML ou PHP ? Les deux partagent désormais une grande partie de leur interface.',
     'Astuce : Échap retire la sélection, sans retirer le survol de la page.',
-    'Tu peux enregistrer tes propriétés CSS préférées dans Favoris.',
+    'Tu peux enregistrer vos propriétés CSS préférées dans Favoris.',
     'En PHP, Shift + clic sur Source ouvre la règle CSS associée.',
-    'Double-clique sur la poignée latérale pour retrouver la largeur initiale de VWB.',
-    'En Édition OFF, tu peux naviguer sur le site comme en mode lecture.',
+    'Double-cliquez sur la poignée latérale pour retrouver la largeur initiale de VWB.',
+    'En Édition OFF, vous pouvez naviguer sur le site comme en mode lecture.',
     'L’explorateur HTML permet de développer ou replier les branches du DOM.',
     'Un autre secret se cache derrière huit clics sur le badge de version…',
     'Les retours de test font évoluer VWB, une DEV après l’autre.',
@@ -11290,8 +11290,8 @@ function clientScript(config = {}) {
   }
   function maxPanelDrawerHeight(){return Math.round(maxSharedDrawerHeight());}
   function resizeTipText(){
-    if(STATE.menuResizing&&resizeReleaseArmed)return resizeWasCollapsed?'✓ Relâche pour déployer VWB':'✓ Relâche pour réduire VWB';
-    if(STATE.menuResizing&&resizeGesture>0)return (resizeWasCollapsed?'Tire vers le haut pour déployer':'Tire vers le bas pour réduire')+' · '+Math.round(resizeGesture)+'/40 px';
+    if(STATE.menuResizing&&resizeReleaseArmed)return resizeWasCollapsed?'✓ Relâchez pour déployer VWB':'✓ Relâchez pour réduire VWB';
+    if(STATE.menuResizing&&resizeGesture>0)return (resizeWasCollapsed?'Tirez vers le haut pour déployer':'Tirez vers le bas pour réduire')+' · '+Math.round(resizeGesture)+'/40 px';
     if(root.classList.contains('collapsed'))return 'Glisser vers le haut pour déployer VWB';
     return 'Hauteur VWB : '+Math.round(Math.min(maxSharedDrawerHeight(),Math.max(0,sharedDrawer.getBoundingClientRect().height-sharedDrawerChromeOffset())))+' px / '+maxPanelDrawerHeight()+' px maximum';
   }
@@ -12996,7 +12996,7 @@ function clientScript(config = {}) {
   function closeExternalNavDialog(){pendingExternalUrl='';externalNavDialog.classList.remove('open');externalNavDialog.setAttribute('aria-hidden','true');}
   let addressExternalOnly=false;
   function openExternalNavDialog(url,browserOnly=false){
-    addressExternalOnly=browserOnly;for(const name of ['inspect','browse'])externalNavDialog.querySelector('[data-action='+name+']').hidden=browserOnly;externalNavDialog.querySelector('.hint').hidden=browserOnly;externalNavDialog.querySelector('.message').textContent=browserOnly?'Cette adresse quitte le serveur de ton projet. Ouvre-la dans le navigateur intégré de VS Code ou dans ton navigateur système, sans accès aux commandes VWB.':'Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.';
+    addressExternalOnly=browserOnly;for(const name of ['inspect','browse'])externalNavDialog.querySelector('[data-action='+name+']').hidden=browserOnly;externalNavDialog.querySelector('.hint').hidden=browserOnly;externalNavDialog.querySelector('.message').textContent=browserOnly?'Cette adresse quitte le serveur de votre projet. Ouvrez-la dans le navigateur intégré de VS Code ou dans votre navigateur système, sans accès aux commandes VWB.':'Ce lien quitte votre projet local. Choisissez entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou votre navigateur système.';
     externalNavDialog.querySelector('.native-error').hidden=true;externalNavDialog.querySelector('.native-error').textContent='';pendingExternalUrl=String(url||'');externalNavDialog.querySelector('.url').textContent=pendingExternalUrl;externalNavDialog.querySelector('.url').title=pendingExternalUrl;externalNavDialog.classList.add('open');externalNavDialog.setAttribute('aria-hidden','false');
   }
   externalNavDialog.querySelector('[data-action=cancel]').onclick=function(e){e.preventDefault();e.stopPropagation();closeExternalNavDialog();};
@@ -13005,7 +13005,7 @@ function clientScript(config = {}) {
   externalNavDialog.querySelector('[data-action=browser]').onclick=async function(e){e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const result=await postJson(location.origin+(addressExternalOnly?'/__vwb/open-address':'/__vwb/open-external'),{url:url});if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur système';}else{notice.textContent='Impossible d’ouvrir le site externe · '+((result&&result.error)||'erreur inconnue');}};
   externalNavDialog.querySelector('[data-action=native]').onclick=async function(e){
     e.preventDefault();e.stopPropagation();const url=pendingExternalUrl;if(!url)return;const button=this,error=externalNavDialog.querySelector('.native-error');button.disabled=true;error.hidden=true;
-    try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilise le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
+    try{const result=await postJson(location.origin+'/__vwb/open-address',{url:url,target:'integrated'});if(pendingExternalUrl!==url||!externalNavDialog.classList.contains('open'))return;if(result&&result.ok){closeExternalNavDialog();notice.textContent='✓ Site externe ouvert dans le navigateur VS Code';}else{error.textContent=(result&&result.error)||'Navigateur intégré indisponible. Utilisez le navigateur système.';error.hidden=false;}}finally{button.disabled=false;}
   };
   // Keep the backdrop mounted through pointerup/click: closing on pointerdown
   // lets Chromium retarget the click to the inspected page and lose its selection.
@@ -13174,12 +13174,12 @@ function clientScript(config = {}) {
         stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null)
       :clickTargetAt(stable?frozen.x:e.clientX,stable?frozen.y:e.clientY,
         stable?frozen.nativeTarget:e.target,stable?frozen.candidates:null);
-    if(!target){if(!e.shiftKey)clearSelection('canvas');notice.textContent='Canevas de page · aucune sélection. Glisse pour sélectionner dans toutes les directions · Shift + glissement : parents et enfants · Ctrl/Cmd + glissement : ajouter.';return;}
+    if(!target){if(!e.shiftKey)clearSelection('canvas');notice.textContent='Canevas de page · aucune sélection. Glissez pour sélectionner dans toutes les directions · Shift + glissement : parents et enfants · Ctrl/Cmd + glissement : ajouter.';return;}
     select(target,{additive:e.shiftKey,toggle:e.shiftKey});
     if(INSPECT_ONLY)notice.textContent=PHP_PREVIEW?labelFor(target)+' · CSS local modifiable, HTML protégé.':'🌐 Lecture seule · '+labelFor(target)+' sélectionné · inspection uniquement, aucune modification possible.';
     else if(STATE.selection.length>1)notice.textContent=STATE.selection.length+' éléments sélectionnés · ⇧ clic ajoute/retire · clic répété au même endroit remonte vers les parents.';
   },true);
-  document.addEventListener('submit',function(e){if(!canInspect())return;e.preventDefault();e.stopPropagation();notice.textContent=INSPECT_ONLY?'Snapshot externe · formulaire neutralisé en lecture seule.':'Mode édition strict · envoi du formulaire bloqué. Désactive Édition pour tester la page normalement.';},true);
+  document.addEventListener('submit',function(e){if(!canInspect())return;e.preventDefault();e.stopPropagation();notice.textContent=INSPECT_ONLY?'Snapshot externe · formulaire neutralisé en lecture seule.':'Mode édition strict · envoi du formulaire bloqué. Désactivez Édition pour tester la page normalement.';},true);
   document.addEventListener('focusin',function(e){if(!canInspect()||STATE.textEditing||isBuilder(e.target))return;const t=e.target;if(t&&t.matches&&t.matches('input,textarea,select,button,a,[contenteditable]')){try{t.blur();}catch(_){}}},true);
   // Same native-selection guard for HTML and rendered PHP. Never block VWB
   // inputs, active text editing, or the site's normal reading mode.
@@ -13653,9 +13653,9 @@ function clientScript(config = {}) {
   }
   function searchItemState(item){
     if(item.kind==='css'){const a=propertyApplicability(item.prop);return a;}
-    if(item.kind==='html'&&!STATE.selected)return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(item.kind==='html'&&!STATE.selected)return{active:false,reason:'Sélectionnez d’abord un élément.'};
     if(item.kind==='html'&&STATE.selected&&HTML_SCOPED_ATTRIBUTES[item.htmlKey]&&!HTML_SCOPED_ATTRIBUTES[item.htmlKey].split(',').includes(STATE.selected.tagName.toLowerCase()))return{active:false,reason:'Attribut HTML non applicable à cette balise. Types : '+HTML_SCOPED_ATTRIBUTES[item.htmlKey].replace(/,/g,', ')+'.'};
-    if(item.kind==='special'&&item.category==='Avancé'&&!STATE.selected&&item.specialKey==='inner')return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(item.kind==='special'&&item.category==='Avancé'&&!STATE.selected&&item.specialKey==='inner')return{active:false,reason:'Sélectionnez d’abord un élément.'};
     return{active:true,reason:''};
   }
   function collectSearchMatches(){
@@ -13699,7 +13699,7 @@ function clientScript(config = {}) {
     renderSearchFilters(preFilter);
     const matches=allScored.map(function(x){return x.item;});STATE.searchMatches=matches;if(STATE.searchActiveIndex>=matches.length)STATE.searchActiveIndex=Math.max(0,matches.length-1);
     searchSummary.textContent=(query?'« '+query+' » · ':'')+allScored.length+' résultat'+(allScored.length>1?'s':'')+(query?'':' · toutes les options');searchList.innerHTML='';
-    if(!matches.length){const empty=document.createElement('div');empty.id='__vwb_search_empty';empty.innerHTML='<b>Aucun résultat</b>Essaie un nom CSS, un terme français, une catégorie ou une action HTML.';searchList.appendChild(empty);updateSearchGhost();animateSearchMorph();return;}
+    if(!matches.length){const empty=document.createElement('div');empty.id='__vwb_search_empty';empty.innerHTML='<b>Aucun résultat</b>Essayez un nom CSS, un terme français, une catégorie ou une action HTML.';searchList.appendChild(empty);updateSearchGhost();animateSearchMorph();return;}
     function createRow(item,index){const a=searchItemState(item),row=document.createElement('div');row.className='__vwb_search_result'+(index===STATE.searchActiveIndex?' active':'')+(a.active?'':' inactive');row.dataset.index=String(index);row.style.animationDelay=Math.min(index,10)*12+'ms';
       const icon=document.createElement('div');icon.className='__vwb_search_icon';icon.textContent=searchInitial(item.category);row.appendChild(icon);
       const main=document.createElement('div');main.className='__vwb_search_main';const line=document.createElement('div');line.className='__vwb_search_line';const label=document.createElement('span');label.className='__vwb_search_label';label.textContent=item.label;line.appendChild(label);if(item.kind==='css'){const prop=document.createElement('span');prop.className='__vwb_search_prop';prop.textContent=item.prop;line.appendChild(prop);}main.appendChild(line);const desc=document.createElement('div');desc.className='__vwb_search_desc';desc.textContent=a.active?item.description:(a.reason||item.description);main.appendChild(desc);row.appendChild(main);
@@ -13748,7 +13748,7 @@ function clientScript(config = {}) {
   let searchReadOnlyTimer=0;
   function showReadOnlySearchHint(anchor,message){
     if(!anchor)return;
-    const text=message||'Mode édition OFF · active Édition ON pour accéder à cette option.';
+    const text=message||'Mode édition OFF · activez Édition ON pour accéder à cette option.';
     // Une infobulle ancrée au résultat ; pas de sélection ni de clic transmis.
     const tooltip=actionTooltip;hideActionTooltip();
     tooltip.textContent=text;tooltip.classList.add('show');
@@ -13817,8 +13817,8 @@ function clientScript(config = {}) {
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
       if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
-      else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
-      else if(!STATE.selected)reason='Source indisponible : sélectionne un élément HTML généré.';
+      else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : activez Édition ON.';
+      else if(!STATE.selected)reason='Source indisponible : sélectionnez un élément HTML généré.';
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
     }else if(EXTERNAL_READONLY)reason='Source indisponible : ce site externe ne possède pas de fichier source local associé.';
     else if(STATE.selected&&!STATE.nodeId)reason='Source indisponible : cet élément dynamique ne correspond pas à un nœud HTML source identifié.';
@@ -13921,7 +13921,7 @@ function clientScript(config = {}) {
       }
       inner.classList.add('__vwb_box_inner');layer.appendChild(inner);inner=layer;
     }
-    card.append(inner,vwbToolNode('small','','Valeurs CSS calculées. Modifie un côté pour enregistrer via le moteur CSS habituel.'));fields.appendChild(card);updateVwbBoxModel();
+    card.append(inner,vwbToolNode('small','','Valeurs CSS calculées. Modifiez un côté pour enregistrer via le moteur CSS habituel.'));fields.appendChild(card);updateVwbBoxModel();
   }
   function updateVwbBoxModel(){
     const card=fields.querySelector('.__vwb_boxmodel'),target=STATE.selected;if(!card||!target||NATIVE_DM)return;
@@ -13949,7 +13949,7 @@ function clientScript(config = {}) {
     capture.type=compare.type='button';buttons.append(capture,compare);card.append(buttons,result,vwbToolNode('small','','Comparaison visuelle simplifiée d’un élément et de ses propriétés CSS, sans images ni descendants complexes. Le code source reste intact. Le point avant reste en mémoire dans ce document.'));
     const same=()=>STATE.selected===target&&target.isConnected&&selectionTargets().length===1;
     function draw(){
-      result.replaceChildren();if(!vwbComparison||vwbComparison.target!==target){result.textContent='Capture l’état avant, modifie le CSS de l’élément puis compare.';return;}
+      result.replaceChildren();if(!vwbComparison||vwbComparison.target!==target){result.textContent='Capture l’état avant, modifiez le CSS de l’élément puis comparez.';return;}
       const before=vwbComparison.snapshot,after=vwbSnapshot(target),grid=vwbToolNode('div','__vwb_compare_grid');
       for(const [name,s] of [['Avant',before],['Après',after]]){
         const side=vwbToolNode('div','__vwb_compare_side'),swatch=vwbToolNode('div','__vwb_compare_swatch',s.text||'Élément sans texte');
@@ -13979,13 +13979,13 @@ function clientScript(config = {}) {
     fields.innerHTML='';notice.textContent='';
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
-    if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
-    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis recharge l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
+    if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Cliquez sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
+    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis rechargez l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
     if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
-    if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
+    if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Vous pouvez utiliser votre site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.
-    if(INSPECT_ONLY&&!STATE.selected&&!PHP_PREVIEW){fields.innerHTML='<div class="full __vwb_read_mode"><b>🔎 Site externe · inspecteur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Clique un élément de la page pour inspecter sa balise, ses parents/enfants, ses attributs, ses dimensions et ses styles calculés. Clique sur <b>🔎 Inspecteur</b> en haut pour revenir au mode navigateur.</div></div>';return;}
+    if(INSPECT_ONLY&&!STATE.selected&&!PHP_PREVIEW){fields.innerHTML='<div class="full __vwb_read_mode"><b>🔎 Site externe · inspecteur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Cliquez sur un élément de la page pour inspecter sa balise, ses parents/enfants, ses attributs, ses dimensions et ses styles calculés. Cliquez sur <b>🔎 Inspecteur</b> en haut pour revenir au mode navigateur.</div></div>';return;}
     // Group deletion must be visible in the CURRENT inspector tab, not hidden
     // behind an HTML tab switch. Keyboard Delete can be intercepted by an
     // actively focused CSS input, so provide a persistent explicit action.
@@ -14017,7 +14017,7 @@ function clientScript(config = {}) {
     if(!defs.length){
       const empty=document.createElement('div');
       empty.className='__vwb_favorites_empty full';
-      empty.innerHTML='<span class="__vwb_favorites_empty_star" aria-hidden="true">☆</span><strong>Aucun favori CSS</strong><span>Clique sur l’étoile à côté de !important dans une catégorie pour retrouver la propriété ici.</span>';
+      empty.innerHTML='<span class="__vwb_favorites_empty_star" aria-hidden="true">☆</span><strong>Aucun favori CSS</strong><span>Cliquez sur l’étoile à côté de !important dans une catégorie pour retrouver la propriété ici.</span>';
       fields.appendChild(empty);return;
     }
     const filter=vwbToolNode('input','full __vwb_favorite_filter');filter.type='search';filter.placeholder='Filtrer les '+defs.length+' favoris CSS…';filter.setAttribute('aria-label','Filtrer les favoris CSS');fields.appendChild(filter);
@@ -14278,7 +14278,7 @@ function clientScript(config = {}) {
     function drawResults(){results.replaceChildren();let group='';for(const r of developerResults){if(issues.checked&&r.status==='ok')continue;if(r.group!==group){group=r.group;make('h4',group,'',results);}const row=make('div',undefined,'dev-result',results);make('span',r.name,'',row);make('span',r.status==='ok'?'OK':r.status==='skip'?'Non applicable':'Échec','dev-'+r.status,row);if(r.detail)row.title=r.detail;}const n=developerResults.filter(r=>r.status==='ok').length,f=developerResults.filter(r=>r.status==='fail').length,k=developerResults.filter(r=>r.status==='skip').length;summary.textContent=developerResults.length?n+' réussis · '+f+' échecs · '+k+' non applicables — diagnostic '+developerRunNumber:'Aucun diagnostic lancé.';}
     issues.onchange=drawResults;button(toolbar,'Lancer les '+developerChecks.length+' diagnostics',()=>{developerRunNumber++;developerResults=developerChecks.filter(x=>!filter.value||x[0]===filter.value).map(([group,name,check])=>{try{const v=check();return {group,name,status:v===null?'skip':v?'ok':'fail'};}catch(e){return{group,name,status:'fail',detail:String(e.message||e)};}});drawResults();});
     button(toolbar,'Effacer les résultats',()=>{developerResults=[];drawResults();});button(toolbar,'Rapport texte',()=>{const out=host.querySelector('.dev-report');out.hidden=false;out.value=developerResults.map(r=>r.status.toUpperCase()+' · '+r.group+' · '+r.name+(r.detail?' · '+r.detail:'')).join(String.fromCharCode(10));out.focus({preventScroll:true});out.select();});const report=make('textarea',undefined,'dev-report');report.hidden=true;report.readOnly=true;report.setAttribute('aria-label','Rapport de diagnostic à copier');drawResults();
-    make('h3','Exercices sur les interfaces');make('p','Les tests suivants sont déclenchés uniquement à ta demande. Les notifications sont clairement préfixées TEST.','dev-sub');
+    make('h3','Exercices sur les interfaces');make('p','Les tests suivants sont déclenchés uniquement à votre demande. Les notifications sont clairement préfixées TEST.','dev-sub');
     const controls=make('div',undefined,'dev-cards');
     function card(name,desc){const c=make('section',undefined,'dev-card',controls);make('h4',name,'',c);make('p',desc,'',c);return make('div',undefined,'dev-actions',c);}
     let c=card('Menus et recherche','Ouvrir les fenêtres réelles ; tester les filtres, le clavier et le survol.');button(c,'Recherche CSS',()=>openSearch({select:false}));button(c,'Explorateur HTML',()=>showDomSearch());button(c,'Opacité',()=>opacityToggle.click());
@@ -14298,7 +14298,7 @@ function clientScript(config = {}) {
     const experimentArea=make('div',undefined,'dev-experiments');
     const demo=make('div',undefined,'dev-fixture',experimentArea);demo.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%;margin-inline:auto;padding:12px;border:1px solid var(--vwb-border);border-radius:8px;background:#151c25;color:#edf2f8;overflow:auto;';
     const demoItems=[];for(let i=1;i<=6;i++){const el=make('div','Carte '+i,'dev-fixture-item',demo);el.tabIndex=0;demoItems.push(el);}
-    const output=make('pre','Choisis une expérience.','dev-output',experimentArea);output.setAttribute('aria-live','polite');
+    const output=make('pre','Choisissez une expérience.','dev-output',experimentArea);output.setAttribute('aria-live','polite');
     const actions=make('div',undefined,'dev-actions',experimentArea);
     function say(text){output.textContent=text;}
     const base=demo.style.cssText,baseItems=demoItems.map(el=>el.style.cssText);let baseline=null,labUndo=[],labRedo=[];
@@ -14323,13 +14323,13 @@ function clientScript(config = {}) {
     change('Test de conteneur',()=>{demo.style.containerType='inline-size';demo.style.width='360px';demoItems[0].style.fontSize='5cqi';});
     button(actions,'Animation / timeline',()=>{demoItems[0].animate([{transform:'translateX(0)'},{transform:'translateX(25px) rotate(4deg)'},{transform:'translateX(0)'}],{duration:900,easing:'ease-in-out'});say('Animation 900 ms · Web Animations API');});
     button(actions,'Mesurer les boîtes',()=>{const r=demo.getBoundingClientRect();say([Math.round(r.width)+' × '+Math.round(r.height)+' px',...demoItems.map(el=>{const x=el.getBoundingClientRect();return el.textContent+' : '+Math.round(x.width)+' × '+Math.round(x.height)+' px · X '+Math.round(x.left-r.left)+' / Y '+Math.round(x.top-r.top);})].join(String.fromCharCode(10)));});
-    button(actions,'Capturer avant',()=>{baseline=snapshot();say('État avant mémorisé. Modifie l’échantillon puis compare.');});
+    button(actions,'Capturer avant',()=>{baseline=snapshot();say('État avant mémorisé. Modifiez l’échantillon puis comparez.');});
     button(actions,'Diff avant / après',()=>{if(!baseline){say('Capture d’abord un état avant.');return;}const now=snapshot(),diff=[];const a=document.createElement('div'),b=document.createElement('div');function compare(x,y,label){a.style.cssText=x;b.style.cssText=y;for(const k of new Set([...Array.from(a.style),...Array.from(b.style)])){const v=a.style.getPropertyValue(k),w=b.style.getPropertyValue(k);if(v!==w)diff.push(label+' · '+k+' : '+(v||'—')+' → '+(w||'—'));}}compare(baseline.layout,now.layout,'Conteneur');now.items.forEach((v,i)=>compare(baseline.items[i],v,'Carte '+(i+1)));if(baseline.order.join()!=now.order.join())diff.push('Ordre DOM modifié');say(diff.join(String.fromCharCode(10))||'Aucune différence.');});
     button(actions,'Annuler prototype',()=>{if(labUndo.length){labRedo.push(snapshot());restore(labUndo.pop());say('Annulation isolée');}else say('Historique du prototype vide.');});
     button(actions,'Rétablir prototype',()=>{if(labRedo.length){labUndo.push(snapshot());restore(labRedo.pop());say('Rétablissement isolé');}else say('Aucun rétablissement disponible.');});
     button(actions,'Réinitialiser prototype',()=>{demo.getAnimations({subtree:true}).forEach(a=>a.cancel());restore({layout:base,items:baseItems,order:[0,1,2,3,4,5]});labUndo=[];labRedo=[];baseline=null;say('Échantillon réinitialisé.');});
     make('h3','Audits expérimentaux de la page ouverte');make('p','Lecture seule · aucune écriture ni envoi de données. Les résultats sont des pistes à vérifier, pas une certification.','dev-sub');
-    const auditActions=make('div',undefined,'dev-actions');const audit=make('pre','Choisis un audit.','dev-output');audit.setAttribute('aria-live','polite');
+    const auditActions=make('div',undefined,'dev-actions');const audit=make('pre','Choisissez un audit.','dev-output');audit.setAttribute('aria-live','polite');
     const showAudit=lines=>audit.textContent=Array.isArray(lines)?lines.join(String.fromCharCode(10)):lines;
     const pageElements=()=>Array.from(document.querySelectorAll('body *')).filter(el=>!isBuilder(el));
     const describe=el=>el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+(el.classList.length?'.'+Array.from(el.classList).filter(x=>!x.startsWith('__vwb_')).slice(0,2).join('.'):'');
@@ -14344,13 +14344,13 @@ function clientScript(config = {}) {
     button(auditActions,'Position fixed / sticky',()=>auditList('Éléments fixed ou sticky',pageElements().filter(el=>['fixed','sticky'].includes(getComputedStyle(el).position)).map(describe)));
     button(auditActions,'Conteneurs défilants',()=>auditList('Conteneurs avec débordement défilable',pageElements().filter(el=>{const cs=getComputedStyle(el);return (['auto','scroll'].includes(cs.overflowY)&&el.scrollHeight>el.clientHeight)||(['auto','scroll'].includes(cs.overflowX)&&el.scrollWidth>el.clientWidth);}).map(describe)));
     button(auditActions,'Couleurs utilisées',()=>{const colors=new Map();for(const el of pageElements().slice(0,2000)){const cs=getComputedStyle(el);for(const v of [cs.color,cs.backgroundColor])colors.set(v,(colors.get(v)||0)+1);}showAudit(['Couleurs calculées (2 000 premiers éléments maximum)',...Array.from(colors).sort((a,b)=>b[1]-a[1]).slice(0,30).map(x=>x[0]+' · '+x[1])]);});
-    button(auditActions,'Styles de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionne un élément avant cet audit.');return;}const el=STATE.selected,cs=getComputedStyle(el),r=el.getBoundingClientRect();showAudit([describe(el),uniqueSelector(el),Math.round(r.width)+' × '+Math.round(r.height)+' px',...['display','position','margin','padding','gap','color','background-color','font-size','transform','z-index','overflow','pointer-events'].map(k=>k+' : '+cs.getPropertyValue(k))]);});
-    button(auditActions,'Pseudo-éléments de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionne un élément avant cet audit.');return;}showAudit(['::before','::after'].map(p=>{const cs=getComputedStyle(STATE.selected,p);return p+' · content='+cs.content+' · display='+cs.display+' · color='+cs.color;}));});
+    button(auditActions,'Styles de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionnez un élément avant cet audit.');return;}const el=STATE.selected,cs=getComputedStyle(el),r=el.getBoundingClientRect();showAudit([describe(el),uniqueSelector(el),Math.round(r.width)+' × '+Math.round(r.height)+' px',...['display','position','margin','padding','gap','color','background-color','font-size','transform','z-index','overflow','pointer-events'].map(k=>k+' : '+cs.getPropertyValue(k))]);});
+    button(auditActions,'Pseudo-éléments de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionnez un élément avant cet audit.');return;}showAudit(['::before','::after'].map(p=>{const cs=getComputedStyle(STATE.selected,p);return p+' · content='+cs.content+' · display='+cs.display+' · color='+cs.color;}));});
     button(auditActions,'Règles CSS accessibles',()=>{let rules=0,blocked=0;for(const sheet of document.styleSheets){try{rules+=sheet.cssRules.length;}catch(_){blocked++;}}showAudit(['Feuilles : '+document.styleSheets.length,'Règles de premier niveau accessibles : '+rules,'Feuilles non lisibles : '+blocked]);});
     button(auditActions,'Chronométrer la recherche',()=>{const start=performance.now(),index=buildSearchIndex();let hits=0;for(const q of ['opacity','width','marge','grid','color'])hits+=index.filter(x=>scoreSearchItem(x,q)>0).length;showAudit(['5 recherches dans le catalogue VWB','Correspondances cumulées : '+hits,'Durée : '+(performance.now()-start).toFixed(2)+' ms (ce lancement uniquement)']);});
     button(auditActions,'Ressources déjà chargées',()=>{const rows=performance.getEntriesByType('resource');const kinds=new Map();rows.forEach(x=>kinds.set(x.initiatorType,(kinds.get(x.initiatorType)||0)+1));showAudit(['Entrées Performance Resource Timing : '+rows.length,...Array.from(kinds).map(x=>x[0]+' : '+x[1])]);});
     button(auditActions,'Réactivité du navigateur',()=>{const deltas=[];let last=performance.now();function tick(t){deltas.push(t-last);last=t;if(deltas.length<30&&audit.isConnected&&developerEnabled)requestAnimationFrame(tick);else showAudit(['Mesure indicative sur '+deltas.length+' images','Intervalle moyen : '+(deltas.reduce((a,b)=>a+b,0)/deltas.length).toFixed(2)+' ms','Intervalle maximal : '+Math.max(...deltas).toFixed(2)+' ms']);}requestAnimationFrame(tick);});
-    make('h3','Tests manuels sur un projet de démonstration');make('p','Ouvre examples/dev-lab/index.html ou index.php depuis le pack de sources. Les opérations d’écriture, les formulaires et les navigations ne sont pas exécutés automatiquement.','dev-sub');
+    make('h3','Tests manuels sur un projet de démonstration');make('p','Ouvrez examples/dev-lab/index.html ou index.php depuis le pack de sources. Les opérations d’écriture, les formulaires et les navigations ne sont pas exécutés automatiquement.','dev-sub');
     const manual=make('div',undefined,'dev-manual');for(const task of ['Sélection / Échap / Shift / Alt / contours / scroll temporaire / clic droit','Déplacement, redimensionnement, lasso et sélection multiple','Propriétés CSS, pseudo-classes, media queries, favoris, glisser-déposer des catégories','Édition texte, attributs, duplication, suppression et historique (HTML)','Source PHP, règle CSS unique / partagée, Shift + clic, historique','URL, précédent / suivant, rechargement, annulation et progression','Formulaires GET/POST, sessions PHP, CSRF, alert / confirm / prompt','Copie en Édition OFF, tooltips, zoom, opacité, masquage et restauration','Console et DevTools, erreurs JS, focus, fenêtres étroites et multi-écrans','Flex imbriqué, Grid, sous-grilles, conteneurs responsives et styles conditionnels','Éléments sticky, fixed, transformations 3D, SVG, pseudo-éléments','IDs dupliqués, caractères spéciaux, labels et formulaires complexes','Éléments générés ou supprimés par JavaScript après sélection','Scroll horizontal, RTL, scroll snap et zoom à 400 %','Modifier une variable CSS partagée puis Annuler/Rétablir','Feuilles CSS multiples et styles en cascade avec !important','Éléments dans details, popover, template et Shadow DOM','Tester une navigation pendant un chargement ou un dialogue','Tester un grand DOM, une recherche rapide et un changement de catégorie simultané','Tester les différences macOS/Windows, Retina, clavier seul et mouvement réduit']){const label=make('label',undefined,'',manual);const checkbox=make('input',undefined,'',label);checkbox.type='checkbox';make('span',task,'',label);}
   }
   function escapeUi(value){return String(value==null?'':value).replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];});}
@@ -14361,7 +14361,7 @@ function clientScript(config = {}) {
   function isReplacedElement(el){if(!el)return false;const tag=el.tagName.toLowerCase();if(REPLACED_TAGS.has(tag))return true;return tag==='input'&&String(el.type||'').toLowerCase()==='image';}
   function propertyApplicability(prop,context){
     if(NATIVE_DM&&STATE.selected){const v=nativeState?.values?.[prop];return {active:!!v?.active,reason:v?'Propriété non modifiable dans la sélection actuelle.':'Propriété non encore transmise par le DM V3.'};}
-    if(!STATE.selected)return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(!STATE.selected)return{active:false,reason:'Sélectionnez d’abord un élément.'};
     if(prop==='display'||prop==='visibility'||prop==='opacity')return{active:true};
     // Les propositions expérimentales non reconnues par le navigateur sont affichées
     // mais explicitement désactivées, sans proposer une écriture CSS invalide.
@@ -14403,7 +14403,7 @@ function clientScript(config = {}) {
     button.setAttribute('aria-label',(active?'Désactiver':'Activer')+' !important pour '+prop);
     button.title=enabled
       ?(active?'Retirer !important de '+prop+' (enregistrer dans le CSS)':'Ajouter !important à '+prop+' (enregistrer dans le CSS)')
-      :'Sélectionne un élément et une propriété CSS applicable.';
+      :'Sélectionnez un élément et une propriété CSS applicable.';
   }
 
 
@@ -14605,7 +14605,7 @@ function clientScript(config = {}) {
 
     const keywords=supportedValues(prop,[].concat(spec.keywords||[],GLOBAL_VALUES));
     if(keywords.length){
-      number.title='Nombre libre ou valeur CSS spéciale · clique pour rechercher dans les propositions';
+      number.title='Nombre libre ou valeur CSS spéciale · cliquez pour rechercher dans les propositions';
       const openKeywordMenu=function(){if(SMART_SELECT_ACTIVE&&SMART_SELECT_ACTIVE.button===number)return;openSmartMenu(number,keywords,number.value,function(v){number.value=String(v);syncUnitAvailability();previewCss(prop,standardValue());commitStandard();},null,{focusSearch:false,query:'',placeholder:'Rechercher : normal, auto, inherit…'});};
       number.addEventListener('focus',openKeywordMenu);
       number.addEventListener('click',function(e){e.stopPropagation();openKeywordMenu();});
@@ -14728,7 +14728,7 @@ function clientScript(config = {}) {
   function renderMultiTargetHeader(kind){
     const targets=selectionTargets();
     const header=document.createElement('div');header.className='full __vwb_context_banner __vwb_multi_target_mode';
-    header.innerHTML='<div class="text"><b>Mode plusieurs cibles · '+targets.length+' éléments</b><div style="color:var(--vwb-muted);margin-top:3px">Les opérations structurelles HTML ne doivent pas affecter accidentellement tout le groupe. Choisis un élément précis, ou travaille sur les styles CSS du groupe.</div></div>';
+    header.innerHTML='<div class="text"><b>Mode plusieurs cibles · '+targets.length+' éléments</b><div style="color:var(--vwb-muted);margin-top:3px">Les opérations structurelles HTML ne doivent pas affecter accidentellement tout le groupe. Choisissez un élément précis, ou travaillez sur les styles CSS du groupe.</div></div>';
     fields.appendChild(header);
     const group=document.createElement('div');group.className='full __vwb_target_picker';
     const heading=document.createElement('div');heading.className='title';heading.textContent='Cibles sélectionnées · '+kind;group.appendChild(heading);
@@ -14737,7 +14737,7 @@ function clientScript(config = {}) {
   }
   function renderMultiHtmlFields(){
     renderMultiTargetHeader('HTML');
-    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Pour éditer le texte, dupliquer ou modifier les attributs, choisis une cible ci-dessus. Une suppression groupée exige une confirmation avant toute modification.';fields.appendChild(info);
+    const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent='Pour éditer le texte, dupliquer ou modifier les attributs, choisissez une cible ci-dessus. Une suppression groupée exige une confirmation avant toute modification.';fields.appendChild(info);
     const groupDelete=document.createElement('button');groupDelete.type='button';groupDelete.id='__vwb_multi_delete';groupDelete.className='__vwb_multi_delete_button';groupDelete.textContent='Supprimer les '+selectionTargets().length+' éléments sélectionnés…';groupDelete.title='Demander confirmation et supprimer le groupe en une seule opération annulable';
     groupDelete.onclick=function(){requestDeleteSelected('multi-panel');};fields.appendChild(groupDelete);
     const css=document.createElement('button');css.type='button';css.className='__vwb_multi_css_button';css.textContent='Modifier les propriétés CSS du groupe';css.onclick=function(){setTab('Essentiel');};fields.appendChild(css);
@@ -14763,8 +14763,8 @@ function clientScript(config = {}) {
     }
     if(selectionTargets().length>1){renderMultiHtmlFields();return;}
     if(!STATE.selected){
-      fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">&lt;/&gt;</div><h3>Aucun élément HTML sélectionné</h3><p>Clique directement sur un contenu visible dans la page, ou utilise le fil d’Ariane pour choisir volontairement un conteneur parent. VWB n’impose aucune sélection quand tu travailles dans le canevas.</p><div class="features"><span class="feature">Balise</span><span class="feature">Texte</span><span class="feature">ID & classes</span><span class="feature">Attributs</span><span class="feature">Dupliquer</span><span class="feature">Supprimer</span></div><div class="actions"><button type="button" id="__vwb_html_pick_body">Sélectionner &lt;body&gt;</button><button type="button" id="__vwb_html_go_page">Retour au canevas</button></div></div></div>';
-      const pick=fields.querySelector('#__vwb_html_pick_body');if(pick)pick.onclick=function(){if(NATIVE_DM)nativeSend('html-body');else select(document.body);};const canvas=fields.querySelector('#__vwb_html_go_page');if(canvas)canvas.onclick=function(){clearSelection(NATIVE_DM?'escape':'canvas');notice.textContent='Canevas de page · aucune sélection. Clique sur un contenu visible pour commencer.';};return;
+      fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">&lt;/&gt;</div><h3>Aucun élément HTML sélectionné</h3><p>Cliquez directement sur un contenu visible dans la page, ou utilisez le fil d’Ariane pour choisir volontairement un conteneur parent. VWB n’impose aucune sélection quand vous travaillez dans le canevas.</p><div class="features"><span class="feature">Balise</span><span class="feature">Texte</span><span class="feature">ID & classes</span><span class="feature">Attributs</span><span class="feature">Dupliquer</span><span class="feature">Supprimer</span></div><div class="actions"><button type="button" id="__vwb_html_pick_body">Sélectionner &lt;body&gt;</button><button type="button" id="__vwb_html_go_page">Retour au canevas</button></div></div></div>';
+      const pick=fields.querySelector('#__vwb_html_pick_body');if(pick)pick.onclick=function(){if(NATIVE_DM)nativeSend('html-body');else select(document.body);};const canvas=fields.querySelector('#__vwb_html_go_page');if(canvas)canvas.onclick=function(){clearSelection(NATIVE_DM?'escape':'canvas');notice.textContent='Canevas de page · aucune sélection. Cliquez sur un contenu visible pour commencer.';};return;
     }
     if(STATE.selection&&STATE.selection.length>1){const multi=document.createElement('div');multi.className='full __vwb_context_banner';multi.innerHTML='<div class="text"><b>'+STATE.selection.length+' éléments sélectionnés</b><div style="color:var(--vwb-muted);margin-top:2px">Les onglets CSS agissent sur tout le groupe. Les actions HTML structurelles restent ciblées sur l’élément principal orange pour éviter les modifications ambiguës.</div></div>';fields.appendChild(multi);}
     const selectedTag=NATIVE_DM?(data?.tag||'div'):STATE.selected.tagName.toLowerCase();
@@ -14835,14 +14835,14 @@ function clientScript(config = {}) {
     const state=nativeState,data=state?.advanced;
     const valid=()=>state?.document===nativeState?.document&&state?.selection===nativeState?.selection;
     if(!state?.selected||!state.count){
-      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionne un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
+      const empty=document.createElement('div');empty.className='full __vwb_empty_state';empty.innerHTML='<div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Sélectionnez un élément dans l’aperçu pour accéder aux outils avancés.</p><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div>';fields.appendChild(empty);empty.querySelector('button').onclick=()=>nativeSend('html-body');return;
     }
     root.classList.toggle('__vwb_advanced_compact',true);
     const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
     const apply=raw.querySelector('button');apply.textContent=state.count>1?'Appliquer au groupe':'Appliquer';
     raw.querySelectorAll('input,button').forEach(el=>el.disabled=!state.editable);
     apply.onclick=()=>{const property=raw.querySelector('#__vwb_raw_prop').value.trim(),value=raw.querySelector('#__vwb_raw_value').value;if(!valid()||!nativeState?.editable)return;if(!/^[a-z][a-z0-9-]{0,80}$/.test(property)||!validateFieldValue(property,value)){notice.textContent='⚠ Propriété ou valeur CSS invalide.';return;}nativeSend('raw-css',{property,value});};
-    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionne une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
+    if(state.count>1){const info=document.createElement('div');info.className='full __vwb_multi_safe_note';info.textContent=state.count+' éléments sélectionnés · CSS libre appliqué au groupe. Sélectionnez une cible pour modifier son HTML interne.';fields.appendChild(info);return;}
     for(const [label,value] of [['Sélecteur ciblé',data?.selector||''],['Source automatique',data?.source||'Déterminée à la prochaine modification']]){const wrap=document.createElement('label');wrap.className='wide';wrap.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=value;wrap.appendChild(input);fields.appendChild(wrap);}
     const html=htmlTextarea('HTML interne — édition code',data?.inner||'','inner','full'),ta=html.querySelector('textarea');ta.style.minHeight='150px';ta.style.fontFamily='ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';ta.readOnly=!data?.innerEditable;
     const button=document.createElement('button');button.textContent='Appliquer le HTML interne';button.disabled=!data?.innerEditable;button.onclick=()=>{if(valid()&&nativeState?.advanced?.innerEditable&&ta.value.length<=16384)nativeSend('html',{operation:'setInnerHtml',value:ta.value});};html.appendChild(button);fields.appendChild(html);
@@ -14850,7 +14850,7 @@ function clientScript(config = {}) {
   function renderAdvancedFields(){
     root.classList.toggle('__vwb_advanced_compact',!!STATE.selected);
     if(selectionTargets().length>1){renderMultiAdvancedFields();return;}
-    if(!STATE.selected){fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Les outils avancés agissent directement sur l’élément actif. Sélectionne un élément de la page pour accéder au CSS libre, au sélecteur ciblé, à la source et à l’édition HTML interne.</p><div class="features"><span class="feature">CSS libre</span><span class="feature">Sélecteur</span><span class="feature">Source</span><span class="feature">HTML interne</span></div><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div></div>';const pick=fields.querySelector('#__vwb_advanced_pick_body');if(pick)pick.onclick=function(){select(document.body);};return;}
+    if(!STATE.selected){fields.innerHTML='<div class="__vwb_empty_state"><div><div class="icon">⚙</div><h3>Aucun élément sélectionné</h3><p>Les outils avancés agissent directement sur l’élément actif. Sélectionnez un élément de la page pour accéder au CSS libre, au sélecteur ciblé, à la source et à l’édition HTML interne.</p><div class="features"><span class="feature">CSS libre</span><span class="feature">Sélecteur</span><span class="feature">Source</span><span class="feature">HTML interne</span></div><div class="actions"><button type="button" id="__vwb_advanced_pick_body">Sélectionner &lt;body&gt;</button></div></div></div>';const pick=fields.querySelector('#__vwb_advanced_pick_body');if(pick)pick.onclick=function(){select(document.body);};return;}
     const raw=document.createElement('div');raw.className='full';raw.innerHTML='<div class="__vwb_raw_group"><label>Propriété CSS<input id="__vwb_raw_prop" placeholder="ex. background-color" autocomplete="off"></label><label>Valeur CSS<input id="__vwb_raw_value" placeholder="ex. #2563eb" autocomplete="off"></label><button id="__vwb_raw_apply">Appliquer</button></div>';fields.appendChild(raw);
     raw.querySelector('#__vwb_raw_apply').onclick=function(){const p=raw.querySelector('#__vwb_raw_prop').value.trim(),v=raw.querySelector('#__vwb_raw_value').value;if(p)commitCss(p,v);};
     const selector=document.createElement('label');selector.className='wide';selector.textContent='Sélecteur ciblé';const s=document.createElement('input');s.value=STATE.selector+STATE.pseudo;s.readOnly=true;selector.appendChild(s);fields.appendChild(selector);
@@ -14889,7 +14889,7 @@ function clientScript(config = {}) {
     syncHistoryButtons(data);fields.innerHTML='';
 
     const hero=document.createElement('div');hero.className='full __vwb_history_hero';
-    hero.innerHTML='<div class="__vwb_history_hero_icon">↶</div><div class="__vwb_history_hero_copy"><b>Historique des modifications</b><span>Retrouve ce que VWB a changé, annule/rétablis proprement et saute directement au code concerné.</span></div><div class="__vwb_history_count"></div>';
+    hero.innerHTML='<div class="__vwb_history_hero_icon">↶</div><div class="__vwb_history_hero_copy"><b>Historique des modifications</b><span>Retrouve ce que VWB a changé, annulez/rétablissez proprement et accédez directement au code concerné.</span></div><div class="__vwb_history_count"></div>';
     hero.querySelector('.__vwb_history_count').textContent=(data.items&&data.items.length?data.items.length:0)+' action'+((data.items&&data.items.length===1)?'':'s');fields.appendChild(hero);
 
     const actions=document.createElement('div');actions.className='full __vwb_history_actions';
@@ -14989,7 +14989,7 @@ function clientScript(config = {}) {
   }
 
   async function commitPhpCss(changes,label){
-    if(!canPhpCss()){notice.textContent='Sélectionne un élément associé à une règle CSS locale vérifiée.';return false;}
+    if(!canPhpCss()){notice.textContent='Sélectionnez un élément associé à une règle CSS locale vérifiée.';return false;}
     const chosen=STATE.phpSource, target=STATE.selected;
     STATE.phpCssBusy=true;let result;
     try{result=await postJson('/__vwb/php-css-apply',Object.assign({},chosen.rule,{digest:chosen.digest,changes}));markSelfVersion(result);syncHistoryButtons(result);
@@ -15039,7 +15039,7 @@ function clientScript(config = {}) {
       const mismatched=targets.filter(function(el){return el&&document.contains(el)&&safeComputed(el,'display').toLowerCase()!==expected;});
       if(mismatched.length){
         const actual=safeComputed(mismatched[0],'display')||'inconnu';
-        notice.textContent='⚠ CSS enregistré, mais display calculé : '+actual+' (demandé : '+expected+'). Vérifie la cascade CSS ou le chargement de la feuille.';
+        notice.textContent='⚠ CSS enregistré, mais display calculé : '+actual+' (demandé : '+expected+'). Vérifiez la cascade CSS ou le chargement de la feuille.';
         notice.title=notice.textContent;
       }else notice.removeAttribute('title');
     }
@@ -15259,7 +15259,7 @@ function clientScript(config = {}) {
     // Deleting a selected parent already deletes its children. Never submit
     // overlapping dynamic targets as separate source edits.
     const selected=initiallySelected.filter(el=>!initiallySelected.some(other=>other!==el&&other.contains(el)));
-    if(!selected.length){notice.textContent='⚠ Sélectionne un élément à supprimer.';return false;}
+    if(!selected.length){notice.textContent='⚠ Sélectionnez un élément à supprimer.';return false;}
     if(selected.some(el=>/^(html|head|body)$/i.test(el.tagName))){notice.textContent='⚠ Suppression bloquée : un élément structurel fait partie de la sélection.';return false;}
     // Release 1.0: HTML source is the only deletable owner. Elements created
     // at runtime by JavaScript remain inspectable and CSS-editable (including
@@ -15270,7 +15270,7 @@ function clientScript(config = {}) {
     const generatedDescendant=selected.some(hasNonSourceDescendant);
     if(dynamicTarget||generatedDescendant){
       const explanation=dynamicTarget
-        ? 'Élément généré par JavaScript : suppression indisponible depuis VWB. Modifie son fichier source pour le supprimer.'
+        ? 'Élément généré par JavaScript : suppression indisponible depuis VWB. Modifiez son fichier source pour le supprimer.'
         : 'Ce conteneur contient des éléments générés par JavaScript : suppression indisponible depuis VWB.';
       notice.textContent='⚠ '+explanation+(selected.length>1?' Aucun élément supprimé.':'');
       return false;
@@ -15282,7 +15282,7 @@ function clientScript(config = {}) {
     const mustConfirm=group||frozen[0].element.querySelectorAll('*').length>0;
     if(mustConfirm&&!remoteConfirmed){const ok=await confirmDeleteTargets(frozen.map(x=>x.element));if(!ok){notice.textContent='Suppression annulée';return false;}}
     if(frozen.some(x=>!document.contains(x.element)||x.domPath!==liveSourcePath(x.element)||x.nodeId!==(x.element.getAttribute('data-vwb-node')||''))){
-      notice.textContent='Suppression annulée : le DOM ou la sélection a changé. Recharge l’aperçu.';return false;
+      notice.textContent='Suppression annulée : le DOM ou la sélection a changé. Rechargez l’aperçu.';return false;
     }
     // Figé au même instant que la sélection, AVANT l'écriture HTML.
     const visualSnapshot=captureDeleteVisualSnapshot();

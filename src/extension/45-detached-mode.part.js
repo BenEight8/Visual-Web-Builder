@@ -26,7 +26,7 @@ function finishDmRestore(panel,record,session){
 function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 function scheduleMissingDmRestore(session){
   if(!session.restoreDmIntent||session.detached||session.disposed)return;
-  clearTimeout(session.dmRestoreTimer);
+  if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}
   const retry=()=>{
     session.dmRestoreTimer=null;
     if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||session.disposed||session.detached||!session.restoreDmIntent||!session.panel)return;
@@ -92,7 +92,7 @@ function detachedSend(session,message){
   try{return Promise.resolve(session.panel.webview.postMessage(message)).catch(()=>false);}catch(_){return Promise.resolve(false);}
 }
 const idleDmSessions=new Set();
-function releaseDmBinding(session,dm){session.restoreDmIntent=false;clearTimeout(session.dmRestoreTimer);session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
+function releaseDmBinding(session,dm){session.restoreDmIntent=false;if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
 function parkDetachedController(session){
   const dm=session.detached;if(!dm?.native)return closeDetachedController(session);
   let previousColumn;try{previousColumn=session.panel?.viewColumn;}catch(_){}
@@ -200,11 +200,11 @@ function dmPreviewPlacement(source,controller,target){
   return {viewColumn:preferredPreviewColumn(source,controller)??vscode.ViewColumn.Beside,preserveFocus:true};
 }
 async function openDetachedController(session=previewSessions.get(activeSessionId),native=false,reusePanel=null,reuseLayout=null){
-  if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvre un aperçu HTML ou PHP local de confiance.');return;}
+  if(!vscode.workspace.isTrusted||!session||session.disposed||(!session.panel&&!session.dmIdle)){vscode.window.showWarningMessage('VWB DM : ouvrez un aperçu HTML ou PHP local de confiance.');return;}
   if(session.detached){if(!reusePanel)session.detached.panel.reveal(undefined,false);return;}
   const idle=session.dmIdle===true;
   const panel=reusePanel||vscode.window.createWebviewPanel('visualWebBuilderDev.detached','VWB DM · '+path.basename(session.entryHtml),vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
-  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;session.restoreDmIntent=native&&!idle;clearTimeout(session.dmRestoreTimer);if(idle)panel.title='VWB DM · Aucun aperçu';
+  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;session.restoreDmIntent=native&&!idle;if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}if(idle)panel.title='VWB DM · Aucun aperçu';
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,viewportNarrow:dm.viewportNarrow===true,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;

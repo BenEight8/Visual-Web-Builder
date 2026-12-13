@@ -1202,7 +1202,7 @@ async function stopPreview() {
 
 async function closePreviewSession(session, disposePanel, preserveDm=false) {
   if (!session || session.disposed) return;
-  clearTimeout(session.dmRestoreTimer);session.restoreDmIntent=false;
+  if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}session.restoreDmIntent=false;
   if(!disposePanel&&extensionShuttingDown){if(session.detached)releaseDmBinding(session,session.detached);}else if(preserveDm&&vscode.workspace.isTrusted)parkDetachedController(session);else closeDetachedController(session);
   session.disposed = true;
   stopPhpPreview(session);

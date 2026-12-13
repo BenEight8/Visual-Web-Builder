@@ -20,7 +20,7 @@
     syncHistoryButtons(data);fields.innerHTML='';
 
     const hero=document.createElement('div');hero.className='full __vwb_history_hero';
-    hero.innerHTML='<div class="__vwb_history_hero_icon">↶</div><div class="__vwb_history_hero_copy"><b>Historique des modifications</b><span>Retrouve ce que VWB a changé, annule/rétablis proprement et saute directement au code concerné.</span></div><div class="__vwb_history_count"></div>';
+    hero.innerHTML='<div class="__vwb_history_hero_icon">↶</div><div class="__vwb_history_hero_copy"><b>Historique des modifications</b><span>Retrouve ce que VWB a changé, annulez/rétablissez proprement et accédez directement au code concerné.</span></div><div class="__vwb_history_count"></div>';
     hero.querySelector('.__vwb_history_count').textContent=(data.items&&data.items.length?data.items.length:0)+' action'+((data.items&&data.items.length===1)?'':'s');fields.appendChild(hero);
 
     const actions=document.createElement('div');actions.className='full __vwb_history_actions';
@@ -120,7 +120,7 @@
   }
 
   async function commitPhpCss(changes,label){
-    if(!canPhpCss()){notice.textContent='Sélectionne un élément associé à une règle CSS locale vérifiée.';return false;}
+    if(!canPhpCss()){notice.textContent='Sélectionnez un élément associé à une règle CSS locale vérifiée.';return false;}
     const chosen=STATE.phpSource, target=STATE.selected;
     STATE.phpCssBusy=true;let result;
     try{result=await postJson('/__vwb/php-css-apply',Object.assign({},chosen.rule,{digest:chosen.digest,changes}));markSelfVersion(result);syncHistoryButtons(result);
@@ -170,7 +170,7 @@
       const mismatched=targets.filter(function(el){return el&&document.contains(el)&&safeComputed(el,'display').toLowerCase()!==expected;});
       if(mismatched.length){
         const actual=safeComputed(mismatched[0],'display')||'inconnu';
-        notice.textContent='⚠ CSS enregistré, mais display calculé : '+actual+' (demandé : '+expected+'). Vérifie la cascade CSS ou le chargement de la feuille.';
+        notice.textContent='⚠ CSS enregistré, mais display calculé : '+actual+' (demandé : '+expected+'). Vérifiez la cascade CSS ou le chargement de la feuille.';
         notice.title=notice.textContent;
       }else notice.removeAttribute('title');
     }

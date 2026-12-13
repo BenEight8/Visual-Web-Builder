@@ -125,9 +125,9 @@
   }
   function searchItemState(item){
     if(item.kind==='css'){const a=propertyApplicability(item.prop);return a;}
-    if(item.kind==='html'&&!STATE.selected)return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(item.kind==='html'&&!STATE.selected)return{active:false,reason:'Sélectionnez d’abord un élément.'};
     if(item.kind==='html'&&STATE.selected&&HTML_SCOPED_ATTRIBUTES[item.htmlKey]&&!HTML_SCOPED_ATTRIBUTES[item.htmlKey].split(',').includes(STATE.selected.tagName.toLowerCase()))return{active:false,reason:'Attribut HTML non applicable à cette balise. Types : '+HTML_SCOPED_ATTRIBUTES[item.htmlKey].replace(/,/g,', ')+'.'};
-    if(item.kind==='special'&&item.category==='Avancé'&&!STATE.selected&&item.specialKey==='inner')return{active:false,reason:'Sélectionne d’abord un élément.'};
+    if(item.kind==='special'&&item.category==='Avancé'&&!STATE.selected&&item.specialKey==='inner')return{active:false,reason:'Sélectionnez d’abord un élément.'};
     return{active:true,reason:''};
   }
   function collectSearchMatches(){
@@ -171,7 +171,7 @@
     renderSearchFilters(preFilter);
     const matches=allScored.map(function(x){return x.item;});STATE.searchMatches=matches;if(STATE.searchActiveIndex>=matches.length)STATE.searchActiveIndex=Math.max(0,matches.length-1);
     searchSummary.textContent=(query?'« '+query+' » · ':'')+allScored.length+' résultat'+(allScored.length>1?'s':'')+(query?'':' · toutes les options');searchList.innerHTML='';
-    if(!matches.length){const empty=document.createElement('div');empty.id='__vwb_search_empty';empty.innerHTML='<b>Aucun résultat</b>Essaie un nom CSS, un terme français, une catégorie ou une action HTML.';searchList.appendChild(empty);updateSearchGhost();animateSearchMorph();return;}
+    if(!matches.length){const empty=document.createElement('div');empty.id='__vwb_search_empty';empty.innerHTML='<b>Aucun résultat</b>Essayez un nom CSS, un terme français, une catégorie ou une action HTML.';searchList.appendChild(empty);updateSearchGhost();animateSearchMorph();return;}
     function createRow(item,index){const a=searchItemState(item),row=document.createElement('div');row.className='__vwb_search_result'+(index===STATE.searchActiveIndex?' active':'')+(a.active?'':' inactive');row.dataset.index=String(index);row.style.animationDelay=Math.min(index,10)*12+'ms';
       const icon=document.createElement('div');icon.className='__vwb_search_icon';icon.textContent=searchInitial(item.category);row.appendChild(icon);
       const main=document.createElement('div');main.className='__vwb_search_main';const line=document.createElement('div');line.className='__vwb_search_line';const label=document.createElement('span');label.className='__vwb_search_label';label.textContent=item.label;line.appendChild(label);if(item.kind==='css'){const prop=document.createElement('span');prop.className='__vwb_search_prop';prop.textContent=item.prop;line.appendChild(prop);}main.appendChild(line);const desc=document.createElement('div');desc.className='__vwb_search_desc';desc.textContent=a.active?item.description:(a.reason||item.description);main.appendChild(desc);row.appendChild(main);
@@ -220,7 +220,7 @@
   let searchReadOnlyTimer=0;
   function showReadOnlySearchHint(anchor,message){
     if(!anchor)return;
-    const text=message||'Mode édition OFF · active Édition ON pour accéder à cette option.';
+    const text=message||'Mode édition OFF · activez Édition ON pour accéder à cette option.';
     // Une infobulle ancrée au résultat ; pas de sélection ni de clic transmis.
     const tooltip=actionTooltip;hideActionTooltip();
     tooltip.textContent=text;tooltip.classList.add('show');
@@ -289,8 +289,8 @@
     let reason='',tip='Ouvrir le code HTML associé ou la dernière modification.';
     if(PHP_PREVIEW){const s=STATE.phpSource;
       if(phpStaticEditLocked()||STATE.selected?.hasAttribute('data-vwb-php-text'))reason='Texte PHP de prévisualisation : aucune balise source directe.';
-      else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : active Édition ON.';
-      else if(!STATE.selected)reason='Source indisponible : sélectionne un élément HTML généré.';
+      else if(!INSPECT_ONLY)reason='Source indisponible en Édition OFF : activez Édition ON.';
+      else if(!STATE.selected)reason='Source indisponible : sélectionnez un élément HTML généré.';
       else tip='Ouvrir la balise PHP / HTML source'+(s?.target===STATE.selected?' · Shift + clic : règle CSS':'');
     }else if(EXTERNAL_READONLY)reason='Source indisponible : ce site externe ne possède pas de fichier source local associé.';
     else if(STATE.selected&&!STATE.nodeId)reason='Source indisponible : cet élément dynamique ne correspond pas à un nœud HTML source identifié.';
@@ -393,7 +393,7 @@
       }
       inner.classList.add('__vwb_box_inner');layer.appendChild(inner);inner=layer;
     }
-    card.append(inner,vwbToolNode('small','','Valeurs CSS calculées. Modifie un côté pour enregistrer via le moteur CSS habituel.'));fields.appendChild(card);updateVwbBoxModel();
+    card.append(inner,vwbToolNode('small','','Valeurs CSS calculées. Modifiez un côté pour enregistrer via le moteur CSS habituel.'));fields.appendChild(card);updateVwbBoxModel();
   }
   function updateVwbBoxModel(){
     const card=fields.querySelector('.__vwb_boxmodel'),target=STATE.selected;if(!card||!target||NATIVE_DM)return;
@@ -421,7 +421,7 @@
     capture.type=compare.type='button';buttons.append(capture,compare);card.append(buttons,result,vwbToolNode('small','','Comparaison visuelle simplifiée d’un élément et de ses propriétés CSS, sans images ni descendants complexes. Le code source reste intact. Le point avant reste en mémoire dans ce document.'));
     const same=()=>STATE.selected===target&&target.isConnected&&selectionTargets().length===1;
     function draw(){
-      result.replaceChildren();if(!vwbComparison||vwbComparison.target!==target){result.textContent='Capture l’état avant, modifie le CSS de l’élément puis compare.';return;}
+      result.replaceChildren();if(!vwbComparison||vwbComparison.target!==target){result.textContent='Capture l’état avant, modifiez le CSS de l’élément puis comparez.';return;}
       const before=vwbComparison.snapshot,after=vwbSnapshot(target),grid=vwbToolNode('div','__vwb_compare_grid');
       for(const [name,s] of [['Avant',before],['Après',after]]){
         const side=vwbToolNode('div','__vwb_compare_side'),swatch=vwbToolNode('div','__vwb_compare_swatch',s.text||'Élément sans texte');
@@ -451,13 +451,13 @@
     fields.innerHTML='';notice.textContent='';
     if(NATIVE_DM&&STATE.tab==='Modifs'){void renderHistoryFields();return;}
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
-    if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Clique sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
-    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis recharge l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
+    if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Cliquez sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
+    if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis rechargez l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
     if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
-    if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Tu peux utiliser ton site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
+    if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Vous pouvez utiliser votre site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.
-    if(INSPECT_ONLY&&!STATE.selected&&!PHP_PREVIEW){fields.innerHTML='<div class="full __vwb_read_mode"><b>🔎 Site externe · inspecteur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Clique un élément de la page pour inspecter sa balise, ses parents/enfants, ses attributs, ses dimensions et ses styles calculés. Clique sur <b>🔎 Inspecteur</b> en haut pour revenir au mode navigateur.</div></div>';return;}
+    if(INSPECT_ONLY&&!STATE.selected&&!PHP_PREVIEW){fields.innerHTML='<div class="full __vwb_read_mode"><b>🔎 Site externe · inspecteur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Cliquez sur un élément de la page pour inspecter sa balise, ses parents/enfants, ses attributs, ses dimensions et ses styles calculés. Cliquez sur <b>🔎 Inspecteur</b> en haut pour revenir au mode navigateur.</div></div>';return;}
     // Group deletion must be visible in the CURRENT inspector tab, not hidden
     // behind an HTML tab switch. Keyboard Delete can be intercepted by an
     // actively focused CSS input, so provide a persistent explicit action.
@@ -489,7 +489,7 @@
     if(!defs.length){
       const empty=document.createElement('div');
       empty.className='__vwb_favorites_empty full';
-      empty.innerHTML='<span class="__vwb_favorites_empty_star" aria-hidden="true">☆</span><strong>Aucun favori CSS</strong><span>Clique sur l’étoile à côté de !important dans une catégorie pour retrouver la propriété ici.</span>';
+      empty.innerHTML='<span class="__vwb_favorites_empty_star" aria-hidden="true">☆</span><strong>Aucun favori CSS</strong><span>Cliquez sur l’étoile à côté de !important dans une catégorie pour retrouver la propriété ici.</span>';
       fields.appendChild(empty);return;
     }
     const filter=vwbToolNode('input','full __vwb_favorite_filter');filter.type='search';filter.placeholder='Filtrer les '+defs.length+' favoris CSS…';filter.setAttribute('aria-label','Filtrer les favoris CSS');fields.appendChild(filter);
@@ -750,7 +750,7 @@
     function drawResults(){results.replaceChildren();let group='';for(const r of developerResults){if(issues.checked&&r.status==='ok')continue;if(r.group!==group){group=r.group;make('h4',group,'',results);}const row=make('div',undefined,'dev-result',results);make('span',r.name,'',row);make('span',r.status==='ok'?'OK':r.status==='skip'?'Non applicable':'Échec','dev-'+r.status,row);if(r.detail)row.title=r.detail;}const n=developerResults.filter(r=>r.status==='ok').length,f=developerResults.filter(r=>r.status==='fail').length,k=developerResults.filter(r=>r.status==='skip').length;summary.textContent=developerResults.length?n+' réussis · '+f+' échecs · '+k+' non applicables — diagnostic '+developerRunNumber:'Aucun diagnostic lancé.';}
     issues.onchange=drawResults;button(toolbar,'Lancer les '+developerChecks.length+' diagnostics',()=>{developerRunNumber++;developerResults=developerChecks.filter(x=>!filter.value||x[0]===filter.value).map(([group,name,check])=>{try{const v=check();return {group,name,status:v===null?'skip':v?'ok':'fail'};}catch(e){return{group,name,status:'fail',detail:String(e.message||e)};}});drawResults();});
     button(toolbar,'Effacer les résultats',()=>{developerResults=[];drawResults();});button(toolbar,'Rapport texte',()=>{const out=host.querySelector('.dev-report');out.hidden=false;out.value=developerResults.map(r=>r.status.toUpperCase()+' · '+r.group+' · '+r.name+(r.detail?' · '+r.detail:'')).join(String.fromCharCode(10));out.focus({preventScroll:true});out.select();});const report=make('textarea',undefined,'dev-report');report.hidden=true;report.readOnly=true;report.setAttribute('aria-label','Rapport de diagnostic à copier');drawResults();
-    make('h3','Exercices sur les interfaces');make('p','Les tests suivants sont déclenchés uniquement à ta demande. Les notifications sont clairement préfixées TEST.','dev-sub');
+    make('h3','Exercices sur les interfaces');make('p','Les tests suivants sont déclenchés uniquement à votre demande. Les notifications sont clairement préfixées TEST.','dev-sub');
     const controls=make('div',undefined,'dev-cards');
     function card(name,desc){const c=make('section',undefined,'dev-card',controls);make('h4',name,'',c);make('p',desc,'',c);return make('div',undefined,'dev-actions',c);}
     let c=card('Menus et recherche','Ouvrir les fenêtres réelles ; tester les filtres, le clavier et le survol.');button(c,'Recherche CSS',()=>openSearch({select:false}));button(c,'Explorateur HTML',()=>showDomSearch());button(c,'Opacité',()=>opacityToggle.click());
@@ -770,7 +770,7 @@
     const experimentArea=make('div',undefined,'dev-experiments');
     const demo=make('div',undefined,'dev-fixture',experimentArea);demo.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%;margin-inline:auto;padding:12px;border:1px solid var(--vwb-border);border-radius:8px;background:#151c25;color:#edf2f8;overflow:auto;';
     const demoItems=[];for(let i=1;i<=6;i++){const el=make('div','Carte '+i,'dev-fixture-item',demo);el.tabIndex=0;demoItems.push(el);}
-    const output=make('pre','Choisis une expérience.','dev-output',experimentArea);output.setAttribute('aria-live','polite');
+    const output=make('pre','Choisissez une expérience.','dev-output',experimentArea);output.setAttribute('aria-live','polite');
     const actions=make('div',undefined,'dev-actions',experimentArea);
     function say(text){output.textContent=text;}
     const base=demo.style.cssText,baseItems=demoItems.map(el=>el.style.cssText);let baseline=null,labUndo=[],labRedo=[];
@@ -795,13 +795,13 @@
     change('Test de conteneur',()=>{demo.style.containerType='inline-size';demo.style.width='360px';demoItems[0].style.fontSize='5cqi';});
     button(actions,'Animation / timeline',()=>{demoItems[0].animate([{transform:'translateX(0)'},{transform:'translateX(25px) rotate(4deg)'},{transform:'translateX(0)'}],{duration:900,easing:'ease-in-out'});say('Animation 900 ms · Web Animations API');});
     button(actions,'Mesurer les boîtes',()=>{const r=demo.getBoundingClientRect();say([Math.round(r.width)+' × '+Math.round(r.height)+' px',...demoItems.map(el=>{const x=el.getBoundingClientRect();return el.textContent+' : '+Math.round(x.width)+' × '+Math.round(x.height)+' px · X '+Math.round(x.left-r.left)+' / Y '+Math.round(x.top-r.top);})].join(String.fromCharCode(10)));});
-    button(actions,'Capturer avant',()=>{baseline=snapshot();say('État avant mémorisé. Modifie l’échantillon puis compare.');});
+    button(actions,'Capturer avant',()=>{baseline=snapshot();say('État avant mémorisé. Modifiez l’échantillon puis comparez.');});
     button(actions,'Diff avant / après',()=>{if(!baseline){say('Capture d’abord un état avant.');return;}const now=snapshot(),diff=[];const a=document.createElement('div'),b=document.createElement('div');function compare(x,y,label){a.style.cssText=x;b.style.cssText=y;for(const k of new Set([...Array.from(a.style),...Array.from(b.style)])){const v=a.style.getPropertyValue(k),w=b.style.getPropertyValue(k);if(v!==w)diff.push(label+' · '+k+' : '+(v||'—')+' → '+(w||'—'));}}compare(baseline.layout,now.layout,'Conteneur');now.items.forEach((v,i)=>compare(baseline.items[i],v,'Carte '+(i+1)));if(baseline.order.join()!=now.order.join())diff.push('Ordre DOM modifié');say(diff.join(String.fromCharCode(10))||'Aucune différence.');});
     button(actions,'Annuler prototype',()=>{if(labUndo.length){labRedo.push(snapshot());restore(labUndo.pop());say('Annulation isolée');}else say('Historique du prototype vide.');});
     button(actions,'Rétablir prototype',()=>{if(labRedo.length){labUndo.push(snapshot());restore(labRedo.pop());say('Rétablissement isolé');}else say('Aucun rétablissement disponible.');});
     button(actions,'Réinitialiser prototype',()=>{demo.getAnimations({subtree:true}).forEach(a=>a.cancel());restore({layout:base,items:baseItems,order:[0,1,2,3,4,5]});labUndo=[];labRedo=[];baseline=null;say('Échantillon réinitialisé.');});
     make('h3','Audits expérimentaux de la page ouverte');make('p','Lecture seule · aucune écriture ni envoi de données. Les résultats sont des pistes à vérifier, pas une certification.','dev-sub');
-    const auditActions=make('div',undefined,'dev-actions');const audit=make('pre','Choisis un audit.','dev-output');audit.setAttribute('aria-live','polite');
+    const auditActions=make('div',undefined,'dev-actions');const audit=make('pre','Choisissez un audit.','dev-output');audit.setAttribute('aria-live','polite');
     const showAudit=lines=>audit.textContent=Array.isArray(lines)?lines.join(String.fromCharCode(10)):lines;
     const pageElements=()=>Array.from(document.querySelectorAll('body *')).filter(el=>!isBuilder(el));
     const describe=el=>el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+(el.classList.length?'.'+Array.from(el.classList).filter(x=>!x.startsWith('__vwb_')).slice(0,2).join('.'):'');
@@ -816,12 +816,12 @@
     button(auditActions,'Position fixed / sticky',()=>auditList('Éléments fixed ou sticky',pageElements().filter(el=>['fixed','sticky'].includes(getComputedStyle(el).position)).map(describe)));
     button(auditActions,'Conteneurs défilants',()=>auditList('Conteneurs avec débordement défilable',pageElements().filter(el=>{const cs=getComputedStyle(el);return (['auto','scroll'].includes(cs.overflowY)&&el.scrollHeight>el.clientHeight)||(['auto','scroll'].includes(cs.overflowX)&&el.scrollWidth>el.clientWidth);}).map(describe)));
     button(auditActions,'Couleurs utilisées',()=>{const colors=new Map();for(const el of pageElements().slice(0,2000)){const cs=getComputedStyle(el);for(const v of [cs.color,cs.backgroundColor])colors.set(v,(colors.get(v)||0)+1);}showAudit(['Couleurs calculées (2 000 premiers éléments maximum)',...Array.from(colors).sort((a,b)=>b[1]-a[1]).slice(0,30).map(x=>x[0]+' · '+x[1])]);});
-    button(auditActions,'Styles de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionne un élément avant cet audit.');return;}const el=STATE.selected,cs=getComputedStyle(el),r=el.getBoundingClientRect();showAudit([describe(el),uniqueSelector(el),Math.round(r.width)+' × '+Math.round(r.height)+' px',...['display','position','margin','padding','gap','color','background-color','font-size','transform','z-index','overflow','pointer-events'].map(k=>k+' : '+cs.getPropertyValue(k))]);});
-    button(auditActions,'Pseudo-éléments de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionne un élément avant cet audit.');return;}showAudit(['::before','::after'].map(p=>{const cs=getComputedStyle(STATE.selected,p);return p+' · content='+cs.content+' · display='+cs.display+' · color='+cs.color;}));});
+    button(auditActions,'Styles de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionnez un élément avant cet audit.');return;}const el=STATE.selected,cs=getComputedStyle(el),r=el.getBoundingClientRect();showAudit([describe(el),uniqueSelector(el),Math.round(r.width)+' × '+Math.round(r.height)+' px',...['display','position','margin','padding','gap','color','background-color','font-size','transform','z-index','overflow','pointer-events'].map(k=>k+' : '+cs.getPropertyValue(k))]);});
+    button(auditActions,'Pseudo-éléments de la sélection',()=>{if(!STATE.selected){showAudit('Sélectionnez un élément avant cet audit.');return;}showAudit(['::before','::after'].map(p=>{const cs=getComputedStyle(STATE.selected,p);return p+' · content='+cs.content+' · display='+cs.display+' · color='+cs.color;}));});
     button(auditActions,'Règles CSS accessibles',()=>{let rules=0,blocked=0;for(const sheet of document.styleSheets){try{rules+=sheet.cssRules.length;}catch(_){blocked++;}}showAudit(['Feuilles : '+document.styleSheets.length,'Règles de premier niveau accessibles : '+rules,'Feuilles non lisibles : '+blocked]);});
     button(auditActions,'Chronométrer la recherche',()=>{const start=performance.now(),index=buildSearchIndex();let hits=0;for(const q of ['opacity','width','marge','grid','color'])hits+=index.filter(x=>scoreSearchItem(x,q)>0).length;showAudit(['5 recherches dans le catalogue VWB','Correspondances cumulées : '+hits,'Durée : '+(performance.now()-start).toFixed(2)+' ms (ce lancement uniquement)']);});
     button(auditActions,'Ressources déjà chargées',()=>{const rows=performance.getEntriesByType('resource');const kinds=new Map();rows.forEach(x=>kinds.set(x.initiatorType,(kinds.get(x.initiatorType)||0)+1));showAudit(['Entrées Performance Resource Timing : '+rows.length,...Array.from(kinds).map(x=>x[0]+' : '+x[1])]);});
     button(auditActions,'Réactivité du navigateur',()=>{const deltas=[];let last=performance.now();function tick(t){deltas.push(t-last);last=t;if(deltas.length<30&&audit.isConnected&&developerEnabled)requestAnimationFrame(tick);else showAudit(['Mesure indicative sur '+deltas.length+' images','Intervalle moyen : '+(deltas.reduce((a,b)=>a+b,0)/deltas.length).toFixed(2)+' ms','Intervalle maximal : '+Math.max(...deltas).toFixed(2)+' ms']);}requestAnimationFrame(tick);});
-    make('h3','Tests manuels sur un projet de démonstration');make('p','Ouvre examples/dev-lab/index.html ou index.php depuis le pack de sources. Les opérations d’écriture, les formulaires et les navigations ne sont pas exécutés automatiquement.','dev-sub');
+    make('h3','Tests manuels sur un projet de démonstration');make('p','Ouvrez examples/dev-lab/index.html ou index.php depuis le pack de sources. Les opérations d’écriture, les formulaires et les navigations ne sont pas exécutés automatiquement.','dev-sub');
     const manual=make('div',undefined,'dev-manual');for(const task of ['Sélection / Échap / Shift / Alt / contours / scroll temporaire / clic droit','Déplacement, redimensionnement, lasso et sélection multiple','Propriétés CSS, pseudo-classes, media queries, favoris, glisser-déposer des catégories','Édition texte, attributs, duplication, suppression et historique (HTML)','Source PHP, règle CSS unique / partagée, Shift + clic, historique','URL, précédent / suivant, rechargement, annulation et progression','Formulaires GET/POST, sessions PHP, CSRF, alert / confirm / prompt','Copie en Édition OFF, tooltips, zoom, opacité, masquage et restauration','Console et DevTools, erreurs JS, focus, fenêtres étroites et multi-écrans','Flex imbriqué, Grid, sous-grilles, conteneurs responsives et styles conditionnels','Éléments sticky, fixed, transformations 3D, SVG, pseudo-éléments','IDs dupliqués, caractères spéciaux, labels et formulaires complexes','Éléments générés ou supprimés par JavaScript après sélection','Scroll horizontal, RTL, scroll snap et zoom à 400 %','Modifier une variable CSS partagée puis Annuler/Rétablir','Feuilles CSS multiples et styles en cascade avec !important','Éléments dans details, popover, template et Shadow DOM','Tester une navigation pendant un chargement ou un dialogue','Tester un grand DOM, une recherche rapide et un changement de catégorie simultané','Tester les différences macOS/Windows, Retina, clavier seul et mouvement réduit']){const label=make('label',undefined,'',manual);const checkbox=make('input',undefined,'',label);checkbox.type='checkbox';make('span',task,'',label);}
   }

@@ -251,7 +251,7 @@
   // DEV.5 — Aide discrète au survol, gestion accessible au clic droit.
   // Ces deux surfaces sont dans le Shadow DOM de VWB, jamais dans le site inspecté.
   const CATEGORY_DESCRIPTIONS={
-    'Favoris':'Tes propriétés CSS préférées, classées comme tu le souhaites.',
+    'Favoris':'Tes propriétés CSS préférées, classées comme vous le souhaitez.',
     'Essentiel':'Display, dimensions et propriétés de base d’un élément.',
     'Position':'Positionnement, décalages, z-index et comportement dans la page.',
     'Espacement':'Marges, padding et espace entre les éléments.',
@@ -644,11 +644,11 @@
   function phpGestureBlockReason(){
     if(!PHP_PREVIEW||!INSPECT_ONLY||!STATE.selected)return '';
     if(selectionTargets().length!==1)return 'Sélection multiple : un seul élément PHP peut être déplacé à la fois.';
-    if(STATE.phpCssBusy)return 'Modification CSS en cours : réessaie après l’enregistrement.';
+    if(STATE.phpCssBusy)return 'Modification CSS en cours : réessayez après l’enregistrement.';
     const source=STATE.phpSource;
-    if(!source||source.target!==STATE.selected)return (STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.')+' Utilise une règle CSS dédiée.';
+    if(!source||source.target!==STATE.selected)return (STATE.phpSourceReason||'Aucune règle CSS locale vérifiée pour cet élément.')+' Utilisez une règle CSS dédiée.';
     if(source.rule.ancestors.length)return 'Règle CSS conditionnelle : le déplacement nécessite une règle non conditionnelle.';
-    if(source.count!==1)return 'Règle CSS partagée ('+source.rule.selector+' · '+source.count+' éléments). Utilise une règle CSS dédiée pour déplacer uniquement cet élément.';
+    if(source.count!==1)return 'Règle CSS partagée ('+source.rule.selector+' · '+source.count+' éléments). Utilisez une règle CSS dédiée pour déplacer uniquement cet élément.';
     return '';
   }
 
@@ -657,7 +657,7 @@
   // maintenant une priorité propre à CHAQUE déclaration CSS, jamais globale.
   function syncCssContextControls(){
     const enabled=!NATIVE_DM&&!!(STATE.selected&&document.contains(STATE.selected)&&STATE.edit&&!EXTERNAL_READONLY&&!selectionHasPreviewText());
-    const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : active l’édition pour utiliser ces réglages.':'Sélectionne un élément pour utiliser les réglages CSS.';
+    const reason=PHP_PREVIEW?'PHP : les états simulés ne sont pas encore éditables.':!STATE.edit?'Mode navigation : activez l’édition pour utiliser ces réglages.':'Sélectionnez un élément pour utiliser les réglages CSS.';
     for(const id of ['__vwb_pseudo','__vwb_media']){
       const control=root.querySelector('#'+id);
       if(!control)continue;
@@ -686,7 +686,7 @@
       if(!locked)clearEditLockedDenied();
       editToggle.textContent=INSPECT_ONLY?'Édition ON':'Édition OFF';
       editToggle.classList.toggle('active',INSPECT_ONLY);editToggle.setAttribute('aria-pressed',String(INSPECT_ONLY));
-      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et recharge l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Clique pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
+      editToggle.title=phpDockerOffline()?'Docker indisponible · démarre Docker et rechargez l’aperçu.':locked?'Aperçu statique des chaînes echo · édition indisponible.':INSPECT_ONLY?'Mode édition : CSS local modifiable si identifié. Cliquez pour naviguer (GET/POST).':'Cliquer pour inspecter le HTML généré et éditer les règles CSS locales.';
       root.classList.add('__vwb_external_readonly');root.classList.toggle('__vwb_edit_off',!INSPECT_ONLY);
       syncSharedDrawerHeight();searchToggle.disabled=false;domSearchButton.disabled=false;undoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canUndo;redoBtn.disabled=!INSPECT_ONLY||!vwbHistoryAvailability.canRedo;
       syncSourceButton();
@@ -698,7 +698,7 @@
       editToggle.classList.remove('active');
       editToggle.disabled=false;
       editToggle.setAttribute('aria-pressed','false');
-      editToggle.title='Mode navigateur externe en lecture seule · clique pour passer à l’inspecteur.';
+      editToggle.title='Mode navigateur externe en lecture seule · cliquez pour passer à l’inspecteur.';
       root.classList.add('__vwb_external_readonly','__vwb_external_browser');restoreNavigationPreviewScroll('dom');domSearchPanel.classList.remove('open');hidePreviewBox();
       root.classList.remove('__vwb_edit_off');
       searchToggle.disabled=true;
@@ -714,7 +714,7 @@
       editToggle.classList.add('active');
       editToggle.disabled=false;
       editToggle.setAttribute('aria-pressed','true');
-      editToggle.title=PHP_PREVIEW?'PHP : inspection du HTML généré, fichiers protégés.':'Mode inspecteur externe en lecture seule · clique pour passer au navigateur.';
+      editToggle.title=PHP_PREVIEW?'PHP : inspection du HTML généré, fichiers protégés.':'Mode inspecteur externe en lecture seule · cliquez pour passer au navigateur.';
       if(PHP_PREVIEW)editToggle.disabled=true;
       root.classList.add('__vwb_external_readonly');
       root.classList.remove('__vwb_external_browser','__vwb_edit_off');
@@ -746,7 +746,7 @@
     if(phpStaticEditLocked())return;
     if(NATIVE_DM){if(nativeState&&enabled!==nativeState.edit)nativeSend('toggle');return;}
     if(PHP_PREVIEW){INSPECT_ONLY=!!enabled;STATE.edit=false;try{sessionStorage.setItem('__vwb_php_inspect',INSPECT_ONLY?'1':'0');}catch(_){}clearSelection('mode-off');closeSearch(false);updateEditUi();renderFields();hideActionTooltip();return;}
-    if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passe en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
+    if(EXTERNAL_READONLY){STATE.edit=false;updateEditUi();notice.textContent=EXTERNAL_BROWSER?'Site externe · navigateur en lecture seule. Passez en Inspecteur pour sélectionner la structure.':'Site externe · inspecteur en lecture seule. Aucune modification ne sera envoyée.';return;}
     options=options||{};const next=!!enabled;
     if(STATE.edit===next&&!options.force){updateEditUi();return;}
     STATE.edit=next;
@@ -763,7 +763,7 @@
       STATE.emptyReason='';
       const active=document.activeElement;if(active&&!isBuilder(active)&&active!==document.body&&active!==document.documentElement){try{active.blur();}catch(_){}}
       renderBreadcrumbs();renderFields();
-      notice.textContent='Mode édition strict activé · clique un élément pour le sélectionner. Les actions natives de la page sont bloquées pendant l’édition.';
+      notice.textContent='Mode édition strict activé · cliquez sur un élément pour le sélectionner. Les actions natives de la page sont bloquées pendant l’édition.';
     }
     updateEditUi();hideActionTooltip();
     if(STATE.edit)refreshHistoryAvailability();
