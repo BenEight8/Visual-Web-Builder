@@ -75,6 +75,7 @@
   let cssFavoritesSave=Promise.resolve();
   function syncCssFavoritesGroup(){
     GROUPS.Favoris=CSS_FAVORITES.map(function(prop){return[prop,CSS_PROPERTY_CATALOG.get(prop)||prop];});
+    if(STATE.searchOpen)scheduleSearchRender();
   }
   function saveCssFavorites(){
     const snapshot=CSS_FAVORITES.slice();
@@ -348,7 +349,7 @@
     });
     CATEGORY_ORDER=normalized;
     requestCategoryCenter();
-    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+    if(CATEGORY_ORDER.join('\u0000')!==previous){saveCategoryOrder();if(STATE.searchOpen)scheduleSearchRender();}
   }
   function categoryRestoredOrder(order,name,defaults){
     const original=defaults.indexOf(name),current=order.indexOf(name);
@@ -571,7 +572,7 @@
     CATEGORY_ORDER=Array.from(tabs.querySelectorAll('button[data-tab]')).filter(b=>b!==developerTab).map(function(b){return b.dataset.tab;});
     positionCategorySelectionIndicator(false);
     requestCategoryCenter();
-    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+    if(CATEGORY_ORDER.join('\u0000')!==previous){saveCategoryOrder();if(STATE.searchOpen)scheduleSearchRender();}
   }
   tabs.addEventListener('pointerdown',function(e){
     closeCategoryMenu(false);

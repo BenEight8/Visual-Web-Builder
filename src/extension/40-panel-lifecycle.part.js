@@ -1111,6 +1111,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       const title=message.title.replace(/\s+/g,' ').trim().slice(0,240);
       if(session.panel===panel&&panel.title!==(title||path.basename(session.entryHtml))) {
         panel.title=title||path.basename(session.entryHtml);
+        if(typeof rememberNativePreview==='function')rememberNativePreview(session);
       }
       return;
     }

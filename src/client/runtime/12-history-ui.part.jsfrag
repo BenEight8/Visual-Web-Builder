@@ -133,7 +133,7 @@
   }
   async function commitCss(prop,value,priorityOverride){
     if(NATIVE_DM){if(!canCssMutate()||!nativeState?.values?.[prop]?.active||!validateFieldValue(prop,value))return false;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;const sent=nativeSend('css',{property:prop,value,priority:priorityOverride});if(sent){delete STATE.preview[prop];notice.textContent='Enregistrement dans l’aperçu…';}return sent;}
-    if(PHP_PREVIEW){if(!validateFieldValue(prop,value))return false;const prior=STATE.phpSource?.properties?.find(p=>p.property===prop)?.value||'';const important=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\s*$/i.test(value)||/!important\s*$/i.test(prior)));return commitPhpCss([{property:prop,value:value?stripImportant(value)+(important?' !important':''):''}],prop);}
+    if(PHP_PREVIEW){const clean=stripImportant(value);if(!validateFieldValue(prop,clean))return false;const prior=STATE.phpSource?.properties?.find(p=>p.property.toLowerCase()===prop.toLowerCase())?.value||'';const important=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\\s*$/i.test(value)||/!important\\s*$/i.test(prior)));return commitPhpCss([{property:prop,value:clean?clean+(important?' !important':''):''}],prop);}
     if(!canMutate()){notice.textContent='🔒 Lecture seule · aucune modification CSS n’est autorisée sur ce snapshot externe.';return;}
     const targets=selectionTargets();if(!targets.length)return;
     if(!validateFieldValue(prop,value)){notice.textContent='⚠ Valeur CSS invalide : '+prop+' = '+String(value);return;}

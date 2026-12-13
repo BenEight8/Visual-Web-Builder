@@ -145,6 +145,8 @@ async function restoreFreshPreviewFiles(state){
 // Dormant VS Code tabs may not invoke their serializer until selected.
 const NATIVE_PREVIEW_KEY='visualWebBuilderDev.nativePreviewInventory.v1';
 const nativePreviewInventory=new Map();
+let nativePreviewBatch=null,nativePreviewBatchTimer=null;
+const nativeRestoreCancelled=new Set();
 function saveNativePreviewInventory(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!extensionContext?.workspaceState)return;
   try{return Promise.resolve(extensionContext.workspaceState.update(NATIVE_PREVIEW_KEY,[...nativePreviewInventory.values()].slice(-80))).catch(()=>{});}catch(_){}
@@ -158,12 +160,12 @@ function rememberNativePreview(session){
 }
 function forgetNativePreview(session){
   if(extensionShuttingDown||!session?.entryHtml)return;
-  if(nativePreviewInventory.delete(previewFileKey(session.entryHtml)))void saveNativePreviewInventory();
+  const key=previewFileKey(session.entryHtml);nativeRestoreCancelled.add(key);
+  if(nativePreviewInventory.delete(key))void saveNativePreviewInventory();
 }
 function nativePreviewFiles(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return [];
-  const labels=new Set((vscode.window.tabGroups?.all||[]).flatMap(g=>(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').map(t=>t.label)));
-  return [...nativePreviewInventory.values()].filter(row=>labels.has(row.title)&&restorableFile(row.entry));
+  return [...nativePreviewInventory.values()].filter(row=>!nativeRestoreCancelled.has(previewFileKey(row.entry))&&restorableFile(row.entry));
 }
 function beginNativePreviewInventory(context){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!context?.workspaceState)return;
@@ -180,11 +182,41 @@ function beginNativePreviewInventory(context){
     let changed=false;
     for(const tab of closed)if(!labels.has(tab.label)){
       const matches=[...nativePreviewInventory].filter(([,row])=>row.title===tab.label);
-      for(const [key] of matches)if(![...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key)){nativePreviewInventory.delete(key);changed=true;}
+      for(const [key] of matches)if(![...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key)){nativePreviewInventory.delete(key);nativeRestoreCancelled.add(key);changed=true;}
     }
     if(changed)void saveNativePreviewInventory();
   });
   if(subscription)context.subscriptions.push(subscription);
+}
+// Restore the entire inventory before reconnecting detached controllers.
+// Native serializers keep their original panels whenever available. Dormant
+// panels are recovered by exact path using the same deduplication map.
+function restoreNativePreviewBatch(){
+  if(nativePreviewBatch)return nativePreviewBatch;
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||extensionShuttingDown)return Promise.resolve();
+  const work=(async()=>{
+    const rows=new Map(nativePreviewFiles().map(row=>[previewFileKey(row.entry),row]));
+    for(const record of pendingDmRestores.values())if(restorableFile(record.entry))rows.set(previewFileKey(record.entry),{entry:record.entry});
+    for(const [key,row] of rows){
+      if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)break;
+      if(nativeRestoreCancelled.has(key))continue;
+      try{
+        const pending=previewOpeningByFile.get(key);if(pending)await pending;
+        if(nativeRestoreCancelled.has(key)||extensionShuttingDown)continue;
+        if([...previewSessions.values()].some(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===key))continue;
+        const column=preferredPreviewColumn(null,null,true)??vscode.window.tabGroups?.activeTabGroup?.viewColumn??vscode.ViewColumn.Active;
+        await openPreviewForUri(vscode.Uri.file(row.entry),{viewColumn:column,preserveFocus:true},true);
+      }catch(error){console.warn('VWB · restauration de '+row.entry+' : '+String(error?.message||error));}
+    }
+  })();
+  nativePreviewBatch=work;
+  void work.finally(()=>{if(nativePreviewBatch===work)nativePreviewBatch=null;for(const [panel,record] of pendingDmRestores)if(!extensionShuttingDown)void resumePendingDmRestore(panel,record);});
+  return work;
+}
+function scheduleNativePreviewBatch(context){
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return;
+  nativePreviewBatchTimer=setTimeout(()=>{nativePreviewBatchTimer=null;void restoreNativePreviewBatch();},800);
+  context.subscriptions.push({dispose(){if(nativePreviewBatchTimer!=null)clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;}});
 }
 function activate(context) {
   extensionContext = context;
@@ -266,6 +298,7 @@ function activate(context) {
 
   context.subscriptions.push(...disposables);
   beginFreshPreviewRestore(context);
+  scheduleNativePreviewBatch(context);
 }
 
 async function reloadPreviewSafely(){
@@ -296,8 +329,9 @@ function deactivate() {
   // during shutdown must not be interpreted as a voluntary close.
   extensionShuttingDown=true;
   const saved=persistOpenPreviewFiles(true);
+  const nativeSaved=typeof saveNativePreviewInventory==='function'&&typeof extensionContext!=='undefined'&&extensionContext?.workspaceState?saveNativePreviewInventory():null;
   const stopped=stopAllPreviews(!restoreWebviewsOnReload());
-  return saved?Promise.all([saved,stopped]).then(()=>undefined):stopped;
+  return saved||nativeSaved?Promise.all([saved,nativeSaved,stopped]).then(()=>undefined):stopped;
 }
 
 function createPreviewSession(entryPath, workspaceRoot) {
@@ -1779,6 +1813,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       const title=message.title.replace(/\s+/g,' ').trim().slice(0,240);
       if(session.panel===panel&&panel.title!==(title||path.basename(session.entryHtml))) {
         panel.title=title||path.basename(session.entryHtml);
+        if(typeof rememberNativePreview==='function')rememberNativePreview(session);
       }
       return;
     }
@@ -1950,7 +1985,7 @@ function finishDmRestore(panel,record,session){
     try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Rechargez VS Code.');}catch(_){}
   });
 }
-function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+function restorePendingDmForPreview(session){if(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))return;for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 function scheduleMissingDmRestore(session){
   if(!session.restoreDmIntent||session.detached||session.disposed)return;
   if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}
@@ -1968,6 +2003,7 @@ function scheduleMissingDmRestore(session){
 async function resumePendingDmRestore(panel,record){
   const valid=()=>pendingDmRestores.get(panel)===record&&!extensionShuttingDown&&restoreWebviewsOnReload()&&vscode.workspace.isTrusted;
   if(!valid())return;
+  if(typeof nativePreviewBatch!=='undefined'&&nativePreviewBatch){await nativePreviewBatch;if(!valid())return;}
   const key=previewFileKey(record.entry);
   const ready=()=>[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&(s.restoredFromSerializer||s.restoredForDm)&&previewFileKey(s.entryHtml)===key);
   let session=ready();if(session){finishDmRestore(panel,record,session);return;}
@@ -1979,7 +2015,7 @@ async function resumePendingDmRestore(panel,record){
   const groups=vscode.window.tabGroups?.all;
   const hasPreview=groups?.some(g=>g.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.preview'));
   const manuallyOpened=[...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key);
-  if(record.native&&hasPreview&&!manuallyOpened){
+  if(record.native&&!manuallyOpened&&!(typeof nativeRestoreCancelled!=='undefined'&&nativeRestoreCancelled.has(key))){
     try{
       // The exact path is from this controller's persisted state, not the active
       // editor, a filename guess, or a stale localhost URL. The regular opening
@@ -2011,10 +2047,11 @@ async function restoreDetachedPanel(panel,state){
   record.dispose=panel.onDidDispose(()=>clearDmRestore(panel,record));
   record.message=panel.webview.onDidReceiveMessage(m=>{if(m?.type==='restore-idle'&&panel.active)finishDmRestore(panel,record,null);});
   const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
-  if(session||!restorableFile(entry)){finishDmRestore(panel,record,session);return;}
+  if(!restorableFile(entry)){finishDmRestore(panel,record,null);return;}
+  if(session&&!(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))){finishDmRestore(panel,record,session);return;}
   // Give native serializers first opportunity, then recover the exact missing target.
   panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · restauration de '+path.basename(entry)+'…',true);
-  record.timer=setTimeout(()=>void resumePendingDmRestore(panel,record),1200);
+  record.timer=setTimeout(()=>{if(typeof restoreNativePreviewBatch==='function'&&typeof nativePreviewBatchTimer!=='undefined'&&nativePreviewBatchTimer!=null){clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;void restoreNativePreviewBatch();}void resumePendingDmRestore(panel,record);},1200);
 }
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
@@ -9970,6 +10007,7 @@ function clientScript(config = {}) {
   let cssFavoritesSave=Promise.resolve();
   function syncCssFavoritesGroup(){
     GROUPS.Favoris=CSS_FAVORITES.map(function(prop){return[prop,CSS_PROPERTY_CATALOG.get(prop)||prop];});
+    if(STATE.searchOpen)scheduleSearchRender();
   }
   function saveCssFavorites(){
     const snapshot=CSS_FAVORITES.slice();
@@ -10243,7 +10281,7 @@ function clientScript(config = {}) {
     });
     CATEGORY_ORDER=normalized;
     requestCategoryCenter();
-    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+    if(CATEGORY_ORDER.join('\u0000')!==previous){saveCategoryOrder();if(STATE.searchOpen)scheduleSearchRender();}
   }
   function categoryRestoredOrder(order,name,defaults){
     const original=defaults.indexOf(name),current=order.indexOf(name);
@@ -10466,7 +10504,7 @@ function clientScript(config = {}) {
     CATEGORY_ORDER=Array.from(tabs.querySelectorAll('button[data-tab]')).filter(b=>b!==developerTab).map(function(b){return b.dataset.tab;});
     positionCategorySelectionIndicator(false);
     requestCategoryCenter();
-    if(CATEGORY_ORDER.join('\u0000')!==previous)saveCategoryOrder();
+    if(CATEGORY_ORDER.join('\u0000')!==previous){saveCategoryOrder();if(STATE.searchOpen)scheduleSearchRender();}
   }
   tabs.addEventListener('pointerdown',function(e){
     closeCategoryMenu(false);
@@ -13737,28 +13775,35 @@ function clientScript(config = {}) {
     if(item.kind==='special'&&item.category==='Avancé'&&!STATE.selected&&item.specialKey==='inner')return{active:false,reason:'Sélectionnez d’abord un élément.'};
     return{active:true,reason:''};
   }
+  // Favorites are a live membership filter, not a duplicate static index.
+  function favoriteSearchItems(all){
+    const first=new Map();for(const item of all)if(item.kind==='css'&&!first.has(item.prop))first.set(item.prop,item);
+    return CSS_FAVORITES.flatMap(prop=>{const item=first.get(prop);return item?[{...item,category:'Favoris',key:'Favoris|'+prop,normCategory:normalizeSearchText('Favoris'),haystack:item.haystack+' favoris'}]:[];});
+  }
+  function searchCategoryOrder(){return normalizedCategoryOrder(CATEGORY_ORDER);}
   function collectSearchMatches(){
-    const q=searchInput.value.trim(),all=buildSearchIndex(),filters=STATE.searchCategories;let scored=[];
+    const q=searchInput.value.trim(),filters=STATE.searchCategories,excluded=STATE.searchExcludedCategories,favoriteSet=new Set(CSS_FAVORITES),favoritesIncluded=filters.has('Favoris')&&!excluded.has('Favoris'),base=buildSearchIndex(),all=favoritesIncluded?[...base,...favoriteSearchItems(base)]:base;let scored=[];
     if(!q){
-      const categoryOrder=new Map(Object.keys(GROUPS).map(function(cat,idx){return[cat,idx];}));
+      const categoryOrder=new Map(searchCategoryOrder().map(function(cat,idx){return[cat,idx];}));
       all.forEach(function(item){scored.push({item:item,score:1});});
       scored.sort(function(a,b){
         const ca=categoryOrder.has(a.item.category)?categoryOrder.get(a.item.category):999;
         const cb=categoryOrder.has(b.item.category)?categoryOrder.get(b.item.category):999;
-        return ca-cb||a.item.label.localeCompare(b.item.label)||String(a.item.prop||a.item.htmlKey||'').localeCompare(String(b.item.prop||b.item.htmlKey||''));
+        return ca-cb||(a.item.category==='Favoris'?CSS_FAVORITES.indexOf(a.item.prop)-CSS_FAVORITES.indexOf(b.item.prop):0)||a.item.label.localeCompare(b.item.label)||String(a.item.prop||a.item.htmlKey||'').localeCompare(String(b.item.prop||b.item.htmlKey||''));
       });
     }else{
       all.forEach(function(item){const score=scoreSearchItem(item,q);if(score>=0)scored.push({item:item,score:score});});
       scored.sort(function(a,b){return b.score-a.score||a.item.category.localeCompare(b.item.category)||a.item.label.localeCompare(b.item.label);});
     }
-    const excluded=STATE.searchExcludedCategories;if(filters.size)scored=scored.filter(function(x){return filters.has(x.item.category)&&!excluded.has(x.item.category);});else if(excluded.size)scored=scored.filter(function(x){return !excluded.has(x.item.category);});
+    scored=scored.filter(({item})=>!excluded.has(item.category)&&!(excluded.has('Favoris')&&item.kind==='css'&&favoriteSet.has(item.prop))&&(!filters.size||filters.has(item.category)));
+    if(favoritesIncluded){const represented=new Set(scored.filter(x=>x.item.category==='Favoris').map(x=>x.item.prop));scored=scored.filter(x=>x.item.category==='Favoris'||x.item.kind!=='css'||!represented.has(x.item.prop));}
     return scored;
   }
   function saveSearchCategoryFilters(){try{sessionStorage.setItem('__vwb_search_included',JSON.stringify(Array.from(STATE.searchCategories)));sessionStorage.setItem('__vwb_search_excluded',JSON.stringify(Array.from(STATE.searchExcludedCategories)));}catch(_){}}
   function renderSearchFilters(scored){
-    const counts=new Map(),q=searchInput.value.trim();buildSearchIndex().forEach(function(item){if(!q||scoreSearchItem(item,q)>=0)counts.set(item.category,(counts.get(item.category)||0)+1);});searchFilters.innerHTML='';
+    const counts=new Map(),q=searchInput.value.trim(),base=buildSearchIndex();[...base,...favoriteSearchItems(base)].forEach(function(item){if(!q||scoreSearchItem(item,q)>=0)counts.set(item.category,(counts.get(item.category)||0)+1);});searchFilters.innerHTML='';
     const allBtn=document.createElement('button');allBtn.textContent='Toutes'+(STATE.searchExcludedCategories.size?' · −'+STATE.searchExcludedCategories.size:'');allBtn.classList.toggle('active',STATE.searchCategories.size===0&&STATE.searchExcludedCategories.size===0);allBtn.title='Réinitialiser les filtres de catégories';allBtn.onclick=function(){STATE.searchCategories.clear();STATE.searchExcludedCategories.clear();saveSearchCategoryFilters();STATE.searchActiveIndex=0;renderSearch();};searchFilters.appendChild(allBtn);
-    Object.keys(GROUPS).forEach(function(cat){const count=counts.get(cat)||0;const b=document.createElement('button');const included=STATE.searchCategories.has(cat),excluded=STATE.searchExcludedCategories.has(cat);b.textContent=(excluded?'− ':included?'✓ ':'')+cat+(count?' · '+count:'');b.classList.toggle('active',included);b.classList.toggle('excluded',excluded);b.title=excluded?'Exclue des résultats · clic : neutre':included?'Incluse explicitement · clic : exclure':'Neutre · clic : inclure';b.onclick=function(){if(!included&&!excluded){STATE.searchCategories.add(cat);STATE.searchExcludedCategories.delete(cat);}else if(included){STATE.searchCategories.delete(cat);STATE.searchExcludedCategories.add(cat);}else{STATE.searchExcludedCategories.delete(cat);STATE.searchCategories.delete(cat);}saveSearchCategoryFilters();STATE.searchActiveIndex=0;renderSearch();};searchFilters.appendChild(b);});
+    searchCategoryOrder().forEach(function(cat){const count=counts.get(cat)||0;const b=document.createElement('button');const included=STATE.searchCategories.has(cat),excluded=STATE.searchExcludedCategories.has(cat);b.textContent=(excluded?'− ':included?'✓ ':'')+cat+(count?' · '+count:'');b.classList.toggle('active',included);b.classList.toggle('excluded',excluded);b.title=excluded?'Exclue des résultats · clic : neutre':included?'Incluse explicitement · clic : exclure':'Neutre · clic : inclure';b.onclick=function(){if(!included&&!excluded){STATE.searchCategories.add(cat);STATE.searchExcludedCategories.delete(cat);}else if(included){STATE.searchCategories.delete(cat);STATE.searchExcludedCategories.add(cat);}else{STATE.searchExcludedCategories.delete(cat);STATE.searchCategories.delete(cat);}saveSearchCategoryFilters();STATE.searchActiveIndex=0;renderSearch();};searchFilters.appendChild(b);});
   }
   function searchGhostLabel(item){if(!item)return'';return item.kind==='css'?(item.label+' · '+item.prop):item.label;}
   function updateSearchGhost(){
@@ -14223,7 +14268,7 @@ function clientScript(config = {}) {
     priorityButton.addEventListener('pointerdown',function(e){e.stopPropagation();});
     priorityButton.addEventListener('click',async function(e){
       e.preventDefault();e.stopPropagation();
-      if(priorityButton.disabled||!canMutate()||!STATE.selected)return;
+      if(priorityButton.disabled||!canCssMutate()||!STATE.selected)return;
       const info=authoredStyleInfo(prop);
       const nextPriority=info&&info.priority==='important'?'normal':'important';
       const value=info&&info.value!==''?info.value:safeComputed(STATE.selected,prop);
@@ -15081,7 +15126,7 @@ function clientScript(config = {}) {
   }
   async function commitCss(prop,value,priorityOverride){
     if(NATIVE_DM){if(!canCssMutate()||!nativeState?.values?.[prop]?.active||!validateFieldValue(prop,value))return false;if(nativeCssPreviewFrame)cancelAnimationFrame(nativeCssPreviewFrame);nativeCssPreviewFrame=0;nativeCssPending=null;const sent=nativeSend('css',{property:prop,value,priority:priorityOverride});if(sent){delete STATE.preview[prop];notice.textContent='Enregistrement dans l’aperçu…';}return sent;}
-    if(PHP_PREVIEW){if(!validateFieldValue(prop,value))return false;const prior=STATE.phpSource?.properties?.find(p=>p.property===prop)?.value||'';const important=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\s*$/i.test(value)||/!important\s*$/i.test(prior)));return commitPhpCss([{property:prop,value:value?stripImportant(value)+(important?' !important':''):''}],prop);}
+    if(PHP_PREVIEW){const clean=stripImportant(value);if(!validateFieldValue(prop,clean))return false;const prior=STATE.phpSource?.properties?.find(p=>p.property.toLowerCase()===prop.toLowerCase())?.value||'';const important=priorityOverride==='important'||(priorityOverride!=='normal'&&(/!important\\s*$/i.test(value)||/!important\\s*$/i.test(prior)));return commitPhpCss([{property:prop,value:clean?clean+(important?' !important':''):''}],prop);}
     if(!canMutate()){notice.textContent='🔒 Lecture seule · aucune modification CSS n’est autorisée sur ce snapshot externe.';return;}
     const targets=selectionTargets();if(!targets.length)return;
     if(!validateFieldValue(prop,value)){notice.textContent='⚠ Valeur CSS invalide : '+prop+' = '+String(value);return;}

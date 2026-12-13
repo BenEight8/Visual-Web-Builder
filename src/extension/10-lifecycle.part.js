@@ -100,6 +100,8 @@ async function restoreFreshPreviewFiles(state){
 // Dormant VS Code tabs may not invoke their serializer until selected.
 const NATIVE_PREVIEW_KEY='visualWebBuilderDev.nativePreviewInventory.v1';
 const nativePreviewInventory=new Map();
+let nativePreviewBatch=null,nativePreviewBatchTimer=null;
+const nativeRestoreCancelled=new Set();
 function saveNativePreviewInventory(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!extensionContext?.workspaceState)return;
   try{return Promise.resolve(extensionContext.workspaceState.update(NATIVE_PREVIEW_KEY,[...nativePreviewInventory.values()].slice(-80))).catch(()=>{});}catch(_){}
@@ -113,12 +115,12 @@ function rememberNativePreview(session){
 }
 function forgetNativePreview(session){
   if(extensionShuttingDown||!session?.entryHtml)return;
-  if(nativePreviewInventory.delete(previewFileKey(session.entryHtml)))void saveNativePreviewInventory();
+  const key=previewFileKey(session.entryHtml);nativeRestoreCancelled.add(key);
+  if(nativePreviewInventory.delete(key))void saveNativePreviewInventory();
 }
 function nativePreviewFiles(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return [];
-  const labels=new Set((vscode.window.tabGroups?.all||[]).flatMap(g=>(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').map(t=>t.label)));
-  return [...nativePreviewInventory.values()].filter(row=>labels.has(row.title)&&restorableFile(row.entry));
+  return [...nativePreviewInventory.values()].filter(row=>!nativeRestoreCancelled.has(previewFileKey(row.entry))&&restorableFile(row.entry));
 }
 function beginNativePreviewInventory(context){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!context?.workspaceState)return;
@@ -135,11 +137,41 @@ function beginNativePreviewInventory(context){
     let changed=false;
     for(const tab of closed)if(!labels.has(tab.label)){
       const matches=[...nativePreviewInventory].filter(([,row])=>row.title===tab.label);
-      for(const [key] of matches)if(![...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key)){nativePreviewInventory.delete(key);changed=true;}
+      for(const [key] of matches)if(![...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key)){nativePreviewInventory.delete(key);nativeRestoreCancelled.add(key);changed=true;}
     }
     if(changed)void saveNativePreviewInventory();
   });
   if(subscription)context.subscriptions.push(subscription);
+}
+// Restore the entire inventory before reconnecting detached controllers.
+// Native serializers keep their original panels whenever available. Dormant
+// panels are recovered by exact path using the same deduplication map.
+function restoreNativePreviewBatch(){
+  if(nativePreviewBatch)return nativePreviewBatch;
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||extensionShuttingDown)return Promise.resolve();
+  const work=(async()=>{
+    const rows=new Map(nativePreviewFiles().map(row=>[previewFileKey(row.entry),row]));
+    for(const record of pendingDmRestores.values())if(restorableFile(record.entry))rows.set(previewFileKey(record.entry),{entry:record.entry});
+    for(const [key,row] of rows){
+      if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)break;
+      if(nativeRestoreCancelled.has(key))continue;
+      try{
+        const pending=previewOpeningByFile.get(key);if(pending)await pending;
+        if(nativeRestoreCancelled.has(key)||extensionShuttingDown)continue;
+        if([...previewSessions.values()].some(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===key))continue;
+        const column=preferredPreviewColumn(null,null,true)??vscode.window.tabGroups?.activeTabGroup?.viewColumn??vscode.ViewColumn.Active;
+        await openPreviewForUri(vscode.Uri.file(row.entry),{viewColumn:column,preserveFocus:true},true);
+      }catch(error){console.warn('VWB · restauration de '+row.entry+' : '+String(error?.message||error));}
+    }
+  })();
+  nativePreviewBatch=work;
+  void work.finally(()=>{if(nativePreviewBatch===work)nativePreviewBatch=null;for(const [panel,record] of pendingDmRestores)if(!extensionShuttingDown)void resumePendingDmRestore(panel,record);});
+  return work;
+}
+function scheduleNativePreviewBatch(context){
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return;
+  nativePreviewBatchTimer=setTimeout(()=>{nativePreviewBatchTimer=null;void restoreNativePreviewBatch();},800);
+  context.subscriptions.push({dispose(){if(nativePreviewBatchTimer!=null)clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;}});
 }
 function activate(context) {
   extensionContext = context;
@@ -221,6 +253,7 @@ function activate(context) {
 
   context.subscriptions.push(...disposables);
   beginFreshPreviewRestore(context);
+  scheduleNativePreviewBatch(context);
 }
 
 async function reloadPreviewSafely(){
@@ -251,7 +284,8 @@ function deactivate() {
   // during shutdown must not be interpreted as a voluntary close.
   extensionShuttingDown=true;
   const saved=persistOpenPreviewFiles(true);
+  const nativeSaved=typeof saveNativePreviewInventory==='function'&&typeof extensionContext!=='undefined'&&extensionContext?.workspaceState?saveNativePreviewInventory():null;
   const stopped=stopAllPreviews(!restoreWebviewsOnReload());
-  return saved?Promise.all([saved,stopped]).then(()=>undefined):stopped;
+  return saved||nativeSaved?Promise.all([saved,nativeSaved,stopped]).then(()=>undefined):stopped;
 }
 

@@ -24,7 +24,7 @@ function finishDmRestore(panel,record,session){
     try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Rechargez VS Code.');}catch(_){}
   });
 }
-function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+function restorePendingDmForPreview(session){if(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))return;for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
 function scheduleMissingDmRestore(session){
   if(!session.restoreDmIntent||session.detached||session.disposed)return;
   if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}
@@ -42,6 +42,7 @@ function scheduleMissingDmRestore(session){
 async function resumePendingDmRestore(panel,record){
   const valid=()=>pendingDmRestores.get(panel)===record&&!extensionShuttingDown&&restoreWebviewsOnReload()&&vscode.workspace.isTrusted;
   if(!valid())return;
+  if(typeof nativePreviewBatch!=='undefined'&&nativePreviewBatch){await nativePreviewBatch;if(!valid())return;}
   const key=previewFileKey(record.entry);
   const ready=()=>[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&(s.restoredFromSerializer||s.restoredForDm)&&previewFileKey(s.entryHtml)===key);
   let session=ready();if(session){finishDmRestore(panel,record,session);return;}
@@ -53,7 +54,7 @@ async function resumePendingDmRestore(panel,record){
   const groups=vscode.window.tabGroups?.all;
   const hasPreview=groups?.some(g=>g.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.preview'));
   const manuallyOpened=[...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key);
-  if(record.native&&hasPreview&&!manuallyOpened){
+  if(record.native&&!manuallyOpened&&!(typeof nativeRestoreCancelled!=='undefined'&&nativeRestoreCancelled.has(key))){
     try{
       // The exact path is from this controller's persisted state, not the active
       // editor, a filename guess, or a stale localhost URL. The regular opening
@@ -85,10 +86,11 @@ async function restoreDetachedPanel(panel,state){
   record.dispose=panel.onDidDispose(()=>clearDmRestore(panel,record));
   record.message=panel.webview.onDidReceiveMessage(m=>{if(m?.type==='restore-idle'&&panel.active)finishDmRestore(panel,record,null);});
   const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
-  if(session||!restorableFile(entry)){finishDmRestore(panel,record,session);return;}
+  if(!restorableFile(entry)){finishDmRestore(panel,record,null);return;}
+  if(session&&!(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))){finishDmRestore(panel,record,session);return;}
   // Give native serializers first opportunity, then recover the exact missing target.
   panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · restauration de '+path.basename(entry)+'…',true);
-  record.timer=setTimeout(()=>void resumePendingDmRestore(panel,record),1200);
+  record.timer=setTimeout(()=>{if(typeof restoreNativePreviewBatch==='function'&&typeof nativePreviewBatchTimer!=='undefined'&&nativePreviewBatchTimer!=null){clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;void restoreNativePreviewBatch();}void resumePendingDmRestore(panel,record);},1200);
 }
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
