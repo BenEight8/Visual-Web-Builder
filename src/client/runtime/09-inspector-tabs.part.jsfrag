@@ -530,24 +530,39 @@
         e.preventDefault();e.stopPropagation();
         let hover=null,after=false,dragged=false,finished=false;
         const id=e.pointerId,startX=e.clientX,startY=e.clientY;
-        let ghost=null;
+        let ghost=null,scrollFrame=0,lastPointer=null;
         const dropClass='__vwb_favorite_drop_target',beforeClass='__vwb_favorite_drop_before',afterClass='__vwb_favorite_drop_after';
         function clear(){
           for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.remove(dropClass,beforeClass,afterClass,'__vwb_favorite_dragging');
-          ghost?.remove();ghost=null;
+          if(scrollFrame)cancelAnimationFrame(scrollFrame);scrollFrame=0;lastPointer=null;ghost?.remove();ghost=null;
         }
         function move(event){
           if(event.pointerId!==id||finished)return;
           if(!dragged&&Math.hypot(event.clientX-startX,event.clientY-startY)<5)return;
           if(!dragged){dragged=true;lab.classList.add('__vwb_favorite_dragging');ghost=document.createElement('div');ghost.className='__vwb_favorite_drag_ghost';ghost.textContent=def[1]+' · '+prop;vwbUiMount.appendChild(ghost);}
+          lastPointer={clientX:event.clientX,clientY:event.clientY,pointerId:id};
           const x=event.clientX,y=event.clientY;
+          if(!scrollFrame)scrollFrame=requestAnimationFrame(autoScroll);
           ghost.style.left=Math.max(8,Math.min(innerWidth-ghost.offsetWidth-8,x+13))+'px';ghost.style.top=Math.max(8,Math.min(innerHeight-ghost.offsetHeight-8,y+13))+'px';
           if(hover)hover.classList.remove(dropClass,beforeClass,afterClass);
           const under=vwbUiMount.elementFromPoint?.(x,y);
           const hit=under?.closest?.('label[data-favorite-row]');
-          const rows=Array.from(fields.querySelectorAll('label[data-favorite-row]:not(.__vwb_favorite_filtered)')).filter(row=>row!==lab);
-          hover=hit&&fields.contains(hit)&&hit!==lab?hit:rows.find(row=>{const r=row.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})||null;
+          const rows=Array.from(fields.querySelectorAll('label[data-favorite-row]:not(.__vwb_favorite_filtered)'));
+          const dr=drawer.getBoundingClientRect();
+          const inDrawer=x>=dr.left&&x<=dr.right&&y>=dr.top&&y<=dr.bottom;
+          hover=inDrawer?(hit&&fields.contains(hit)&&hit!==lab?hit:rows.find(row=>{const r=row.getBoundingClientRect();return row!==lab&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})||null):null;
           if(hover){const r=hover.getBoundingClientRect();const sameRow=rows.some(row=>row!==hover&&Math.abs(row.getBoundingClientRect().top-r.top)<5);after=sameRow?x>r.left+r.width/2:y>r.top+r.height/2;hover.classList.add(dropClass,after?afterClass:beforeClass);}
+        }
+        function autoScroll(){
+          scrollFrame=0;
+          if(finished||!lastPointer||!dragged)return;
+          const {clientX:x,clientY:y}=lastPointer,r=drawer.getBoundingClientRect();
+          if(x<r.left||x>r.right||y<r.top||y>r.bottom)return;
+          const edge=Math.min(36,r.height/4);
+          const delta=y<r.top+edge?-Math.ceil((r.top+edge-y)/3):y>r.bottom-edge?Math.ceil((y-r.bottom+edge)/3):0;
+          if(!delta)return;
+          const previous=drawer.scrollTop;drawer.scrollTop+=delta;
+          if(drawer.scrollTop!==previous)move(lastPointer);
         }
         function done(event,cancel){
           if(finished||event.pointerId!==id)return;finished=true;

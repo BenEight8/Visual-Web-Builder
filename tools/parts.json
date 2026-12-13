@@ -2,7 +2,7 @@
   "baseVersion": "1.1.2",
   "targetVersion": "1.1.6-dev.5",
   "profile": "public-dev",
-  "baselineSha256": "12cee656f77f9a211783dce6140645cad60c9527189c40b8e002ae401003e4f9",
+  "baselineSha256": "63dc87761f63344d3ab72558651baebe8cb2b20e438110303ab9f832edae88d3",
   "parts": [
     "src/shared/00-imports-state.part.js",
     "src/extension/10-lifecycle.part.js",

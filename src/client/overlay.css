@@ -2373,3 +2373,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_fields label.__vwb_favorite_item.__vwb_favorite_drop_before{box-shadow:inset 3px 0 0 #71b9ff,inset 0 2px 0 #71b9ff!important}
 #__vwb_fields label.__vwb_favorite_item.__vwb_favorite_drop_after{box-shadow:inset -3px 0 0 #71b9ff,inset 0 -2px 0 #71b9ff!important}
 .__vwb_favorite_drag_ghost{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;max-width:250px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;padding:7px 10px!important;border:1px solid #71b9ff!important;border-radius:7px!important;background:#202d40!important;color:#e9f2ff!important;box-shadow:0 6px 20px #0007!important;font:12px system-ui!important}
+
+/* Keep the property title readable on compact favorite cards. */
+#__vwb_fields label.__vwb_favorite_item{container-type:inline-size}
+@container (max-width:235px){#__vwb_fields label.__vwb_favorite_item > .__vwb_label_text{margin-top:23px!important;padding-right:0!important}}

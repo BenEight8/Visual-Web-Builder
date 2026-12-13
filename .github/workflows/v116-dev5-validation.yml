@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [classic, dm, family, legacy-tree, legacy-docks]
+        suite: [classic, dm, family, legacy-tree, legacy-docks, favorites]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,3 +41,6 @@ jobs:
       - if: matrix.suite == 'legacy-docks'
         run: |
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v115-dev2-fast-docks-smoke.py
+      - if: matrix.suite == 'favorites'
+        run: |
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev5-favorites-smoke.py
