@@ -637,7 +637,7 @@ async function restorePreviewPanel(panel,state){
   if(!entry||!restorableFile(entry)){try{panel.dispose();}catch(_){}return;}
   if(!vscode.workspace.isTrusted){
     panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
-    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;
+    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuvez-le puis rechargez VS Code.');return;
   }
   const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
   if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
@@ -656,7 +656,7 @@ async function restorePreviewPanelImpl(panel, state) {
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
-  session.panel = panel;session.restoredFromSerializer=true;
+  session.panel = panel;session.restoredFromSerializer=true;session.restoreDmIntent=state?.vwbPanel?.detachedNative===true;
   if(panel.active||!activeSessionId)activeSessionId=session.id;
   attachPreviewPanelDispose(session, panel);
 
@@ -676,12 +676,13 @@ async function restorePreviewPanelImpl(panel, state) {
     const previewUrl = `http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
     createPreviewPanel(session, previewUrl, panel);
     restorePendingDmForPreview(session);
+    scheduleMissingDmRestore(session);
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
     return session;
   } catch (error) {
     if(session.disposed||extensionShuttingDown)return;
     await closePreviewSession(session,false);
-    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifie le serveur ou le fichier, puis recharge VS Code.');}catch(_){}
+    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifiez le serveur ou le fichier, puis rechargez VS Code.');}catch(_){}
     for(const [dmPanel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(entryPath))finishDmRestore(dmPanel,record,null);
     vscode.window.showWarningMessage('VWB : impossible de restaurer l’aperçu « ' + path.basename(entryPath) + ' » : ' + String(error?.message || error));
   }
@@ -759,7 +760,7 @@ async function openPreview(explicit) {
     if(previewCommandOpenUris().length||previewCommandByFile.size||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
       vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML ou PHP à prévisualiser.',2500);return;
     }
-    vscode.window.showErrorMessage('Ouvre d’abord un fichier HTML ou PHP.');return;
+    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML ou PHP.');return;
   }
   lastPreviewCommandUri=uri;
   const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
@@ -1191,7 +1192,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   window.vwbReloadPreview=function(){queueKeyboardReload(false);return 'VWB : actualisation de l’aperçu demandée';};
   // Le serializer natif garde le fichier HTML pour restaurer l'onglet après
   // un rechargement de la fenêtre VS Code depuis les DevTools.
-  addEventListener('pagehide',function(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}});
+  addEventListener('pagehide',persistPreviewPanelState);
+  function persistPreviewPanelState(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,detachedNative:dmRestoreWanted,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}}
   const vscode=acquireVsCodeApi();
   const mountUpdatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()});
   let updatePopup=null;
@@ -1213,7 +1215,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
   function reloadTarget(){return currentPageUrl||f.src;}
   // État persistant minimal. Un port localhost ancien ne peut jamais être restauré.
-  vscode.setState({...(vscode.getState()||{}),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});
+  let dmRestoreWanted=${JSON.stringify(!!session.detached?.native||session.restoreDmIntent===true)};
+  persistPreviewPanelState();
   let raf=0, readyAt=0, navigatingAt=Date.now(), dismissed=false;
   let javascriptDialogOpen=false, javascriptDialogRevision=0, recoveryProbe=0, recoveryProbePending=0;
   function applyJavascriptDialogState(open,revision){
@@ -1328,7 +1331,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(javascriptDialogOpen||!pendingFrame||!pendingLoaded||!pendingReady||swapTimer)return;
     if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null;}
     const next=pendingFrame, previous=f;
-    if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true},new URL(initialUrl).origin);}catch(_){}}
+    if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
     // Masquer le pourcentage initial : en mode lecture le nouvel aperçu charge en coulisses.
     try{next.contentWindow.postMessage({__vwbHostCommand:'quiet-complete'},'*');}catch(_){}
     // Restaurer la position de lecture avant de révéler le document prêt.
@@ -1361,7 +1364,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       retiredFrameSource=retiredWindow;retiredFrameUntil=Date.now()+1200;
       next.id='vwb-frame';next.style.zIndex='0';
       f=next;pendingFrame=null;pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingAddressNavigation=false;
-      if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true},new URL(initialUrl).origin);}catch(_){}}
+      if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
       opacityHoverPoint=handoffOpacityPoint;
       if(handoffOpacityPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:handoffOpacityPoint},'*');}catch(_){}}
       if(handoffActionPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-action-hover',point:handoffActionPoint},'*');}catch(_){}}
@@ -1446,9 +1449,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     currentPageUrl=validPageUrl(url)||currentPageUrl;
     f.src=url;
   }
-  let dmChannel=${JSON.stringify(session.detached?.channel||null)},dmMirrorMode=${JSON.stringify(!!session.detached&&!session.detached.native)},dmNativeMode=${JSON.stringify(!!session.detached?.native)};
+  let dmChannel=${JSON.stringify(session.detached?.channel||null)},dmMirrorMode=${JSON.stringify(!!session.detached&&!session.detached.native)},dmNativeMode=${JSON.stringify(!!session.detached?.native)},dmViewportNarrow=false;
   function syncPreviewDmBoot(frame,dockToken){
-    const message=dmChannel?{__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true}:{__vwbHostCommand:'dm-boot-attached',dockToken};
+    const message=dmChannel?{__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true}:{__vwbHostCommand:'dm-boot-attached',dockToken};
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
@@ -1487,9 +1490,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     }
     if(e.data?.command==='dm-control'||e.data?.command==='dm-action'){
       if(!isTrustedHostMessage(e))return;const d=e.data;
-      if(d.command==='dm-control'){if(d.enabled===true){dmChannel=d.channel;dmMirrorMode=d.mirror===true;dmNativeMode=d.native===true;clearNavigationDocks();}else if(dmChannel===d.channel)dmChannel=null;else return;}
+      if(d.command==='dm-control'){if(d.enabled===true){dmChannel=d.channel;dmMirrorMode=d.mirror===true;dmNativeMode=d.native===true;dmViewportNarrow=d.viewportNarrow===true;clearNavigationDocks();}else if(dmChannel===d.channel){dmChannel=null;dmViewportNarrow=false;}else return;const wanted=!!dmChannel&&dmNativeMode;if(wanted!==dmRestoreWanted){dmRestoreWanted=wanted;persistPreviewPanelState();}}
       else if(d.channel!==dmChannel||(pendingFrame&&!(dmNativeMode&&d.action?.action==='cancel-loading')))return;
-      const relay={__vwbHostCommand:d.command,channel:d.channel,enabled:d.enabled,mirror:d.mirror,native:d.native,refresh:d.refresh,action:d.action};
+      const relay={__vwbHostCommand:d.command,channel:d.channel,enabled:d.enabled,mirror:d.mirror,native:d.native,viewportNarrow:d.viewportNarrow===true,refresh:d.refresh,action:d.action};
       try{f.contentWindow.postMessage(relay,new URL(initialUrl).origin);}catch(_){}
       if(d.command==='dm-control'&&pendingFrame){try{pendingFrame.contentWindow.postMessage(relay,new URL(initialUrl).origin);}catch(_){}}
       return;
@@ -1578,7 +1581,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(d.__vwbHost==='server-shutdown'){
       clearTimeout(hostStatusTimer);hostStatusTimer=0;
       hostWasOffline=true;
-      connectionStatus.textContent='VWB · extension arrêtée ou mise à jour. Recharge la fenêtre VS Code pour reconnecter l’aperçu.';
+      connectionStatus.textContent='VWB · extension arrêtée ou mise à jour. Rechargez la fenêtre VS Code pour reconnecter l’aperçu.';
       connectionStatus.classList.add('visible');
       return;
     }
@@ -1647,7 +1650,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       loadPreview(retry.href);
       return;
     }
-    showRecovery('L’interface VWB ne répond plus après le rechargement Chromium. Une récupération automatique a été tentée. Utilise Réessayer ou Mode sécurisé.');
+    showRecovery('L’interface VWB ne répond plus après le rechargement Chromium. Une récupération automatique a été tentée. Utilisez Réessayer ou Mode sécurisé.');
   }
   setInterval(()=>{
     if(!recoveryNeeded())return;
@@ -1683,7 +1686,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
-    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
+    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
       if(session.phpLogReadPending)return;
@@ -1821,6 +1824,7 @@ async function stopPreview() {
 
 async function closePreviewSession(session, disposePanel, preserveDm=false) {
   if (!session || session.disposed) return;
+  clearTimeout(session.dmRestoreTimer);session.restoreDmIntent=false;
   if(!disposePanel&&extensionShuttingDown){if(session.detached)releaseDmBinding(session,session.detached);}else if(preserveDm&&vscode.workspace.isTrusted)parkDetachedController(session);else closeDetachedController(session);
   session.disposed = true;
   stopPhpPreview(session);
@@ -1894,10 +1898,24 @@ function finishDmRestore(panel,record,session){
   void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(error=>{
     idleDmSessions.delete(session);
     if(session.detached?.panel===panel)releaseDmBinding(session,session.detached);
-    try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Recharge VS Code.');}catch(_){}
+    try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Rechargez VS Code.');}catch(_){}
   });
 }
 function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+function scheduleMissingDmRestore(session){
+  if(!session.restoreDmIntent||session.detached||session.disposed)return;
+  clearTimeout(session.dmRestoreTimer);
+  const retry=()=>{
+    session.dmRestoreTimer=null;
+    if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||session.disposed||session.detached||!session.restoreDmIntent||!session.panel)return;
+    const groups=vscode.window.tabGroups?.all;if(!groups)return;
+    const tabs=groups.flatMap(g=>g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.detached');
+    const known=[...previewSessions.values(),...idleDmSessions].filter(s=>!s.disposed&&s.detached).length;
+    if(pendingDmRestores.size||tabs.length>known){session.dmRestoreTimer=setTimeout(retry,2500);return;}
+    void openDetachedController(session,true).catch(()=>{session.restoreDmIntent=false;});
+  };
+  session.dmRestoreTimer=setTimeout(retry,12000);
+}
 async function restoreDetachedPanel(panel,state){
   if(extensionShuttingDown||!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
@@ -1905,7 +1923,7 @@ async function restoreDetachedPanel(panel,state){
   if(raw?.version!==1){try{panel.dispose();}catch(_){}return;}
   const entry=restorableEntry(raw.entry),layout=dmSafeLayout(raw.layout),native=raw.native!==false;
   const saved={version:1,entry,layout,native};
-  if(!vscode.workspace.isTrusted){panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;}
+  if(!vscode.workspace.isTrusted){panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · espace de travail non approuvé. Approuvez-le puis rechargez VS Code.');return;}
   const record={entry,layout,native,state:saved,timer:null,dispose:null,message:null};
   pendingDmRestores.set(panel,record);
   record.dispose=panel.onDidDispose(()=>clearDmRestore(panel,record));
@@ -1920,7 +1938,7 @@ async function restoreDetachedPanel(panel,state){
     const groups=vscode.window.tabGroups?.all;
     const hasPreview=groups?.some(g=>g.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.preview'));
     if(groups&&!hasPreview&&!previewOpeningByFile.has(previewFileKey(entry))){finishDmRestore(panel,record,null);return;}
-    try{panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · en attente de '+path.basename(entry)+'. Active son onglet VWB pour terminer la reconnexion, ou utilise DM sans aperçu.',true);}catch(_){}
+    try{panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · en attente de '+path.basename(entry)+'. Activez son onglet VWB pour terminer la reconnexion, ou utilisez DM sans aperçu.',true);}catch(_){}
   },15000);
 }
 function detachedAction(message,native=false){
@@ -1952,7 +1970,7 @@ function detachedSend(session,message){
   try{return Promise.resolve(session.panel.webview.postMessage(message)).catch(()=>false);}catch(_){return Promise.resolve(false);}
 }
 const idleDmSessions=new Set();
-function releaseDmBinding(session,dm){session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
+function releaseDmBinding(session,dm){session.restoreDmIntent=false;clearTimeout(session.dmRestoreTimer);session.detached=null;clearInterval(dm.timer);for(const d of dm.listeners||[])d?.dispose?.();idleDmSessions.delete(session);}
 function parkDetachedController(session){
   const dm=session.detached;if(!dm?.native)return closeDetachedController(session);
   let previousColumn;try{previousColumn=session.panel?.viewColumn;}catch(_){}
@@ -1972,7 +1990,7 @@ function acceptDetachedSnapshot(session,message){
   const s=message.snapshot;
   if(typeof s.document!=='string'||!/^[a-f0-9]{32}$/.test(s.document)||!Number.isSafeInteger(s.selection)||s.selection<0)return;
   // Only data, never HTML or executable commands, and never page input values.
-  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',phpInternalSource:s.phpInternalSource===true,phpDockerOffline:s.phpDockerOffline===true,available:s.available===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,sourceTip:typeof s.sourceTip==='string'?s.sourceTip.slice(0,500):'',cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
+  const safe={document:s.document,selection:s.selection,mode:s.mode==='PHP'?'PHP':'HTML',phpInternalSource:s.phpInternalSource===true,phpDockerOffline:s.phpDockerOffline===true,available:s.available===true,viewportNarrow:s.viewportNarrow===true,edit:s.edit===true,editable:s.editable===true,busy:s.busy===true,undo:s.undo===true,redo:s.redo===true,source:s.source===true,sourceTip:typeof s.sourceTip==='string'?s.sourceTip.slice(0,500):'',cssSource:s.cssSource===true,selected:typeof s.selected==='string'?s.selected.slice(0,320):'',count:Math.max(0,Math.min(10000,Number(s.count)||0)),zoom:Math.max(20,Math.min(400,Number(s.zoom)||100)),notice:typeof s.notice==='string'?s.notice.slice(0,500):'',values:{}};
   const keys=dm.native&&s.values&&typeof s.values==='object'?Object.keys(s.values).filter(k=>/^[a-z][a-z0-9-]{0,80}$/.test(k)).slice(0,1000):detachedProperties;
   for(const key of keys){const value=s.values?.[key];if(value&&typeof value.value==='string'){safe.values[key]={value:value.value.slice(0,512),active:value.active===true};if(dm.native){safe.values[key].authored=typeof value.authored==='string'?value.authored.slice(0,512):'';safe.values[key].priority=value.priority==='important'?'important':'';}}}
   if(dm.native){
@@ -1983,7 +2001,7 @@ function acceptDetachedSnapshot(session,message){
     }
     const adv=s.advanced;if(adv&&typeof adv==='object')safe.advanced={selector:str(adv.selector,2048),source:str(adv.source,500),inner:str(adv.inner,16384),innerEditable:safe.mode==='HTML'&&safe.count===1&&safe.html?.editable===true&&adv.innerEditable===true};
     const historyRows=(rows,max)=>Array.isArray(rows)?rows.slice(0,max).filter(x=>x&&Number.isSafeInteger(x.index)&&x.index>=0).map(x=>({index:x.index,active:x.active===true,label:str(x.label,320),detail:str(x.detail,500),file:str(x.file,2048),line:Math.max(0,Number(x.line)||0),at:Math.max(0,Number(x.at)||0)})):[];safe.navBackItems=historyRows(s.navBackItems,30);safe.navForwardItems=historyRows(s.navForwardItems,30);if(Array.isArray(s.historyItems))safe.historyItems=historyRows(s.historyItems,60);
-    safe.family=(Array.isArray(s.family)?s.family:[]).slice(0,81).filter(x=>x&&id(x.id)).map(x=>({id:x.id,crumb:str(x.crumb,320),info:str(x.info,900),current:x.current===true,future:x.future===true}));safe.childCount=Math.max(0,Math.min(100000,Number(s.childCount)||0));
+    safe.family=(Array.isArray(s.family)?s.family:[]).slice(0,81).filter(x=>x&&id(x.id)).map(x=>({id:x.id,crumb:str(x.crumb,320),info:str(x.info,900),visibilityReason:str(x.visibilityReason,120),current:x.current===true,future:x.future===true}));safe.childCount=Math.max(0,Math.min(100000,Number(s.childCount)||0));
     if(s.tree&&Number.isSafeInteger(s.tree.version)&&Array.isArray(s.tree.rows)){
       if(dm.treeDocument!==s.document||dm.treeVersion!==s.tree.version){dm.treeDocument=s.document;dm.treeVersion=s.tree.version;dm.treeSafe={version:s.tree.version,truncated:s.tree.truncated===true,rows:s.tree.rows.slice(0,2000).filter(x=>x&&id(x.id)).map(x=>({id:x.id,parent:id(x.parent),tag:str(x.tag,80),domId:str(x.domId,320),classes:(Array.isArray(x.classes)?x.classes:[]).slice(0,20).map(c=>str(c,100)),label:str(x.label,320),crumb:str(x.crumb,320),text:str(x.text,400),display:str(x.display,80),visibilityReason:str(x.visibilityReason,120),position:str(x.position,80),rect:Object.fromEntries(['width','height','left','top'].map(k=>[k,Math.max(-10000000,Math.min(10000000,Number(x.rect?.[k])||0))]))}))};}safe.tree=dm.treeSafe;
     }else{dm.treeVersion=null;dm.treeSafe=null;}
@@ -2064,11 +2082,11 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   if(session.detached){if(!reusePanel)session.detached.panel.reveal(undefined,false);return;}
   const idle=session.dmIdle===true;
   const panel=reusePanel||vscode.window.createWebviewPanel('visualWebBuilderDev.detached','VWB DM · '+path.basename(session.entryHtml),vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
-  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;if(idle)panel.title='VWB DM · Aucun aperçu';
-  const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,refresh:refresh===true});};
+  const dm={panel,native,layout:reuseLayout?dmSafeLayout(reuseLayout):dmLayoutState(session),switching:false,listing:false,listSignature:null,channel:crypto.randomBytes(16).toString('hex'),snapshot:null,last:0,timer:null,ui:null,uiLast:0,pendingUi:[],pendingNative:[],ready:!native,forceSnapshot:true};session.detached=dm;session.restoreDmIntent=native&&!idle;clearTimeout(session.dmRestoreTimer);if(idle)panel.title='VWB DM · Aucun aperçu';
+  const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,viewportNarrow:dm.viewportNarrow===true,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
-    if(m.type==='editor-tab'){if(panel.active&&vscode.workspace.isTrusted===true&&typeof m.reverse==='boolean'){try{await vscode.commands.executeCommand(m.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
+    if(m.type==='editor-tab'){if(panel.active&&vscode.workspace.isTrusted===true&&typeof m.reverse==='boolean'){try{await vscode.commands.executeCommand(m.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(m.type==='vwb-settings-request'){if(native&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterOpen',panel,'dm',m.anchor,session.dmIdle?undefined:vscode.Uri.file(session.entryHtml));return;}
     if(m.type==='vwb-settings-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterAction',panel,m.instance,m.action,m.payload);return;}
     if(m.type==='vwb-update-watch'){if(native)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');}catch(_){}return;}
@@ -2101,15 +2119,15 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
       if((!target&&!file)||target===session||target?.disposed||(target&&!target.panel)){notify('Cet aperçu n’est plus disponible.');return;}
       if(m.mode==='focus'&&target?.detached){activeSessionId=target.id;target.detached.panel.reveal(undefined,false);return;}
       const canSwitch=()=>session.detached===dm&&!session.disposed&&vscode.workspace.isTrusted&&panel.active&&dm.ready&&(idle||dm.snapshot?.available&&!dm.snapshot.busy&&Date.now()-dm.last<=2200);
-      if(!['reuse','merge','open'].includes(m.mode)||!canSwitch()){notify('Attends la synchronisation ou la fin de la modification.');return;}
-      if(target?.detached&&m.mode!=='merge'){notify('Cet aperçu possède maintenant un DM. Rouvre la liste pour le regrouper.');return;}
+      if(!['reuse','merge','open'].includes(m.mode)||!canSwitch()){notify('Attendez la synchronisation ou la fin de la modification.');return;}
+      if(target?.detached&&m.mode!=='merge'){notify('Cet aperçu possède maintenant un DM. Rouvrez la liste pour le regrouper.');return;}
       if(target?.detached&&(!target.detached.native||!target.detached.ready||!target.detached.snapshot?.available||target.detached.snapshot.busy||Date.now()-target.detached.last>2200)){notify('Le DM cible est occupé ou indisponible.');return;}
       dm.switching=true;dm.listing=false;
       try{
         if(!target){
           notify('Ouverture de '+path.basename(file.uri.fsPath)+'…');
           try{target=await openPreviewForUri(file.uri,()=>dmPreviewPlacement(session,panel));}catch(error){notify('Impossible d’ouvrir ce fichier : '+String(error?.message||error).slice(0,160));return;}
-          if(!canSwitch()||!target||target.disposed||!target.panel||target.detached){notify('Aperçu ouvert. Rouvre la liste pour le contrôler.');return;}
+          if(!canSwitch()||!target||target.disposed||!target.panel||target.detached){notify('Aperçu ouvert. Rouvrez la liste pour le contrôler.');return;}
         }
         // Explicit reuse closes only the old controller, not its preview or history.
         if(target.detached)closeDetachedController(target);
@@ -2126,6 +2144,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     }
     if(idle&&m.type==='ready'){dm.ready=true;void panel.webview.postMessage({type:'idle'});return;}
     if(idle)return;
+    if(native&&m.type==='viewport-narrow'&&typeof m.narrow==='boolean'){if(dm.viewportNarrow!==m.narrow){dm.viewportNarrow=m.narrow;send(true);}return;}
     if(m.type==='reveal-preview'){if(vscode.workspace.isTrusted&&panel.active)session.panel.reveal(undefined,false);else if(native&&vscode.workspace.isTrusted&&panel.visible)dm.pendingNative.push({m,at:Date.now()});return;}
     if(m.type==='ready'){dm.ready=true;dm.forceSnapshot=true;send(true);return;}
     if(!vscode.workspace.isTrusted)return;
@@ -2148,7 +2167,8 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     if(m.type!=='action'||native&&!dm.ready)return;
     const action=detachedAction(m,native);const s=dm.snapshot;
     const pageAction=native&&action&&['zoom','reload','back','forward','cancel-loading','toggle','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','undo','redo','address','history-reveal','html-body'].includes(action.action);
-    if(!action||!s||!s.available||(s.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action.action))||Date.now()-dm.last>2200||action.document!==s.document||(!pageAction&&action.selection!==s.selection)){try{void panel.webview.postMessage({type:'feedback',message:'État périmé ou aperçu occupé. Réessaie après synchronisation.'});}catch(_){}return;}
+    if(action&&native&&(dm.viewportNarrow===true||s?.viewportNarrow===true)&&!['preview-clear','tree-close','cancel-loading'].includes(action.action))return;
+    if(!action||!s||!s.available||(s.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action.action))||Date.now()-dm.last>2200||action.document!==s.document||(!pageAction&&action.selection!==s.selection)){try{void panel.webview.postMessage({type:'feedback',message:'État périmé ou aperçu occupé. Réessayez après synchronisation.'});}catch(_){}return;}
     if(native&&action.action==='select-node'&&!s.edit)return;
     if(native&&['preview-node','select-node'].includes(action.action)&&!s.family?.some(n=>n.id===action.target)&&!s.tree?.rows.some(n=>n.id===action.target)&&!s.html?.targets.some(n=>n.id===action.target))return;
     if(native&&action.action==='nav-to'&&![...s.navBackItems,...s.navForwardItems].some(x=>x.index===action.target&&x.file===action.value))return;
@@ -2645,7 +2665,7 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
     if(g.local==='height'){const raw=g.h+dy,excess=g.collapsed?Math.max(0,dy):Math.max(0,86-raw),elastic=Math.min(16,excess*.4);root.classList.toggle('__vwb_panel_elastic',elastic>.01);root.style.setProperty('--vwb-panel-elastic',elastic+'px');byId('__vwb_resize_handle').classList.toggle('gesture-armed',excess>=40);if(!g.collapsed){const h=clamp(raw,86,g.maxH);root.style.setProperty('--vwb-panel-height',h+'px');drawer.style.height=Math.max(1,h+g.chrome-elastic)+'px';}}
     else{const w=clamp(g.w-2*dx,Math.min(560,doc.documentElement.clientWidth-6),doc.documentElement.clientWidth-6);root.style.setProperty('--vwb-panel-width',w+'px');root.classList.toggle('__vwb_width_compact',w<=900);root.classList.toggle('__vwb_width_small',w<=680);const grip=byId('__vwb_width_grip');grip.classList.toggle('inside',(doc.documentElement.clientWidth-w)/2<9);grip.classList.toggle('at-limit',(doc.documentElement.clientWidth-w)/2<9);trackGrip(g.lastX,g.lastY);}
     localLayout(true);
-    const tip=byId('__vwb_action_tip');if(g.local==='height'&&tip){const hr=byId('__vwb_resize_handle').getBoundingClientRect(),excess=g.collapsed?Math.max(0,dy):Math.max(0,86-g.h-dy),armed=excess>=40;tip.classList.add('show');tip.classList.toggle('vwb-gesture-ready',armed);const label=armed?(g.collapsed?'✓ Relâche pour déployer VWB':'✓ Relâche pour réduire VWB'):excess>0?(g.collapsed?'Tire vers le haut pour déployer':'Tire vers le bas pour réduire')+' · '+Math.round(excess)+'/40 px':g.collapsed?'Glisser vers le haut pour déployer VWB':'Hauteur VWB : '+Math.round(clamp(g.h+dy,86,g.maxH))+' px / '+Math.round(g.maxH)+' px maximum';if(tip.textContent!==label)tip.textContent=label;tip.style.left=Math.max(4,hr.left+hr.width/2-tip.offsetWidth/2)+'px';tip.style.top=Math.max(3,hr.top-tip.offsetHeight-8)+'px';}
+    const tip=byId('__vwb_action_tip');if(g.local==='height'&&tip){const hr=byId('__vwb_resize_handle').getBoundingClientRect(),excess=g.collapsed?Math.max(0,dy):Math.max(0,86-g.h-dy),armed=excess>=40;tip.classList.add('show');tip.classList.toggle('vwb-gesture-ready',armed);const label=armed?(g.collapsed?'✓ Relâchez pour déployer VWB':'✓ Relâchez pour réduire VWB'):excess>0?(g.collapsed?'Tirez vers le haut pour déployer':'Tirez vers le bas pour réduire')+' · '+Math.round(excess)+'/40 px':g.collapsed?'Glisser vers le haut pour déployer VWB':'Hauteur VWB : '+Math.round(clamp(g.h+dy,86,g.maxH))+' px / '+Math.round(g.maxH)+' px maximum';if(tip.textContent!==label)tip.textContent=label;tip.style.left=Math.max(4,hr.left+hr.width/2-tip.offsetWidth/2)+'px';tip.style.top=Math.max(3,hr.top-tip.offsetHeight-8)+'px';}
     queueAvatar();
   }
   function finishGeometry(e,coords){const g=gesture;if(!g?.local)return;const released=e.type==='pointerup';if(released){g.lastX=e.clientX;g.lastY=e.clientY;paintGeometry();}if(localFrame)caf(localFrame);localFrame=0;gesture=null;host.classList.remove('__vwb_menu_grabbing');byId('__vwb_resize_handle')?.classList.remove('dragging','__vwb_grip_pressed','gesture-armed');byId('__vwb_width_grip')?.classList.remove('dragging');byId('__vwb_root')?.classList.remove('__vwb_width_dragging');awaitGesture=g.serial;clearTimeout(gestureTimeout);
@@ -2752,7 +2772,7 @@ function detachedNativeHtml(session){
   const code=session.dmIdle?'':clientScript(conf).replace(/<\/script/gi,'<\\/script');
   const inner='<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>html,body{height:100%;margin:0;overflow:hidden;background:#181e26}</style><style id="__vwb_overlay_styles">'+overlayCss()+'</style></head><body><script nonce="'+nonce+'">'+code+'</script></body></html>';
   const payload=JSON.stringify(session.dmIdle?'':inner).replace(/</g,'\\u003c');
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px)}#dmbar,#dmbar *{-webkit-user-select:none;user-select:none}#dmstatus{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#stage{position:absolute;inset:0;overflow:hidden}#projection{width:100%;height:100%;border:0;display:block}#dmchooser,#dmnotice{position:absolute;z-index:4;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));box-sizing:border-box;background:rgba(18,21,26,.98);border:1px solid #46505d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:8px;color:#dce7f3;box-shadow:0 6px 24px #0005}#dmchooser{padding:10px;max-height:calc(100% - 100px);overflow:auto;opacity:0;translate:0 6px;transition:opacity .17s ease,translate .17s cubic-bezier(.16,1,.3,1);user-select:none}#dmchooser.open{opacity:1;translate:0 0}#dmchooser:not(.open){pointer-events:none}#dmchooser.open .item{animation:dmRowIn .16s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--dm-row-delay,0ms)}@keyframes dmRowIn{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}#dmchooser .item:not(.current){cursor:pointer;border-radius:5px;transition:background .12s ease}#dmchooser .item:not(.current):hover,#dmchooser .item:not(.current):focus-within{background:#2b3c51}#dmchooser .row-hit{display:grid;gap:4px;text-align:left;width:100%;background:transparent;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer}#dmchooser .row-hit:focus-visible{outline:2px solid #79b4ff;outline-offset:3px}#dmchooser .row-action{font-size:11px;color:#a6cfff}#dmchooser .controls button:hover{background:#42536a}@media(prefers-reduced-motion:reduce){#dmchooser{transition:none}#dmchooser.open .item{animation:none}}#dmchooser[hidden],#dmnotice[hidden]{display:none}#dmchooser .heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#dmchooser .item{padding:8px;border-top:1px solid #3c495c;display:grid;gap:4px}#dmchooser .item.current{background:#26364b;border-radius:5px}#dmchooser .detail{font-size:11px;color:#aab8ca;overflow-wrap:anywhere}#dmchooser .controls{display:flex;flex-wrap:wrap;gap:4px}#dmnotice{padding:10px;text-align:center;pointer-events:none;transition:opacity .15s,translate .15s}#dmnotice.fading{opacity:0;translate:0 4px}#dmchooser:not([hidden]){display:flex;flex-direction:column;overflow:hidden}#dmrows{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}#dmchooser .heading{gap:8px;flex-shrink:0}#dmcount{font-size:11px;color:#aab8ca;margin-left:auto}#dmfilters{display:grid;gap:7px;margin-bottom:8px;flex-shrink:0}#dmsearch{min-width:0;width:100%;box-sizing:border-box;font:inherit;color:#e1e7ef;background:#141c27;border:1px solid #536173;border-radius:5px;padding:7px 9px;user-select:text;-webkit-user-select:text}#dmsearch:focus{outline:1px solid #79b4ff;outline-offset:1px}#dmfilterbuttons{display:flex;gap:4px}#dmfilterbuttons button[aria-pressed=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}#dmchooser .section{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#aab8ca;padding:9px 5px 5px}#dmchooser .row-title{display:flex;gap:7px;align-items:flex-start}#dmchooser .row-title strong{min-width:0;overflow-wrap:anywhere}#dmchooser .file-type{font-size:10px;border-radius:4px;padding:2px 5px;background:#423225;color:#f4c299;flex:none}#dmchooser .file-type.php{background:#382c4b;color:#dac6ff}#dmchooser .empty{color:#aab8ca;padding:12px 5px;text-align:center}#dmbar{box-sizing:border-box;z-index:3;gap:0;pointer-events:none}#dmbarcontent{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;background:#202936;border:1px solid #536173;border-radius:8px;padding:5px;box-shadow:0 6px 24px #0005;pointer-events:auto;opacity:1;translate:0 0;transition:opacity .18s ease,translate .22s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-collapsed{top:3px}#dmbar.dm-collapsed #dmbarcontent{display:none}#dmbar.dm-preparing #dmbarcontent,#dmbar.dm-closing #dmbarcontent{opacity:0;translate:0 -14px;pointer-events:none}#dmbar.dm-preparing #dmbarcontent *,#dmbar.dm-closing #dmbarcontent *{pointer-events:none}#dmtrigger{display:none;box-sizing:border-box;width:44px;height:26px;padding:0;align-items:center;justify-content:center;color:#a6cfff;background:#202936d9;pointer-events:auto;transition:background .15s ease,color .15s ease}#dmtrigger svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}#dmtrigger:hover,#dmtrigger:focus-visible{background:#344054;color:#e1efff}#dmbar.dm-collapsed #dmtrigger{display:flex}#dmbar.dm-preparing #dmtrigger{display:flex;position:absolute;top:-5px;left:50%;transform:translateX(-50%);z-index:1}#dmpin{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px;min-height:20px;padding:2px 8px;border:1px solid #536173;border-radius:0 0 5px 5px;background:#202936;color:#a6cfff;font-size:10px;opacity:0;translate:0 3px;pointer-events:none;transition:opacity .15s ease,translate .15s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-hover:not(.dm-preparing):not(.dm-closing):not(.dm-collapsed) #dmpin,#dmbar:not(.dm-preparing):not(.dm-closing) #dmpin:focus-visible,#dmbar:not(.dm-preparing):not(.dm-closing) #dmbarcontent:has(:focus-visible) #dmpin{opacity:1;translate:0 0;pointer-events:auto}#dmpin:hover{background:#344054}#dmpin svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#dmpin[aria-pressed=false] svg{transform:rotate(45deg)}@media(prefers-reduced-motion:reduce){#dmbarcontent,#dmpin{transition:none}}#dmchooser .item{position:relative}#dmchooser .item.closable{padding-right:39px}#dmchooser .row-close{position:absolute;right:7px;top:7px;width:25px;height:25px;display:grid;place-items:center;padding:0;background:#29384b;border-color:#536173}#dmchooser .row-close:hover{color:#ffb1b1;border-color:#bd7575}#dmchooser .row-close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}#dmrowtip{position:fixed;z-index:6;pointer-events:none;max-width:calc(100vw - 16px);padding:9px 11px;border-radius:9px;border:1px solid #526d90;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985));color:#ebf5ff;box-shadow:0 13px 38px #0008,inset 0 1px 0 #ffffff12;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;opacity:0;visibility:hidden;transform:translateY(5px) scale(.98);transition:opacity .17s ease,transform .17s ease,visibility .17s;backdrop-filter:blur(14px)}#dmrowtip.show{opacity:1;visibility:visible;transform:translateY(0) scale(1)}@media(prefers-reduced-motion:reduce){#dmrowtip{transition:none}}#dmactions>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;transition:background .16s ease,border-color .16s ease,color .16s ease}#dmactions>button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}#dmactions>button .dm-icon-motion{transform-box:fill-box;transform-origin:center;transition:transform .22s cubic-bezier(.22,.8,.25,1)}#dmactions>button:not(:disabled):is(:hover,:focus-visible){background:#42536a;border-color:#789ac0;color:#e5f1ff}#dmclose:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translate(-1.8px,1.8px)}#dmreveal:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translateX(2px)}#dmswitch:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:scale(1.3)}#dmswitch[aria-expanded=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}@media(prefers-reduced-motion:reduce){#dmactions>button,#dmactions>button .dm-icon-motion{transition:none}#dmactions>button .dm-icon-motion{transform:none!important}}button:disabled{opacity:.45;cursor:default}body.dm-idle #stage,body.dm-idle #dmclose,body.dm-idle #dmreveal,body.dm-idle #dmpin,body.dm-idle #dmtrigger{display:none!important}body.dm-idle #dmactions{justify-content:center}</style></head><body${session.dmIdle?' class="dm-idle"':''}><div id="dmbar" data-vscode-context='{"preventDefaultContextMenuItems":true}'><button id="dmtrigger" type="button" aria-label="Afficher le bandeau DM" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7 8-7M4 11l8 7 8-7"/></svg></button><div id="dmbarcontent"><span id="dmstatus" role="status">DM V3 · moteur original · expérimental</span><div id="dmactions"><button id="dmclose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path class="dm-icon-motion" d="M21 3l-9 9M12 6v6h6"/></svg><span>Rattacher</span></button><button id="dmreveal" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path class="dm-icon-motion" d="M9 10.5h6M12.5 8l2.5 2.5-2.5 2.5"/></svg><span>Afficher l’aperçu dans VS Code</span></button><button id="dmswitch" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h4M3 7v12"/><path class="dm-icon-motion" d="m10 11-2 2 2 2m4-4 2 2-2 2"/></svg><span>Fichiers web</span></button></div><button id="dmpin" type="button" aria-pressed="true" title="Épingler ou masquer automatiquement le bandeau DM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3H8l1 7-3 3v2h12v-2l-3-3 1-7M12 15v6"/></svg><span>Épinglé</span></button></div></div><div id="dmchooser" data-vscode-context='{"preventDefaultContextMenuItems":true}' hidden inert><div class="heading"><strong>Fichiers web ouverts</strong><span id="dmcount" aria-live="polite"></span><button id="dmchooserclose" aria-label="Fermer">×</button></div><div id="dmfilters"><input id="dmsearch" data-vscode-context='{"preventDefaultContextMenuItems":false}' type="search" placeholder="Rechercher un titre, un fichier…" aria-label="Rechercher un fichier web" autocomplete="off" spellcheck="false"><div id="dmfilterbuttons" role="group" aria-label="Type de fichier"><button data-kind="all" aria-pressed="true">Tous</button><button data-kind="HTML" aria-pressed="false">HTML</button><button data-kind="PHP" aria-pressed="false">PHP</button></div></div><div id="dmrows"></div></div><div id="dmnotice" role="status" aria-live="polite" hidden></div><div id="stage"><iframe id="projection" tabindex="-1" title="Moteur original VWB"></iframe></div><script nonce="${nonce}">(${detachedNativeShell.toString()})(${payload},${!!session.dmIdle},${JSON.stringify({version:1,entry:session.dmIdle?"":session.entryHtml||"",layout:session.detached?.layout||{}}).replace(/</g,"\\u003c")},(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()}),(${require(path.join(__dirname,'..','src/extension/settings-center.js')).mountSettingsCenter.toString()}));</script></body></html>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data:"><style>html,body{height:100%;margin:0;overflow:hidden;background:var(--vscode-editor-background,#181e26);color:var(--vscode-editor-foreground,#dce7f3);font:12px system-ui}#dmbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:5px;width:max-content;max-width:calc(100% - 24px)}#dmbar,#dmbar *{-webkit-user-select:none;user-select:none}#dmstatus{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#202936;border:1px solid #536173;border-radius:7px;padding:5px 12px;color:#dce7f3}button{font:inherit;color:inherit;background:#344054;border:1px solid #536173;border-radius:5px;padding:4px 10px;cursor:pointer}#dmactions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#stage{position:absolute;inset:0;overflow:hidden}#projection{width:100%;height:100%;border:0;display:block}#dmchooser,#dmnotice{position:absolute;z-index:4;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));box-sizing:border-box;background:rgba(18,21,26,.98);border:1px solid #46505d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:8px;color:#dce7f3;box-shadow:0 6px 24px #0005}#dmchooser{padding:10px;max-height:calc(100% - 100px);overflow:auto;opacity:0;translate:0 6px;transition:opacity .17s ease,translate .17s cubic-bezier(.16,1,.3,1);user-select:none}#dmchooser.open{opacity:1;translate:0 0}#dmchooser:not(.open){pointer-events:none}#dmchooser.open .item{animation:dmRowIn .16s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--dm-row-delay,0ms)}@keyframes dmRowIn{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}#dmchooser .item:not(.current){cursor:pointer;border-radius:5px;transition:background .12s ease}#dmchooser .item:not(.current):hover,#dmchooser .item:not(.current):focus-within{background:#2b3c51}#dmchooser .row-hit{display:grid;gap:4px;text-align:left;width:100%;background:transparent;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer}#dmchooser .row-hit:focus-visible{outline:2px solid #79b4ff;outline-offset:3px}#dmchooser .row-action{font-size:11px;color:#a6cfff}#dmchooser .controls button:hover{background:#42536a}@media(prefers-reduced-motion:reduce){#dmchooser{transition:none}#dmchooser.open .item{animation:none}}#dmchooser[hidden],#dmnotice[hidden]{display:none}#dmchooser .heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#dmchooser .item{padding:8px;border-top:1px solid #3c495c;display:grid;gap:4px}#dmchooser .item.current{background:#26364b;border-radius:5px}#dmchooser .detail{font-size:11px;color:#aab8ca;overflow-wrap:anywhere}#dmchooser .controls{display:flex;flex-wrap:wrap;gap:4px}#dmnotice{padding:10px;text-align:center;pointer-events:none;transition:opacity .15s,translate .15s}#dmnotice.fading{opacity:0;translate:0 4px}#dmchooser:not([hidden]){display:flex;flex-direction:column;overflow:hidden}#dmrows{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}#dmchooser .heading{gap:8px;flex-shrink:0}#dmcount{font-size:11px;color:#aab8ca;margin-left:auto}#dmfilters{display:grid;gap:7px;margin-bottom:8px;flex-shrink:0}#dmsearch{min-width:0;width:100%;box-sizing:border-box;font:inherit;color:#e1e7ef;background:#141c27;border:1px solid #536173;border-radius:5px;padding:7px 9px;user-select:text;-webkit-user-select:text}#dmsearch:focus{outline:1px solid #79b4ff;outline-offset:1px}#dmfilterbuttons{display:flex;gap:4px}#dmfilterbuttons button[aria-pressed=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}#dmchooser .section{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#aab8ca;padding:9px 5px 5px}#dmchooser .row-title{display:flex;gap:7px;align-items:flex-start}#dmchooser .row-title strong{min-width:0;overflow-wrap:anywhere}#dmchooser .file-type{font-size:10px;border-radius:4px;padding:2px 5px;background:#423225;color:#f4c299;flex:none}#dmchooser .file-type.php{background:#382c4b;color:#dac6ff}#dmchooser .empty{color:#aab8ca;padding:12px 5px;text-align:center}#dmbar{box-sizing:border-box;z-index:3;gap:0;pointer-events:none}#dmbarcontent{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;background:#202936;border:1px solid #536173;border-radius:8px;padding:5px;box-shadow:0 6px 24px #0005;pointer-events:auto;opacity:1;translate:0 0;transition:opacity .18s ease,translate .22s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-search-open{visibility:hidden!important;pointer-events:none!important}#dmbar.dm-collapsed{top:3px}#dmbar.dm-collapsed #dmbarcontent{display:none}#dmbar.dm-preparing #dmbarcontent,#dmbar.dm-closing #dmbarcontent{opacity:0;translate:0 -14px;pointer-events:none}#dmbar.dm-preparing #dmbarcontent *,#dmbar.dm-closing #dmbarcontent *{pointer-events:none}#dmtrigger{display:none;box-sizing:border-box;width:44px;height:26px;padding:0;align-items:center;justify-content:center;color:#a6cfff;background:#202936d9;pointer-events:auto;transition:background .15s ease,color .15s ease}#dmtrigger svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}#dmtrigger:hover,#dmtrigger:focus-visible{background:#344054;color:#e1efff}#dmbar.dm-collapsed #dmtrigger{display:flex}#dmbar.dm-preparing #dmtrigger{display:flex;position:absolute;top:-5px;left:50%;transform:translateX(-50%);z-index:1}#dmpin{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px;min-height:20px;padding:2px 8px;border:1px solid #536173;border-radius:0 0 5px 5px;background:#202936;color:#a6cfff;font-size:10px;opacity:0;translate:0 3px;pointer-events:none;transition:opacity .15s ease,translate .15s cubic-bezier(.22,.8,.25,1)}#dmbar.dm-hover:not(.dm-preparing):not(.dm-closing):not(.dm-collapsed) #dmpin,#dmbar:not(.dm-preparing):not(.dm-closing) #dmpin:focus-visible,#dmbar:not(.dm-preparing):not(.dm-closing) #dmbarcontent:has(:focus-visible) #dmpin{opacity:1;translate:0 0;pointer-events:auto}#dmpin:hover{background:#344054}#dmpin svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#dmpin[aria-pressed=false] svg{transform:rotate(45deg)}@media(prefers-reduced-motion:reduce){#dmbarcontent,#dmpin{transition:none}}#dmchooser .item{position:relative}#dmchooser .item.closable{padding-right:39px}#dmchooser .row-close{position:absolute;right:7px;top:7px;width:25px;height:25px;display:grid;place-items:center;padding:0;background:#29384b;border-color:#536173}#dmchooser .row-close:hover{color:#ffb1b1;border-color:#bd7575}#dmchooser .row-close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}#dmrowtip{position:fixed;z-index:6;pointer-events:none;max-width:calc(100vw - 16px);padding:9px 11px;border-radius:9px;border:1px solid #526d90;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985));color:#ebf5ff;box-shadow:0 13px 38px #0008,inset 0 1px 0 #ffffff12;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;opacity:0;visibility:hidden;transform:translateY(5px) scale(.98);transition:opacity .17s ease,transform .17s ease,visibility .17s;backdrop-filter:blur(14px)}#dmrowtip.show{opacity:1;visibility:visible;transform:translateY(0) scale(1)}@media(prefers-reduced-motion:reduce){#dmrowtip{transition:none}}#dmactions>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;transition:background .16s ease,border-color .16s ease,color .16s ease}#dmactions>button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}#dmactions>button .dm-icon-motion{transform-box:fill-box;transform-origin:center;transition:transform .22s cubic-bezier(.22,.8,.25,1)}#dmactions>button:not(:disabled):is(:hover,:focus-visible){background:#42536a;border-color:#789ac0;color:#e5f1ff}#dmclose:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translate(-1.8px,1.8px)}#dmreveal:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:translateX(2px)}#dmswitch:not(:disabled):is(:hover,:focus-visible) .dm-icon-motion{transform:scale(1.3)}#dmswitch[aria-expanded=true]{background:#263c57;border-color:#79b4ff;color:#dcecff}@media(prefers-reduced-motion:reduce){#dmactions>button,#dmactions>button .dm-icon-motion{transition:none}#dmactions>button .dm-icon-motion{transform:none!important}}button:disabled{opacity:.45;cursor:default}body.dm-idle #stage,body.dm-idle #dmclose,body.dm-idle #dmreveal,body.dm-idle #dmpin,body.dm-idle #dmtrigger{display:none!important}body.dm-idle #dmactions{justify-content:center}</style></head><body${session.dmIdle?' class="dm-idle"':''}><div id="dmbar" data-vscode-context='{"preventDefaultContextMenuItems":true}'><button id="dmtrigger" type="button" aria-label="Afficher le bandeau DM" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7 8-7M4 11l8 7 8-7"/></svg></button><div id="dmbarcontent"><span id="dmstatus" role="status">DM V3 · moteur original · expérimental</span><div id="dmactions"><button id="dmclose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path class="dm-icon-motion" d="M21 3l-9 9M12 6v6h6"/></svg><span>Rattacher</span></button><button id="dmreveal" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path class="dm-icon-motion" d="M9 10.5h6M12.5 8l2.5 2.5-2.5 2.5"/></svg><span>Afficher l’aperçu dans VS Code</span></button><button id="dmswitch" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h4M3 7v12"/><path class="dm-icon-motion" d="m10 11-2 2 2 2m4-4 2 2-2 2"/></svg><span>Fichiers web</span></button></div><button id="dmpin" type="button" aria-pressed="true" title="Épingler ou masquer automatiquement le bandeau DM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3H8l1 7-3 3v2h12v-2l-3-3 1-7M12 15v6"/></svg><span>Épinglé</span></button></div></div><div id="dmchooser" data-vscode-context='{"preventDefaultContextMenuItems":true}' hidden inert><div class="heading"><strong>Fichiers web ouverts</strong><span id="dmcount" aria-live="polite"></span><button id="dmchooserclose" aria-label="Fermer">×</button></div><div id="dmfilters"><input id="dmsearch" data-vscode-context='{"preventDefaultContextMenuItems":false}' type="search" placeholder="Rechercher un titre, un fichier…" aria-label="Rechercher un fichier web" autocomplete="off" spellcheck="false"><div id="dmfilterbuttons" role="group" aria-label="Type de fichier"><button data-kind="all" aria-pressed="true">Tous</button><button data-kind="HTML" aria-pressed="false">HTML</button><button data-kind="PHP" aria-pressed="false">PHP</button></div></div><div id="dmrows"></div></div><div id="dmnotice" role="status" aria-live="polite" hidden></div><div id="stage"><iframe id="projection" tabindex="-1" title="Moteur original VWB"></iframe></div><script nonce="${nonce}">(${detachedNativeShell.toString()})(${payload},${!!session.dmIdle},${JSON.stringify({version:1,entry:session.dmIdle?"":session.entryHtml||"",layout:session.detached?.layout||{}}).replace(/</g,"\\u003c")},(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()}),(${require(path.join(__dirname,'..','src/extension/settings-center.js')).mountSettingsCenter.toString()}));</script></body></html>`;
 }
 function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=null,mountSettingsCenter=null){
   const api=acquireVsCodeApi(),frame=document.getElementById('projection'),bar=document.getElementById('dmbar'),stage=document.getElementById('stage'),status=document.getElementById('dmstatus');
@@ -2850,13 +2870,15 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   document.documentElement.addEventListener('pointerleave',leaveWindow,{passive:true});
   bar.addEventListener('focusin',showBar);bar.addEventListener('focusout',hideBarSoon);
   chooser.addEventListener('pointerleave',hideBarSoon);chooser.addEventListener('focusout',hideBarSoon);
-  frame.addEventListener('load',()=>{fit(true);try{const doc=frame.contentDocument;doc.addEventListener('pointermove',e=>{const r=frame.getBoundingClientRect();trackPointer(e,r.left,r.top);},{passive:true,capture:true});doc.documentElement.addEventListener('pointerleave',leaveWindow,{passive:true});}catch(_){}});
+  frame.addEventListener('load',()=>{bar.classList.remove('dm-search-open');fit(true);try{const doc=frame.contentDocument;doc.addEventListener('pointermove',e=>{const r=frame.getBoundingClientRect();trackPointer(e,r.left,r.top);},{passive:true,capture:true});doc.documentElement.addEventListener('pointerleave',leaveWindow,{passive:true});}catch(_){}});
   renderBar();new ResizeObserver(()=>fit()).observe(bar);window.addEventListener('resize',()=>fit(true));
   function deliver(){if(ready&&latest)frame.contentWindow.postMessage({__vwbNativeState:true,state:connected?latest:{...latest,available:false}},'*');}
   window.addEventListener('message',e=>{
     const d=e.data;if(!d||typeof d!=='object')return;
     if(e.source===frame.contentWindow){
       if(d.__vwbNativeEditorTab===true&&typeof d.reverse==='boolean'){api.postMessage({type:'editor-tab',reverse:d.reverse});return;}
+      if(d.__vwbNativeViewport===true&&typeof d.narrow==='boolean'){send({type:'viewport-narrow',narrow:d.narrow});return;}
+      if(d.__vwbNativeSearchOpen===true&&typeof d.open==='boolean'){bar.classList.toggle('dm-search-open',d.open);return;}
       if(d.__vwbNativeReady===true){ready=true;fit(true);deliver();api.postMessage({type:'ready'});api.postMessage({type:'vwb-update-watch'});return;}
       if(d.__vwbDmGlobalUi===true){send({type:'global-ui-save',patch:d.patch});return;}
       if(d.__vwbDmLayout===true){if(stored){stored.layout={...d.layout,__vwb_dm_pinned:pinned?'1':'0'};saveDmState();}send({type:'layout-save',layout:d.layout});return;}
@@ -6796,7 +6818,7 @@ function clientScript(config = {}) {
   let nativeTreeRoot=null,nativeTreeVersion=-1,nativeZoomTimer=0,nativeZoomFrame=0,nativeZoomQueued=null,nativeZoomDragging=false,nativePreviewId=0;
   const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
   function nativePreview(id){if(nativePreviewId===id)return;if(nativeSend(id?'preview-node':'preview-clear',id?{target:id}:{}))nativePreviewId=id;}
-  function nativeSend(action,extra={}){if(!nativeState||!nativeState.available||nativeState.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action))return false;window.parent.postMessage({__vwbNativeAction:true,action,document:nativeState.document,selection:nativeState.selection,...extra},'*');return true;}
+  function nativeSend(action,extra={}){if(root.classList.contains('__vwb_narrow')&&!['preview-clear','tree-close','cancel-loading'].includes(action))return false;if(!nativeState||!nativeState.available||nativeState.busy&&!['cancel-loading','preview-clear','tree-close','history-list'].includes(action))return false;window.parent.postMessage({__vwbNativeAction:true,action,document:nativeState.document,selection:nativeState.selection,...extra},'*');return true;}
   const VWB_SHADOW_STYLE = ${JSON.stringify(overlayCss()).replace(/</g, '\\u003c')};
   const EXTERNAL_BROWSER = !!CONFIG.externalBrowser;
   const PHP_PREVIEW = !!CONFIG.phpPreview;
@@ -7423,7 +7445,7 @@ function clientScript(config = {}) {
     'gap':'Espacement entre pistes ou éléments Flex/Grid. ƒx permet row-gap + column-gap.',
     'align-items':'Alignement des enfants sur l’axe transversal.', 'justify-content':'Répartition des éléments sur l’axe principal.', 'align-content':'Répartition des lignes/pistes sur l’axe transversal.', 'align-self':'Alignement individuel de l’élément.',
     'grid-template-columns':'Définition des colonnes Grid : fr, repeat(), minmax(), subgrid…', 'grid-template-rows':'Définition des lignes Grid.', 'grid-template-areas':'Noms et disposition des zones Grid.', 'grid-auto-columns':'Taille des colonnes Grid implicites.', 'grid-auto-rows':'Taille des lignes Grid implicites.', 'grid-column':'Position/étendue de l’élément dans les colonnes.', 'grid-row':'Position/étendue de l’élément dans les lignes.', 'grid-area':'Zone ou raccourci row/column.', 'place-items':'Raccourci align-items + justify-items.', 'justify-self':'Alignement individuel horizontal/logique.',
-    'font-family':'Pile de polices. Choisis un preset ou saisis librement une pile CSS.', 'font-style':'Style normal, italique ou oblique ; le mode personnalisé accepte un angle.', 'font-stretch':'Largeur de la fonte en mot-clé ou pourcentage.', 'text-decoration':'Soulignement, surlignement, barré et variantes.', 'text-transform':'Transformation visuelle de la casse.', 'text-shadow':'Une ou plusieurs ombres de texte.', 'white-space':'Gestion des espaces et retours à la ligne.', 'text-overflow':'Rendu du texte qui déborde : clip, ellipsis ou valeur personnalisée.', 'vertical-align':'Alignement vertical inline/table ; accepte aussi longueurs et pourcentages.',
+    'font-family':'Pile de polices. Choisissez un preset ou saisissez librement une pile CSS.', 'font-style':'Style normal, italique ou oblique ; le mode personnalisé accepte un angle.', 'font-stretch':'Largeur de la fonte en mot-clé ou pourcentage.', 'text-decoration':'Soulignement, surlignement, barré et variantes.', 'text-transform':'Transformation visuelle de la casse.', 'text-shadow':'Une ou plusieurs ombres de texte.', 'white-space':'Gestion des espaces et retours à la ligne.', 'text-overflow':'Rendu du texte qui déborde : clip, ellipsis ou valeur personnalisée.', 'vertical-align':'Alignement vertical inline/table ; accepte aussi longueurs et pourcentages.',
     'background':'Raccourci complet de fond CSS.', 'background-image':'Image, URL ou gradient CSS.', 'background-size':'Dimensionnement de l’image de fond.', 'background-origin':'Boîte de référence du fond.', 'background-attachment':'Comportement du fond au défilement.', 'background-repeat':'Répétition du fond.', 'background-position':'Position de l’image de fond.', 'background-clip':'Zone de découpe du fond.', 'background-blend-mode':'Mode de fusion entre couches de fond.',
     'border':'Raccourci largeur + style + couleur.', 'border-style':'Style de trait de la bordure.', 'border-left':'Bordure gauche complète.', 'border-right':'Bordure droite complète.', 'border-top':'Bordure haute complète.', 'border-bottom':'Bordure basse complète.', 'outline':'Contour extérieur, sans influencer la mise en page.',
     'box-shadow':'Une ou plusieurs ombres de boîte.', 'filter':'Chaîne de filtres graphiques CSS.', 'backdrop-filter':'Filtres appliqués à ce qui se trouve derrière l’élément.', 'clip-path':'Découpe géométrique de l’élément.', 'mask':'Raccourci de masque CSS.', 'mask-image':'Image ou gradient servant de masque.',
@@ -7526,7 +7548,7 @@ function clientScript(config = {}) {
   if(SAVED_PANEL_HIDDEN)root.style.display='none';
   root.innerHTML = '<div id="__vwb_shell">'+
     '<div id="__vwb_resize_handle" title="Glisser pour redimensionner le menu"><span></span></div>'+
-    '<div id="__vwb_top"><div id="__vwb_brand"><span id="__vwb_brand_name"><svg id="__vwb_brand_logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1-2.4 2.1m-1.6-4.7-2.8 5.4"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4m13.6 0h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg><span class="__vwb_brand_label">Visual Web Builder</span></span> <span id="__vwb_brand_version">V'+String(CONFIG.extensionVersion||'0.7.8')+'</span><button id="__vwb_update" class="icon" type="button" data-vwb-action-tip="Mises à jour VWB" aria-label="Mises à jour VWB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg></button><button id="__vwb_settings" class="icon" type="button" data-vwb-action-tip="Paramètres VWB" aria-label="Paramètres VWB" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M8 15v6"/></svg></button><span id="__vwb_environment" tabindex="0"></span></div><div id="__vwb_family_row"><button id="__vwb_dom_search" class="icon" type="button" aria-expanded="false" aria-controls="__vwb_dom_search_panel" title="Rechercher un élément HTML (DOM)" aria-label="Rechercher un élément HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21M10.5 7v7M7 10.5h7"></path></svg></button><div id="__vwb_breadcrumbs" aria-label="Fil d’Ariane DOM"><span class="__vwb_canvas_label">Clique un élément</span></div></div><div id="__vwb_source"></div><div id="__vwb_loading" aria-live="polite"><span class="spin">/</span><span class="label">Chargement</span><span class="percent" aria-label="Progression par étapes">~ 0%</span><button class="cancel" type="button" aria-label="Annuler le chargement"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div id="__vwb_actions">'+
+    '<div id="__vwb_top"><div id="__vwb_brand"><span id="__vwb_brand_name"><svg id="__vwb_brand_logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1-2.4 2.1m-1.6-4.7-2.8 5.4"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4m13.6 0h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg><span class="__vwb_brand_label">Visual Web Builder</span></span> <span id="__vwb_brand_version">V'+String(CONFIG.extensionVersion||'0.7.8')+'</span><button id="__vwb_update" class="icon" type="button" data-vwb-action-tip="Mises à jour VWB" aria-label="Mises à jour VWB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg></button><button id="__vwb_settings" class="icon" type="button" data-vwb-action-tip="Paramètres VWB" aria-label="Paramètres VWB" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M8 15v6"/></svg></button><span id="__vwb_environment" tabindex="0"></span></div><div id="__vwb_family_row"><button id="__vwb_dom_search" class="icon" type="button" aria-expanded="false" aria-controls="__vwb_dom_search_panel" title="Rechercher un élément HTML (DOM)" aria-label="Rechercher un élément HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21M10.5 7v7M7 10.5h7"></path></svg></button><div id="__vwb_breadcrumbs" aria-label="Fil d’Ariane DOM"><span class="__vwb_canvas_label">Cliquez sur un élément</span></div></div><div id="__vwb_source"></div><div id="__vwb_loading" aria-live="polite"><span class="spin">/</span><span class="label">Chargement</span><span class="percent" aria-label="Progression par étapes">~ 0%</span><button class="cancel" type="button" aria-label="Annuler le chargement"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div id="__vwb_actions">'+
     '<button id="__vwb_nav_back" class="icon __vwb_nav_btn" type="button" title="Page précédente" aria-label="Page précédente">←</button><button id="__vwb_nav_forward" class="icon __vwb_nav_btn" type="button" title="Page suivante" aria-label="Page suivante">→</button><button id="__vwb_nav_reload" class="icon __vwb_nav_btn" type="button" title="Recharger la page (Ctrl+R / Cmd+R)" aria-label="Recharger">↻</button><span class="__vwb_action_sep" aria-hidden="true"></span><div id="__vwb_search_control"><div id="__vwb_search_shell"><input id="__vwb_search_input" type="text" autocomplete="off" spellcheck="false" placeholder="Rechercher une option…" aria-label="Recherche VWB"><span id="__vwb_search_ghost" aria-hidden="true"></span><button id="__vwb_search_clear" type="button" title="Effacer la recherche">×</button></div><button id="__vwb_search_toggle" class="icon" title="Rechercher une option dans VWB" aria-label="Rechercher"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.25"></circle><path d="M12.5 12.5L17 17"></path></svg></button></div><button id="__vwb_undo" class="icon" title="Annuler">↶</button><button id="__vwb_redo" class="icon" title="Rétablir">↷</button><button id="__vwb_reveal" title="Voir le code HTML de l’élément sélectionné, sinon la dernière modification.">Source</button>'+(NATIVE_DM?'<button id="__vwb_dm_start" class="icon active" type="button" title="Rattacher VWB au site web" aria-label="Rattacher VWB au site web" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M21 3l-9 9M12 6v6h6"/></svg></button>':(!EXTERNAL_READONLY||PHP_PREVIEW)?'<button id="__vwb_dm_start" class="icon" type="button" title="Détacher VWB du site web" aria-label="Détacher VWB du site web"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="M15 3h6v6M21 3l-9 9"/></svg></button>':'')+'<button id="__vwb_toggle" class="active">Édition ON</button><button id="__vwb_collapse">Réduire</button><button id="__vwb_opacity_toggle" class="icon" type="button" title="Opacité de VWB et des barres URL/Zoom" aria-label="Régler l’opacité de VWB" aria-expanded="false" aria-controls="__vwb_opacity_panel">◐</button><button id="__vwb_hide" title="Masquer le panneau VWB" aria-label="Masquer le panneau VWB">Masquer</button></div></div>'+
     '<div id="__vwb_tabs"></div><div id="__vwb_drawer"><div id="__vwb_fields"></div></div>'+
     '<div id="__vwb_statusbar" role="status" aria-live="polite"><span id="__vwb_notice_drag" aria-hidden="true">!</span><span id="__vwb_notice" hidden></span><span id="__vwb_notice_message"></span><span id="__vwb_notice_timer" aria-hidden="true"></span><button id="__vwb_notice_close" type="button" title="Fermer la notification" aria-label="Fermer la notification">×</button><i id="__vwb_notice_progress" aria-hidden="true"></i></div>'+
@@ -7550,6 +7572,7 @@ function clientScript(config = {}) {
   // L'écran explicatif est le seul élément interactif du shell en aperçu étroit.
   const narrowGuard=document.createElement('section');
   narrowGuard.id='__vwb_narrow_guard';
+  const dmSizeNotice=document.createElement('div');dmSizeNotice.id='__vwb_dm_size_notice';dmSizeNotice.setAttribute('role','status');vwbUiMount.appendChild(dmSizeNotice);
   narrowGuard.setAttribute('role','status');
   narrowGuard.setAttribute('aria-live','polite');
   narrowGuard.innerHTML='<div class="vwb-guard-illustration" aria-hidden="true"><span></span><span></span><span></span></div><strong>Fenêtre de prévisualisation trop petite</strong><p>Visual Web Builder ne peut pas être utilisé confortablement dans cet espace.</p><p class="vwb-guard-direction">↔ Agrandissez la fenêtre de prévisualisation dans VS Code.</p>';
@@ -7631,7 +7654,7 @@ function clientScript(config = {}) {
     fadeDockGrip(d);saveDockVertical(d,slot);return other;
   }
   function urlRightAnchored(){return dockVertical.get(urlDock)==='top-right'||(!independentUrlTop()&&dockStacked);}
-  let dmHeaderZone=null,dmPanelZone=null;
+  let dmHeaderZone=null,dmPanelZone=null,dmHeaderMotionPending=false;
   // DEV.11: use the same lane solver for the live layout and a prospective
   // permutation. The URL keeps its preferred width; Zoom gets its own actual
   // compact/full width. The occupied corner is not a fixed-size drop zone.
@@ -7658,7 +7681,7 @@ function clientScript(config = {}) {
     return {width:dock===urlDock?uWidth:zWidth,top:lane.top};
   }
   function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
-  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');positionZoomDock();});
+  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;const previousZone=dmHeaderZone;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');if(previousZone&&(previousZone.bottom!==dmHeaderZone.bottom||previousZone.left!==dmHeaderZone.left||previousZone.right!==dmHeaderZone.right))dmHeaderMotionPending=true;positionZoomDock();});
   function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
   function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
   function dockSwapPlan(d,slot){
@@ -8104,7 +8127,7 @@ function clientScript(config = {}) {
     let decoded=target.pathname;for(let i=0;i<3;i++){const next=decodeURIComponent(decoded);if(next===decoded)break;decoded=next;}
     if(decoded.startsWith('//')||decoded.split('/').some(s=>s.startsWith('.')||s.startsWith('__vwb')||/[\\\\\\u0000-\\u001f]/.test(s)))throw Error('Chemin interne ou privé interdit.');
     if([...target.searchParams.keys()].some(k=>k.startsWith('__vwb')))throw Error('Paramètre interne réservé.');
-    if(!PHP_PREVIEW&&!/\\.html?$/i.test(decoded)&&decoded!=='/')throw Error('Ouvre une page HTML du projet. Pour PHP, démarre un aperçu PHP dans VS Code.');
+    if(!PHP_PREVIEW&&!/\\.html?$/i.test(decoded)&&decoded!=='/')throw Error('Ouvrez une page HTML du projet. Pour PHP, démarrez un aperçu PHP dans VS Code.');
     if(PHP_PREVIEW&&/\\.(?:env|inc|phps|phtml|phar|sql|bak|log|ini|json|ya?ml|zip|pem|key)(?:\\.|$)/i.test(decoded))throw Error('Ce chemin ne désigne pas une page PHP publique.');
     return {external:false,url:target.href};
   }
@@ -8116,9 +8139,9 @@ function clientScript(config = {}) {
     if(target.external){openExternalNavDialog(target.url,true);return;}
     if(target.url===location.href)return;
     if(new URL(target.url).pathname===location.pathname&&new URL(target.url).search===location.search){const u=new URL(target.url);if(Number.isInteger(historyIndex))setPendingNav(historyIndex,u.pathname+u.search+u.hash);location.hash=u.hash;return;}
-    if(backgroundRefreshInProgress){notice.textContent='⚠ Une actualisation est en cours. Réessaie dans un instant.';return;}
+    if(backgroundRefreshInProgress){notice.textContent='⚠ Une actualisation est en cours. Réessayez dans un instant.';return;}
     if(!PHP_PREVIEW){addressBusy=true;const check=await postJson('/__vwb/navigation-check',{path:new URL(target.url).pathname});addressBusy=false;if(!check?.ok){notice.textContent='⚠ Page introuvable ou inaccessible : '+(check?.error||'vérifie l’adresse.');return;}}
-    if(STATE.textEditing||STATE.dragging||STATE.resizing||STATE.phpCssBusy){notice.textContent='⚠ Termine la modification en cours avant de naviguer.';return;}
+    if(STATE.textEditing||STATE.dragging||STATE.resizing||STATE.phpCssBusy){notice.textContent='⚠ Terminez la modification en cours avant de naviguer.';return;}
     try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}
     if(Number.isInteger(historyIndex)){const u=new URL(target.url);setPendingNav(historyIndex,u.pathname+u.search+u.hash);}
     backgroundRefreshInProgress=true;setVwbLoading(true,'Navigation',10,'quiet');
@@ -8309,7 +8332,7 @@ function clientScript(config = {}) {
     ['Le bouton te copie maintenant, lui aussi.','glitch'],
     ['✧ VWB a ouvert un portail. Ne touche à rien. ✧','quantum'],
     ['Les lois du CSS ne s’appliquent plus ici.','prism'],
-    ['Le multivers entier vient de recevoir ton URL.','supernova'],
+    ['Le multivers entier vient de recevoir votre URL.','supernova'],
     ['L’univers demande : vraiment une dernière fois ?','orbit'],
     ['☄ Dernière copie avant la fin des temps.','supernova'],
     ['✦ SUCCÈS ULTIME · L’URL était déjà copiée. ✦','finale']
@@ -8695,9 +8718,10 @@ function clientScript(config = {}) {
     positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag),true);}positionAddressSuggestions();
     // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
     // CSS width transitions handle both manual and automatic compact states.
-    if(!NATIVE_DM&&!urlDock.classList.contains('__vwb_dock_swapping')&&layout.changedPlacement&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
+    if((!NATIVE_DM&&layout.changedPlacement||dmSlide)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       [zoomDock,urlDock].forEach((dock,i)=>{
-        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock))animateDockFrom(dock,previousRects[i]);
+        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>1))animateDockFrom(dock,previousRects[i]);
       });
     }
     syncPageZoomStyles();
@@ -8846,7 +8870,7 @@ function clientScript(config = {}) {
   // Independent hysteresis prevents oscillation when hovering a resize boundary.
   const NARROW_ENTER_PX=650,NARROW_EXIT_PX=710;
   const SHORT_ENTER_PX=400,SHORT_EXIT_PX=460;
-  let narrowWidthActive=false,shortHeightActive=false,narrowViewActive=false;
+  let narrowWidthActive=false,shortHeightActive=false,narrowViewActive=false,dmPeerNarrow=false,lastLocalNarrow=null;
   let guardExitTimer=0;
   const guardTitle=narrowGuard.querySelector('strong');
   const guardDirection=narrowGuard.querySelector('.vwb-guard-direction');
@@ -8855,12 +8879,15 @@ function clientScript(config = {}) {
     const height=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight);
     narrowWidthActive=narrowWidthActive?width<NARROW_EXIT_PX:width<NARROW_ENTER_PX;
     shortHeightActive=shortHeightActive?height<SHORT_EXIT_PX:height<SHORT_ENTER_PX;
-    const next=narrowWidthActive||shortHeightActive;
+    const local=narrowWidthActive||shortHeightActive;
+    const next=local||dmPeerNarrow;
+    if(local!==lastLocalNarrow){lastLocalNarrow=local;if(NATIVE_DM)window.parent.postMessage({__vwbNativeViewport:true,narrow:local},'*');else if(typeof dmNative!=='undefined'&&dmNative&&dmChannel)queueMicrotask(dmSnapshot);}
     // Keep the message accurate when a second axis becomes constrained.
-    const nextGuardTitle=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
-    const nextGuardDirection=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    const nextGuardTitle=!local&&dmPeerNarrow?'L’autre fenêtre du DM est trop petite':narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
+    const nextGuardDirection=!local&&dmPeerNarrow?'↔ ↕ Agrandissez l’autre fenêtre pour réactiver VWB.':narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
     if(guardTitle.textContent!==nextGuardTitle)guardTitle.textContent=nextGuardTitle;
     if(guardDirection.textContent!==nextGuardDirection)guardDirection.textContent=nextGuardDirection;
+    const sizeMessage=next?'VWB DM · '+nextGuardTitle+'. '+nextGuardDirection:'';if(dmSizeNotice.textContent!==sizeMessage)dmSizeNotice.textContent=sizeMessage;
     if(next===narrowViewActive)return;
     narrowViewActive=next;
     clearTimeout(guardExitTimer);root.classList.remove('__vwb_guard_exiting');
@@ -8874,6 +8901,7 @@ function clientScript(config = {}) {
     document.documentElement.classList.toggle('__vwb_narrow_view',next);
     if(next){
       hideActionTooltip();hideVwbDockTip();
+      clearHover();hideHoverInfo();hidePreviewBox();closeSearch(false);domSearchPanel.classList.remove('open');
       const active=document.activeElement;
       if(active&&root.contains(active)&&active!==narrowGuard)try{active.blur();}catch(_){}
     }
@@ -8891,7 +8919,7 @@ function clientScript(config = {}) {
   const pageMenu=document.createElement('div');pageMenu.id='__vwb_page_menu';pageMenu.setAttribute('role','menu');pageMenu.setAttribute('aria-label','Actions sur la page');vwbUiMount.appendChild(pageMenu);
   const childExplorer=document.createElement('div');childExplorer.id='__vwb_children_panel';childExplorer.setAttribute('role','dialog');childExplorer.setAttribute('aria-label','Explorateur des enfants DOM');childExplorer.innerHTML='<div class="head"><span class="title">Enfants</span><span class="meta"></span><button type="button" title="Fermer">×</button></div><div id="__vwb_children_tree"></div>';vwbUiMount.appendChild(childExplorer);
   const confirmDialog=document.createElement('div');confirmDialog.id='__vwb_confirm';confirmDialog.setAttribute('role','dialog');confirmDialog.setAttribute('aria-modal','true');confirmDialog.setAttribute('aria-hidden','true');confirmDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">!</div><div><div class="title">Supprimer cet élément ?</div><div class="message"></div></div></div><div class="meta"></div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" class="danger" data-action="confirm">Supprimer le parent et ses enfants</button></div></div>';vwbUiMount.appendChild(confirmDialog);
-  const externalNavDialog=document.createElement('div');externalNavDialog.id='__vwb_external_nav';externalNavDialog.setAttribute('role','dialog');externalNavDialog.setAttribute('aria-modal','true');externalNavDialog.setAttribute('aria-hidden','true');externalNavDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">↗</div><div><div class="title">Navigation externe</div><div class="message">Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.</div></div></div><div class="url"></div><div class="hint"><b>Inspecteur</b> : snapshot statique sélectionnable. <b>Navigateur</b> : page interactive dans un bac à sable, VWB reste toujours visible mais n’édite rien.</div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" data-action="browser">Navigateur système</button><button type="button" data-action="native" class="primary">Navigateur VS Code</button><div class="native-error" role="status" hidden></div><button type="button" data-action="browse">Naviguer ici</button><button type="button" class="primary" data-action="inspect">Inspecter</button></div></div>';vwbUiMount.appendChild(externalNavDialog);
+  const externalNavDialog=document.createElement('div');externalNavDialog.id='__vwb_external_nav';externalNavDialog.setAttribute('role','dialog');externalNavDialog.setAttribute('aria-modal','true');externalNavDialog.setAttribute('aria-hidden','true');externalNavDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">↗</div><div><div class="title">Navigation externe</div><div class="message">Ce lien quitte votre projet local. Choisissez entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou votre navigateur système.</div></div></div><div class="url"></div><div class="hint"><b>Inspecteur</b> : snapshot statique sélectionnable. <b>Navigateur</b> : page interactive dans un bac à sable, VWB reste toujours visible mais n’édite rien.</div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" data-action="browser">Navigateur système</button><button type="button" data-action="native" class="primary">Navigateur VS Code</button><div class="native-error" role="status" hidden></div><button type="button" data-action="browse">Naviguer ici</button><button type="button" class="primary" data-action="inspect">Inspecter</button></div></div>';vwbUiMount.appendChild(externalNavDialog);
 
   const groupBefore=document.createElement('div');groupBefore.id='__vwb_group_before';vwbUiMount.appendChild(groupBefore);
   const beforeBox=document.createElement('div');beforeBox.id='__vwb_before_box';beforeBox.innerHTML='<span class="tag">AVANT</span>';vwbUiMount.appendChild(beforeBox);
@@ -8913,7 +8941,7 @@ function clientScript(config = {}) {
   vwbUiMount.appendChild(linkShield);
   const linkPanel=document.createElement('div');
   linkPanel.id='__vwb_link_panel';
-  linkPanel.innerHTML='<div class="title">Lien</div><div class="help">Choisis le texte visible et sa destination. Si le texte est vide, VWB utilisera automatiquement « lien ».</div><label class="field"><span>Texte affiché</span><input id="__vwb_link_text" type="text" placeholder="lien"></label><label class="field"><span>URL de destination</span><input id="__vwb_link_url" type="text" inputmode="url" placeholder="https://exemple.com"></label><div class="row"><label><input id="__vwb_link_blank" type="checkbox"> Ouvrir dans un nouvel onglet</label></div><div id="__vwb_link_error" class="error" role="alert"></div><div class="row actions"><button id="__vwb_link_remove" type="button" class="danger">Retirer le lien</button><button id="__vwb_link_cancel" type="button">Annuler</button><button id="__vwb_link_apply" type="button" class="primary">Appliquer</button></div>';
+  linkPanel.innerHTML='<div class="title">Lien</div><div class="help">Choisissez le texte visible et sa destination. Si le texte est vide, VWB utilisera automatiquement « lien ».</div><label class="field"><span>Texte affiché</span><input id="__vwb_link_text" type="text" placeholder="lien"></label><label class="field"><span>URL de destination</span><input id="__vwb_link_url" type="text" inputmode="url" placeholder="https://exemple.com"></label><div class="row"><label><input id="__vwb_link_blank" type="checkbox"> Ouvrir dans un nouvel onglet</label></div><div id="__vwb_link_error" class="error" role="alert"></div><div class="row actions"><button id="__vwb_link_remove" type="button" class="danger">Retirer le lien</button><button id="__vwb_link_cancel" type="button">Annuler</button><button id="__vwb_link_apply" type="button" class="primary">Appliquer</button></div>';
   vwbUiMount.appendChild(linkPanel);
   const smartMenu=document.createElement('div');
   smartMenu.id='__vwb_smart_menu';
@@ -12290,6 +12318,17 @@ function clientScript(config = {}) {
     }
     return part;
   }
+  function familyVisibilityMark(reason,withText=false){
+    const mark=document.createElement('span');mark.className='vwb-family-hidden-reason'+(withText?' with-text':'');
+    mark.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1 8s2.5-4 7-4 7 4 7 4-2.5 4-7 4-7-4-7-4zM2 2l12 12"/></svg>';
+    if(withText)mark.append(document.createTextNode('Invisible · '+reason));else mark.setAttribute('aria-label','Invisible · '+reason);
+    return mark;
+  }
+  function syncFamilyVisibility(host,reason){
+    reason=reason||'';if((host.dataset.vwbVisibilityReason||'')===reason)return;
+    host.dataset.vwbVisibilityReason=reason;host.querySelector(':scope > .vwb-family-hidden-reason')?.remove();
+    if(reason)host.appendChild(familyVisibilityMark(reason));
+  }
   function crumbInfo(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el)){const m=nativeTreeMeta.get(el);return [m.label,Math.round(m.rect.width)+' × '+Math.round(m.rect.height)+' px','display: '+m.display,'position: '+m.position,m.text?'texte: '+m.text:''].filter(Boolean).join('\\n');}
     const cs=getComputedStyle(el),r=pageOverlayRect(el);
@@ -12358,7 +12397,7 @@ function clientScript(config = {}) {
       if(!crumbPointerMatches()){if(crumbHoverAnchor)clearCrumbPreview();return;}
       if(crumbHoverAnchor.id==='__vwb_child_toggle'){showChildrenToggleInfo(crumbHoverAnchor,crumbHoverElement);return;}
       if(crumbHoverElement!==STATE.selected)positionPreviewBox(crumbHoverElement);
-      showFamilyInfo(crumbHoverAnchor,crumbInfo(crumbHoverElement));
+      syncFamilyVisibility(crumbHoverAnchor,domVisibilityReason(crumbHoverElement));showFamilyInfo(crumbHoverAnchor,crumbInfo(crumbHoverElement));
     });
   }
   function showChildrenToggleInfo(btn,el){
@@ -12396,6 +12435,7 @@ function clientScript(config = {}) {
   function clearCrumbPreview(){if(!STATE.crumbTarget)restoreNavigationPreviewScroll('family');crumbHoverAnchor=null;crumbHoverElement=null;crumbHoverPoint=null;stopChildPreview();document.querySelectorAll('.__vwb_crumb_hover').forEach(function(el){el.classList.remove('__vwb_crumb_hover');});root.querySelectorAll('.__vwb_crumb.previewing').forEach(function(b){b.classList.remove('previewing');});childExplorer.querySelectorAll('.__vwb_child_row.previewing').forEach(function(b){b.classList.remove('previewing');});hideCrumbInfo();hidePreviewBox();}
   function previewCrumb(btn,el){
     if(!canInspect()||STATE.crumbTarget)return;
+    const visibilityReason=domVisibilityReason(el);syncFamilyVisibility(btn,visibilityReason);if(visibilityReason){hidePreviewBox();btn.classList.add('previewing');showFamilyInfo(btn,crumbInfo(el));return;}
     if(NATIVE_DM){if(STATE.previewOverlayTarget!==el)clearCrumbPreview();positionPreviewBox(el);btn.classList.add('previewing');showFamilyInfo(btn,crumbInfo(el));return;}
     if(STATE.previewOverlayTarget!==el||!btn.classList.contains('previewing'))clearCrumbPreview();
     if(!el||!document.contains(el))return;
@@ -12410,7 +12450,7 @@ function clientScript(config = {}) {
     showFamilyInfo(btn,crumbInfo(el)+(geometry&&geometry.visual!==el?'\\nAperçu : contour du select (option native).':!geometry?'\\nAucun rectangle visible pour cet élément.':''));
   }
   function showFamilyInfo(btn,message){dmFamilyAnchor=btn;
-    hideSmartTooltip();crumbInfoTooltip.textContent=message;
+    hideSmartTooltip();crumbInfoTooltip.textContent=message;const reason=btn.dataset.vwbVisibilityReason;if(reason)crumbInfoTooltip.appendChild(familyVisibilityMark(reason,true));
     const r=btn.getBoundingClientRect(),tr=crumbInfoTooltip.getBoundingClientRect(),margin=8,gap=7;
     let left=Math.max(margin,Math.min(innerWidth-tr.width-margin,r.left)),top;
     const insideChildExplorer=childExplorer.classList.contains('open')&&childExplorer.contains(btn);
@@ -12531,7 +12571,7 @@ function clientScript(config = {}) {
       const twist=document.createElement('button');twist.type='button';twist.className='twisty'+(descendants.length?'':' empty');twist.textContent=descendants.length?'▸':'·';twist.setAttribute('aria-label',descendants.length?'Afficher les enfants de '+crumbLabel(child):'Aucun enfant');if(descendants.length)twist.setAttribute('data-vwb-action-tip','Afficher les '+descendants.length+' enfants de '+crumbLabel(child));twist.disabled=!descendants.length;
       const label=document.createElement('div');label.className='label';label.textContent=crumbLabel(child);const snip=childSnippet(child);if(snip){const sp=document.createElement('span');sp.className='snippet';sp.textContent='“'+snip+'”';label.appendChild(sp);}
       const count=document.createElement('div');count.className='count';count.textContent=descendants.length?(descendants.length+' enfant'+(descendants.length>1?'s':'')):'';
-      row.appendChild(twist);row.appendChild(label);row.appendChild(count);host.appendChild(row);
+      row.appendChild(twist);row.appendChild(label);row.appendChild(count);syncFamilyVisibility(row,domVisibilityReason(child));host.appendChild(row);
       let expanded=false,sub=null;twist.setAttribute('aria-expanded','false');
       function setExpanded(next){
         if(!descendants.length)return;
@@ -12604,7 +12644,7 @@ function clientScript(config = {}) {
   }
   function syncNativeEmptySelection(empty){
     let link=empty.querySelector('.__vwb_dm_page_link');
-    if(!link){empty.textContent='Clique un élément depuis ';link=document.createElement('button');link.type='button';link.className='__vwb_dm_page_link';link.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted&&nativeState?.available)window.parent.postMessage({__vwbNativeReveal:true},'*');});empty.append(link);}
+    if(!link){empty.textContent='Cliquez sur un élément depuis ';link=document.createElement('button');link.type='button';link.className='__vwb_dm_page_link';link.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted&&nativeState?.available)window.parent.postMessage({__vwbNativeReveal:true},'*');});empty.append(link);}
     const name=nativeEmptySelectionLabel();if(link.textContent!==name)link.textContent=name;link.setAttribute('aria-label','Afficher l’aperçu '+name+' dans VS Code');link.title='Afficher '+name+' dans VS Code';link.disabled=!nativeState?.available;
   }
   function renderBreadcrumbs(){
@@ -12616,9 +12656,9 @@ function clientScript(config = {}) {
       family.forEach((item,index)=>{
         if(index){const sep=document.createElement('span');sep.className='__vwb_crumb_sep';sep.textContent='›';host.appendChild(sep);}
         const b=document.createElement('button');b.type='button';b.className='__vwb_crumb'+(item.future?' future':item.current?' current':'');b.setAttribute('aria-label','Informations de '+item.crumb);
-        const tag=document.createElement('span');tag.className='__vwb_crumb_tag';tag.textContent=item.crumb;b.appendChild(tag);
+        const tag=document.createElement('span');tag.className='__vwb_crumb_tag';tag.textContent=item.crumb;b.appendChild(tag);syncFamilyVisibility(b,item.visibilityReason);
         b.addEventListener('pointerenter',()=>showFamilyInfo(b,item.info));
-        b.addEventListener('pointermove',()=>{if(!item.current){nativePreview(item.id);b.classList.add('previewing');}if(!crumbInfoTooltip.classList.contains('show'))showFamilyInfo(b,item.info);});
+        b.addEventListener('pointermove',()=>{if(!item.current&&!item.visibilityReason){nativePreview(item.id);b.classList.add('previewing');}if(!crumbInfoTooltip.classList.contains('show'))showFamilyInfo(b,item.info);});
         b.addEventListener('pointerleave',()=>{nativePreview(0);b.classList.remove('previewing');hideCrumbInfo();});
         b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(nativeSend('select-node',{target:item.id,additive:e.shiftKey===true})){nativePreviewId=0;hideCrumbInfo();}});
         host.appendChild(b);
@@ -12628,17 +12668,17 @@ function clientScript(config = {}) {
       requestAnimationFrame(()=>{host.scrollTop=host.scrollHeight;});return;
     }
     if(!STATE.selected){
-      const empty=document.createElement('span');empty.className='__vwb_canvas_label';if(NATIVE_DM&&(nativeState?.edit!==false))syncNativeEmptySelection(empty);else empty.textContent=INSPECT_ONLY?(PHP_PREVIEW?'Clique un élément':'Site externe · lecture seule · clique un élément'):(!STATE.edit?'Mode lecture · page interactive':'Clique un élément');host.appendChild(empty);
+      const empty=document.createElement('span');empty.className='__vwb_canvas_label';if(NATIVE_DM&&(nativeState?.edit!==false))syncNativeEmptySelection(empty);else empty.textContent=INSPECT_ONLY?(PHP_PREVIEW?'Cliquez sur un élément':'Site externe · lecture seule · cliquez sur un élément'):(!STATE.edit?'Mode lecture · page interactive':'Cliquez sur un élément');host.appendChild(empty);
       // Pas de fil d’Ariane ni de raccourci body tant qu’aucun élément n’est sélectionné.
       return;
     }
     function appendCrumbSeparator(){const sep=document.createElement('span');sep.className='__vwb_crumb_sep';sep.textContent='›';host.appendChild(sep);}
     function appendFamilyCrumb(el,future){
       const b=document.createElement('button');b.type='button';b.className='__vwb_crumb'+(future?' future':el===STATE.selected?' current':'');b.dataset.nodeId=el.getAttribute('data-vwb-node')||'';b.setAttribute('aria-label',(future?'Sélectionner l’enfant unique : ':'Informations de ')+crumbLabel(el));
-      const tag=document.createElement('span');tag.className='__vwb_crumb_tag';tag.textContent=crumbLabel(el);b.appendChild(tag);
+      const tag=document.createElement('span');tag.className='__vwb_crumb_tag';tag.textContent=crumbLabel(el);b.appendChild(tag);syncFamilyVisibility(b,domVisibilityReason(el));
       // A reflow can synthesize pointerenter under an unmoved cursor. Only
       // pointermove may start a scroll preview; history owns the viewport while busy.
-      b.addEventListener('pointerenter',function(e){if(STATE.crumbTarget||historyActionBusy||historyPopupBusy)return;showFamilyInfo(b,crumbInfo(el));});
+      b.addEventListener('pointerenter',function(e){if(STATE.crumbTarget||historyActionBusy||historyPopupBusy)return;syncFamilyVisibility(b,domVisibilityReason(el));showFamilyInfo(b,crumbInfo(el));});
       b.addEventListener('pointermove',function(e){if(STATE.crumbTarget||historyActionBusy||historyPopupBusy)return;if(crumbHoverAnchor!==b||!b.classList.contains('previewing'))previewCrumb(b,el);trackFamilyHover(b,el,e);if(!crumbInfoTooltip.classList.contains('show'))refreshFamilyHover();});
       b.addEventListener('pointerleave',function(){clearCrumbPreview();hideSmartTooltip();});
       b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();commitNavigationPreviewScroll('family');hideCrumbMenu();select(el,{additive:e.shiftKey,toggle:e.shiftKey});centerNavigationTarget(el);requestAnimationFrame(updateBox);});
@@ -16323,7 +16363,7 @@ function clientScript(config = {}) {
   async function refreshAllExternalSheets(version){
     const links=Array.prototype.slice.call(document.querySelectorAll('link[rel~="stylesheet"]:not([data-vwb-refreshing])'));
     const refreshed=await atomicRefreshStyleLinks(links,version,'__vwb_live');
-    if(PHP_PREVIEW&&!refreshed){notice.textContent='Styles enregistrés, mais actualisation CSS incomplète. Réessaie avec Recharger.';return false;}
+    if(PHP_PREVIEW&&!refreshed){notice.textContent='Styles enregistrés, mais actualisation CSS incomplète. Réessayez avec Recharger.';return false;}
     Object.keys(STATE.preview).forEach(function(p){delete STATE.preview[p];});renderPreviewRule();if(STATE.selected&&document.contains(STATE.selected)){refreshFields();updateBox();}
     return true;
   }
@@ -16572,7 +16612,7 @@ function clientScript(config = {}) {
     syncAllSmartSelects();
   setTab(GROUPS[STATE.tab]||(developerEnabled&&STATE.tab===DEVELOPER_TAB)?STATE.tab:'Essentiel');syncHistoryButtons({canUndo:false,canRedo:false});updateEditUi();updateNavUi();
   if(EXTERNAL_BROWSER){STATE.emptyReason='external-browser';root.classList.add('__vwb_external_readonly','__vwb_external_browser');renderBreadcrumbs();renderFields();notice.textContent='🌐 Navigateur externe · lecture seule. Le site est isolé dans un bac à sable ; VWB reste visible et aucune édition du projet n’est possible.';}
-  else if(INSPECT_ONLY){STATE.emptyReason='external-readonly';root.classList.add('__vwb_external_readonly');renderBreadcrumbs();renderFields();notice.textContent=PHP_PREVIEW?'PHP · inspection et édition CSS locale. HTML généré protégé.':'🔎 Inspecteur externe · lecture seule. Clique un élément pour inspecter sa structure, ses enfants, ses attributs et ses styles calculés.';}
+  else if(INSPECT_ONLY){STATE.emptyReason='external-readonly';root.classList.add('__vwb_external_readonly');renderBreadcrumbs();renderFields();notice.textContent=PHP_PREVIEW?'PHP · inspection et édition CSS locale. HTML généré protégé.':'🔎 Inspecteur externe · lecture seule. Cliquez sur un élément pour inspecter sa structure, ses enfants, ses attributs et ses styles calculés.';}
   else if(!STATE.edit){STATE.emptyReason='mode-off';renderBreadcrumbs();renderFields();notice.textContent='Mode lecture · édition désactivée. La page est entièrement interactive et VWB n’intercepte rien.';}else{try{if(sessionStorage.getItem('__vwb_live_reload_notice')==='1'){sessionStorage.removeItem('__vwb_live_reload_notice');notice.textContent='✓ Script rechargé après enregistrement';}}catch(_){}}
   // Message de suppression conservé à travers le rechargement de l'aperçu.
   // La clé est effacée immédiatement pour ne jamais afficher un vieux succès.
@@ -16670,7 +16710,7 @@ function clientScript(config = {}) {
       if(NATIVE_DM||phpStaticEditLocked()||!CONFIG.sourceSyncToken||data.token!==CONFIG.sourceSyncToken||typeof data.id!=='string')return;
       const reply=(count,reason='')=>window.parent.postMessage({__vwbHost:'source-sync-result',id:data.id,token:data.token,count,reason},'*');
       if(!Array.isArray(data.ids)||!data.ids.length||data.ids.length>120||data.ids.some(id=>typeof id!=='string'||id.length>2048))return reply(0,'Sélection invalide.');
-      if(STATE.dragging||STATE.resizing||STATE.textEditing||STATE.menuResizing||backgroundRefreshInProgress)return reply(0,'Termine le geste ou le rechargement en cours.');
+      if(STATE.dragging||STATE.resizing||STATE.textEditing||STATE.menuResizing||backgroundRefreshInProgress)return reply(0,'Terminez le geste ou le rechargement en cours.');
       const elements=[];
       for(const id of new Set(data.ids)){
         const matches=document.querySelectorAll('[data-vwb-node="'+CSS.escape(id)+'"]');
@@ -16684,7 +16724,7 @@ function clientScript(config = {}) {
       // This is an explicit user request, so enable inspection only once a
       // valid visible target is found. Do not change modes for invalid code.
       if(!canInspect()&&!root.classList.contains('__vwb_narrow'))setEditMode(true);
-      if(!canInspect())return reply(0,'Agrandis l’aperçu VWB pour localiser la sélection.');
+      if(!canInspect())return reply(0,'Agrandissez l’aperçu VWB pour localiser la sélection.');
       setSelectionElements(elements,{primary:elements[0]});
       elements[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
       requestAnimationFrame(()=>{updateBox();if(dmNative&&dmChannel)dmSnapshot();});
@@ -16712,18 +16752,20 @@ function clientScript(config = {}) {
     let lastIdentity='',lastValues='',lastEdit=null,lastAddress=null,lastNotice='',lastLoading='',lastHistoryKey='';
     updateNavUi();
     const remoteControls=[navReload,...zoomDock.querySelectorAll('input[type=range],button[data-zoom=plus],button[data-zoom=minus],button[data-zoom=reset]')];
-    function syncRemoteControls(state){for(const control of remoteControls)control.disabled=!state?.available||(control!==zoomRange&&!!state.busy&&!(control===navReload&&state.loading?.active));}
+    function syncRemoteControls(state){for(const control of remoteControls)control.disabled=!state?.available||state?.viewportNarrow===true||(control!==zoomRange&&!!state.busy&&!(control===navReload&&state.loading?.active));}
     syncRemoteControls(null);
     let treeWasOpen=false;const watchTreeMenus=new MutationObserver(()=>{const open=domSearchPanel.classList.contains('open')||childExplorer.classList.contains('open')||!!nativeChildPending;if(treeWasOpen&&!open)nativeSend('tree-close');treeWasOpen=open;});watchTreeMenus.observe(domSearchPanel,{attributes:true,attributeFilter:['class']});watchTreeMenus.observe(childExplorer,{attributes:true,attributeFilter:['class']});
+    const notifyDmSearch=()=>window.parent.postMessage({__vwbNativeSearchOpen:true,open:searchPanel.classList.contains('open')||domSearchPanel.classList.contains('open')},'*');
+    const dmSearchObserver=new MutationObserver(notifyDmSearch);for(const node of [searchPanel,domSearchPanel])dmSearchObserver.observe(node,{attributes:true,attributeFilter:['class']});
     window.addEventListener('message',e=>{
       if(e.source!==window.parent||!e.data||e.data.__vwbNativeState!==true)return;
       const next=e.data.state;if(!next||typeof next.document!=='string')return;
-      const identity=next.document+'|'+next.selection+'|'+next.selected+'|'+next.count;
+      const identity=next.document+'|'+next.selection+'|'+next.selected+'|'+next.count+'|'+JSON.stringify((next.family||[]).map(x=>[x.id,x.visibilityReason]));
       const changed=identity!==lastIdentity,editChanged=next.edit!==lastEdit||!!next.phpInternalSource!==!!nativeState?.phpInternalSource||!!next.phpDockerOffline!==!!nativeState?.phpDockerOffline;
       const values=JSON.stringify(next.values||{}),valuesChanged=values!==lastValues;const htmlChanged=JSON.stringify(next.html||null)!==JSON.stringify(nativeState?.html||null);const advancedChanged=JSON.stringify(next.advanced||null)!==JSON.stringify(nativeState?.advanced||null);
       const documentChanged=nativeState?.document!==next.document;
       if(documentChanged){if(nativeState){domSearchPanel.classList.remove('open');hideChildExplorer();}nativeTreeVersion=-1;nativeTreeRoot.replaceChildren();nativeTreeNodes.clear();nativeChildPending=0;nativePreviewId=0;clearTimeout(nativeZoomTimer);nativeZoomTimer=0;if(nativeZoomFrame)cancelAnimationFrame(nativeZoomFrame);nativeZoomFrame=0;nativeZoomDragging=false;nativeZoomQueued=null;nativePendingZoom=null;}
-      nativeState=next;nativeApplying=true;syncDmButtonLabel();
+      nativeState=next;nativeApplying=true;dmPeerNarrow=next.viewportNarrow===true;updateNarrowView();syncDmButtonLabel();
       if(next.tree&&next.tree.version!==nativeTreeVersion){
         nativeTreeVersion=next.tree.version;const nodes=new Map();nativeTreeNodes=nodes;nativeTreeRoot.replaceChildren();
         for(const row of next.tree.rows){const node=document.createElement('div');node.dataset.dmTree='';nativeTreeMeta.set(node,row);(nodes.get(row.parent)||nativeTreeRoot).appendChild(node);nodes.set(row.id,node);}
@@ -16864,7 +16906,7 @@ function clientScript(config = {}) {
   const dmNodeIds=new WeakMap(),dmNodes=new Map();let dmNodeSerial=0,dmTree=null,dmTreeVersion=0;
   function dmNodeId(el){let id=dmNodeIds.get(el);if(!id){id=++dmNodeSerial;dmNodeIds.set(el,id);}dmNodes.set(id,el);return id;}
   function dmValidNode(id){const el=dmNodes.get(id);return el?.isConnected&&!isBuilder(el)&&el!==document.documentElement&&!/^(SCRIPT|STYLE|LINK|META|TITLE|TEMPLATE|NOSCRIPT)$/i.test(el.tagName)?el:null;}
-  function dmFamily(el){const rows=breadcrumbElements(el).slice(-80).map(node=>({id:dmNodeId(node),crumb:crumbLabel(node),info:crumbInfo(node),current:node===el}));const kids=explorerChildren(el);if(kids.length===1){const node=kids[0];rows.push({id:dmNodeId(node),crumb:crumbLabel(node),info:crumbInfo(node),future:true});}return rows;}
+  function dmFamily(el){const rows=breadcrumbElements(el).slice(-80).map(node=>({id:dmNodeId(node),crumb:crumbLabel(node),info:crumbInfo(node),visibilityReason:domVisibilityReason(node),current:node===el}));const kids=explorerChildren(el);if(kids.length===1){const node=kids[0];rows.push({id:dmNodeId(node),crumb:crumbLabel(node),info:crumbInfo(node),visibilityReason:domVisibilityReason(node),future:true});}return rows;}
   function dmBuildTree(){
     // Only bounded plain metadata, never markup, attributes or executable code.
     const rows=[],stack=[{el:document.body,parent:0}];let truncated=false;
@@ -16891,7 +16933,7 @@ function clientScript(config = {}) {
         values=dmNativeValues;
       }else for(const prop of dmProperties)values[prop]={value:computed.getPropertyValue(prop).trim().slice(0,512),active:editable&&propertyApplicability(prop).active};
     }
-    const snapshot={document:dmDocument,selection:dmSelection,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,sourceTip:root.querySelector('#__vwb_reveal').getAttribute('data-vwb-action-tip')||'',cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
+    const snapshot={document:dmDocument,selection:dmSelection,viewportNarrow:narrowWidthActive||shortHeightActive,mode:PHP_PREVIEW?'PHP':'HTML',phpInternalSource:phpStaticEditLocked(),phpDockerOffline:phpDockerOffline(),available,edit:PHP_PREVIEW?INSPECT_ONLY:STATE.edit,editable,busy:dmBusy||!!STATE.phpCssBusy||STATE.dragging||STATE.resizing||STATE.textEditing||historyActionBusy||gestureCommitting||backgroundRefreshInProgress||vwbKeyboardModalOpen(),selected:available&&el&&document.contains(el)?labelFor(el):'',count:available?targets.length:0,values,undo:available&&!undoBtn.disabled,redo:available&&!redoBtn.disabled,source:available&&!root.querySelector('#__vwb_reveal').disabled,sourceTip:root.querySelector('#__vwb_reveal').getAttribute('data-vwb-action-tip')||'',cssSource:!!(PHP_PREVIEW&&canPhpCss()),zoom:pageZoom,notice:available?notice.textContent.slice(0,500):'Mode externe non pris en charge en DM V1.'};
     if(dmNative&&el&&document.contains(el)&&available){
       const attrs=[];let total=0,truncated=false;for(const a of Array.from(el.attributes)){if(a.name==='data-vwb-node'||a.name.startsWith('__vwb_'))continue;const value=a.name==='class'?a.value.split(/\\s+/).filter(c=>!c.startsWith('__vwb_')).join(' '):a.value;if(attrs.length>=250||value.length>16384||total+value.length>65536){truncated=true;continue;}total+=value.length;attrs.push({name:a.name,value});}
       const text=directText(el),validTargets=targets.length<=80&&targets.every(n=>n.hasAttribute('data-vwb-node'));
@@ -16903,7 +16945,7 @@ function clientScript(config = {}) {
     window.parent.postMessage({__vwbHost:'dm-state',channel:dmChannel,snapshot},'*');
   }
   dmNotifyLoading=()=>{if(dmNative&&dmChannel&&!NATIVE_DM)queueMicrotask(dmSnapshot);};
-  function dmRelease(){clearDmCssPreview();const restoreNativeUi=dmNative;if(dmNative){restoreNavigationPreviewScroll('dm-native');hidePreviewBox();dmTree=null;dmNodes.clear();dmHistoryItems=null;}clearTimeout(dmLease);dmObserveUi(false);dmChannel=null;dmNative=false;dmNativeDataKey='';vwbUiHost.classList.remove('__vwb_dm_native_agent');dmMirror=false;dmUiLast='';dmGestureAck=0;dmUiNodes.clear();dmRemoteHover=null;queueOpacityOwners();vwbUiHost.classList.remove('__vwb_dm_mirror');dmSetMode(false);if(restoreNativeUi){renderBreadcrumbs();renderFields();updateBox();}}
+  function dmRelease(){clearDmCssPreview();const restoreNativeUi=dmNative;if(dmNative){restoreNavigationPreviewScroll('dm-native');hidePreviewBox();dmTree=null;dmNodes.clear();dmHistoryItems=null;}clearTimeout(dmLease);dmObserveUi(false);dmChannel=null;dmNative=false;dmNativeDataKey='';vwbUiHost.classList.remove('__vwb_dm_native_agent');dmMirror=false;dmUiLast='';dmGestureAck=0;dmUiNodes.clear();dmRemoteHover=null;queueOpacityOwners();vwbUiHost.classList.remove('__vwb_dm_mirror');dmSetMode(false);dmPeerNarrow=false;updateNarrowView();if(restoreNativeUi){renderBreadcrumbs();renderFields();updateBox();}}
   document.addEventListener('pointermove',e=>{if(dmMirror&&e.isTrusted&&dmRemoteHover){dmRemoteHover=null;queueOpacityOwners();}},true);
   document.addEventListener('pointerup',()=>{if(dmChannel&&!dmMirror)requestAnimationFrame(dmSnapshot);},true);
   document.addEventListener('keyup',()=>{if(dmChannel&&!dmMirror)requestAnimationFrame(dmSnapshot);},true);
@@ -16914,12 +16956,13 @@ function clientScript(config = {}) {
       if(typeof d.channel!=='string'||!/^[a-f0-9]{32}$/.test(d.channel))return;
       if(d.enabled!==true){if(d.channel===dmChannel)dmRelease();if(!dmChannel)dmFinishBoot();return;}
       if(dmChannel!==d.channel){dmTree=null;dmNodes.clear();dmHistoryItems=null;dmChannel=d.channel;dmLastTargets=[];dmLastScope='';dmSelection++;}
-      clearTimeout(dmLease);dmLease=setTimeout(dmRelease,4500);dmNative=d.native===true;vwbUiHost.classList.toggle('__vwb_dm_native_agent',dmNative);
+      clearTimeout(dmLease);dmLease=setTimeout(dmRelease,4500);dmNative=d.native===true;dmPeerNarrow=dmNative&&d.viewportNarrow===true;vwbUiHost.classList.toggle('__vwb_dm_native_agent',dmNative);updateNarrowView();
       if(!EXTERNAL_READONLY||PHP_PREVIEW){const mirror=d.mirror===true;if(mirror!==dmMirror){dmMirror=mirror;dmUiLast='';vwbUiHost.classList.toggle('__vwb_dm_mirror',mirror);dmObserveUi(mirror);}dmSetMode(true);}
       dmFinishBoot();dmSnapshot();if(dmMirror){if(d.refresh===true||!dmUiLast){clearTimeout(dmUiTimer);dmUiTimer=0;dmUiSnapshot(true);}else dmQueueUi();}return;
     }
     if(d.__vwbHostCommand!=='dm-action'||!dmChannel||d.channel!==dmChannel)return;
     const a=d.action;dmSyncSelection();
+    if(dmNative&&narrowViewActive&&!['preview-clear','tree-close','cancel-loading'].includes(a?.action)){dmSnapshot();return;}
     if(phpDockerOffline()&&!['reload','zoom','back','forward','address','nav-to','cancel-loading','ui-event','tree','tree-close','preview-node','preview-clear'].includes(a?.action)){dmSnapshot();return;}
     if(a?.action==='ui-event'){if(!dmNative)dmReplayUi(a);return;}
     const pageAction=dmNative&&a&&['zoom','reload','back','forward','cancel-loading','toggle','tree','tree-close','preview-node','preview-clear','select-node','nav-to','history-list','history-jump','undo','redo','address','history-reveal','html-body'].includes(a.action);

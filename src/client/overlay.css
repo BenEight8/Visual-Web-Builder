@@ -2345,3 +2345,13 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_dom_search_results .vwb-dom-hidden-reason{display:flex;align-items:center;gap:5px;font-size:10px;color:#b7a5c9;white-space:normal;}
 #__vwb_dom_search_results .vwb-dom-hidden-reason svg{width:13px;height:13px;flex:none;}
 #__vwb_action_tip .__vwb_source_tip_reason{color:#ffd2a3!important;white-space:normal;}
+
+/* DEV.2: shared DM viewport warning in the original preview. */
+#__vwb_dm_size_notice{display:none!important}
+:host(.__vwb_dm_native_agent.__vwb_narrow_view)>#__vwb_dm_size_notice{display:block!important;visibility:visible!important;clip-path:none!important;pointer-events:none!important;position:fixed!important;z-index:2147483647!important;left:8px!important;right:8px!important;bottom:8px!important;max-width:620px!important;margin:auto!important;padding:12px!important;background:#202936!important;color:#e5efff!important;border:1px solid #536173!important;border-radius:9px!important;text-align:center!important;font:12px/1.4 system-ui!important;box-sizing:border-box!important}
+
+/* Same icon and muted violet as the HTML search invisible state. */
+.vwb-family-hidden-reason{display:inline-flex!important;align-items:center!important;gap:5px!important;color:#b7a5c9!important;flex:none!important;line-height:1!important;pointer-events:none!important}
+.vwb-family-hidden-reason svg{width:13px!important;height:13px!important;flex:none!important}
+#__vwb_crumb_info .vwb-family-hidden-reason.with-text{display:flex!important;white-space:normal!important;margin-top:5px!important;line-height:1.35!important}
+#__vwb_children_panel .__vwb_child_row:has(>.vwb-family-hidden-reason){grid-template-columns:auto minmax(0,1fr) auto auto!important}

@@ -58,7 +58,7 @@
     fadeDockGrip(d);saveDockVertical(d,slot);return other;
   }
   function urlRightAnchored(){return dockVertical.get(urlDock)==='top-right'||(!independentUrlTop()&&dockStacked);}
-  let dmHeaderZone=null,dmPanelZone=null;
+  let dmHeaderZone=null,dmPanelZone=null,dmHeaderMotionPending=false;
   // DEV.11: use the same lane solver for the live layout and a prospective
   // permutation. The URL keeps its preferred width; Zoom gets its own actual
   // compact/full width. The occupied corner is not a fixed-size drop zone.
@@ -85,7 +85,7 @@
     return {width:dock===urlDock?uWidth:zWidth,top:lane.top};
   }
   function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
-  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');positionZoomDock();});
+  if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;const previousZone=dmHeaderZone;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');if(previousZone&&(previousZone.bottom!==dmHeaderZone.bottom||previousZone.left!==dmHeaderZone.left||previousZone.right!==dmHeaderZone.right))dmHeaderMotionPending=true;positionZoomDock();});
   function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
   function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
   function dockSwapPlan(d,slot){
@@ -531,7 +531,7 @@
     let decoded=target.pathname;for(let i=0;i<3;i++){const next=decodeURIComponent(decoded);if(next===decoded)break;decoded=next;}
     if(decoded.startsWith('//')||decoded.split('/').some(s=>s.startsWith('.')||s.startsWith('__vwb')||/[\\\\\\u0000-\\u001f]/.test(s)))throw Error('Chemin interne ou privé interdit.');
     if([...target.searchParams.keys()].some(k=>k.startsWith('__vwb')))throw Error('Paramètre interne réservé.');
-    if(!PHP_PREVIEW&&!/\\.html?$/i.test(decoded)&&decoded!=='/')throw Error('Ouvre une page HTML du projet. Pour PHP, démarre un aperçu PHP dans VS Code.');
+    if(!PHP_PREVIEW&&!/\\.html?$/i.test(decoded)&&decoded!=='/')throw Error('Ouvrez une page HTML du projet. Pour PHP, démarrez un aperçu PHP dans VS Code.');
     if(PHP_PREVIEW&&/\\.(?:env|inc|phps|phtml|phar|sql|bak|log|ini|json|ya?ml|zip|pem|key)(?:\\.|$)/i.test(decoded))throw Error('Ce chemin ne désigne pas une page PHP publique.');
     return {external:false,url:target.href};
   }
@@ -543,9 +543,9 @@
     if(target.external){openExternalNavDialog(target.url,true);return;}
     if(target.url===location.href)return;
     if(new URL(target.url).pathname===location.pathname&&new URL(target.url).search===location.search){const u=new URL(target.url);if(Number.isInteger(historyIndex))setPendingNav(historyIndex,u.pathname+u.search+u.hash);location.hash=u.hash;return;}
-    if(backgroundRefreshInProgress){notice.textContent='⚠ Une actualisation est en cours. Réessaie dans un instant.';return;}
+    if(backgroundRefreshInProgress){notice.textContent='⚠ Une actualisation est en cours. Réessayez dans un instant.';return;}
     if(!PHP_PREVIEW){addressBusy=true;const check=await postJson('/__vwb/navigation-check',{path:new URL(target.url).pathname});addressBusy=false;if(!check?.ok){notice.textContent='⚠ Page introuvable ou inaccessible : '+(check?.error||'vérifie l’adresse.');return;}}
-    if(STATE.textEditing||STATE.dragging||STATE.resizing||STATE.phpCssBusy){notice.textContent='⚠ Termine la modification en cours avant de naviguer.';return;}
+    if(STATE.textEditing||STATE.dragging||STATE.resizing||STATE.phpCssBusy){notice.textContent='⚠ Terminez la modification en cours avant de naviguer.';return;}
     try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}
     if(Number.isInteger(historyIndex)){const u=new URL(target.url);setPendingNav(historyIndex,u.pathname+u.search+u.hash);}
     backgroundRefreshInProgress=true;setVwbLoading(true,'Navigation',10,'quiet');
@@ -736,7 +736,7 @@
     ['Le bouton te copie maintenant, lui aussi.','glitch'],
     ['✧ VWB a ouvert un portail. Ne touche à rien. ✧','quantum'],
     ['Les lois du CSS ne s’appliquent plus ici.','prism'],
-    ['Le multivers entier vient de recevoir ton URL.','supernova'],
+    ['Le multivers entier vient de recevoir votre URL.','supernova'],
     ['L’univers demande : vraiment une dernière fois ?','orbit'],
     ['☄ Dernière copie avant la fin des temps.','supernova'],
     ['✦ SUCCÈS ULTIME · L’URL était déjà copiée. ✦','finale']
@@ -1122,9 +1122,10 @@
     positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag),true);}positionAddressSuggestions();
     // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
     // CSS width transitions handle both manual and automatic compact states.
-    if(!NATIVE_DM&&!urlDock.classList.contains('__vwb_dock_swapping')&&layout.changedPlacement&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
+    if((!NATIVE_DM&&layout.changedPlacement||dmSlide)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       [zoomDock,urlDock].forEach((dock,i)=>{
-        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock))animateDockFrom(dock,previousRects[i]);
+        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>1))animateDockFrom(dock,previousRects[i]);
       });
     }
     syncPageZoomStyles();
@@ -1273,7 +1274,7 @@
   // Independent hysteresis prevents oscillation when hovering a resize boundary.
   const NARROW_ENTER_PX=650,NARROW_EXIT_PX=710;
   const SHORT_ENTER_PX=400,SHORT_EXIT_PX=460;
-  let narrowWidthActive=false,shortHeightActive=false,narrowViewActive=false;
+  let narrowWidthActive=false,shortHeightActive=false,narrowViewActive=false,dmPeerNarrow=false,lastLocalNarrow=null;
   let guardExitTimer=0;
   const guardTitle=narrowGuard.querySelector('strong');
   const guardDirection=narrowGuard.querySelector('.vwb-guard-direction');
@@ -1282,12 +1283,15 @@
     const height=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight);
     narrowWidthActive=narrowWidthActive?width<NARROW_EXIT_PX:width<NARROW_ENTER_PX;
     shortHeightActive=shortHeightActive?height<SHORT_EXIT_PX:height<SHORT_ENTER_PX;
-    const next=narrowWidthActive||shortHeightActive;
+    const local=narrowWidthActive||shortHeightActive;
+    const next=local||dmPeerNarrow;
+    if(local!==lastLocalNarrow){lastLocalNarrow=local;if(NATIVE_DM)window.parent.postMessage({__vwbNativeViewport:true,narrow:local},'*');else if(typeof dmNative!=='undefined'&&dmNative&&dmChannel)queueMicrotask(dmSnapshot);}
     // Keep the message accurate when a second axis becomes constrained.
-    const nextGuardTitle=narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
-    const nextGuardDirection=narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
+    const nextGuardTitle=!local&&dmPeerNarrow?'L’autre fenêtre du DM est trop petite':narrowWidthActive&&shortHeightActive?'Fenêtre de prévisualisation trop petite':narrowWidthActive?'Fenêtre de prévisualisation trop étroite':'Fenêtre de prévisualisation trop basse';
+    const nextGuardDirection=!local&&dmPeerNarrow?'↔ ↕ Agrandissez l’autre fenêtre pour réactiver VWB.':narrowWidthActive&&shortHeightActive?'↔ ↕ Agrandissez la fenêtre de prévisualisation dans VS Code.':narrowWidthActive?'↔ Élargissez la fenêtre de prévisualisation dans VS Code.':'↕ Augmentez la hauteur de la prévisualisation dans VS Code.';
     if(guardTitle.textContent!==nextGuardTitle)guardTitle.textContent=nextGuardTitle;
     if(guardDirection.textContent!==nextGuardDirection)guardDirection.textContent=nextGuardDirection;
+    const sizeMessage=next?'VWB DM · '+nextGuardTitle+'. '+nextGuardDirection:'';if(dmSizeNotice.textContent!==sizeMessage)dmSizeNotice.textContent=sizeMessage;
     if(next===narrowViewActive)return;
     narrowViewActive=next;
     clearTimeout(guardExitTimer);root.classList.remove('__vwb_guard_exiting');
@@ -1301,6 +1305,7 @@
     document.documentElement.classList.toggle('__vwb_narrow_view',next);
     if(next){
       hideActionTooltip();hideVwbDockTip();
+      clearHover();hideHoverInfo();hidePreviewBox();closeSearch(false);domSearchPanel.classList.remove('open');
       const active=document.activeElement;
       if(active&&root.contains(active)&&active!==narrowGuard)try{active.blur();}catch(_){}
     }
@@ -1318,7 +1323,7 @@
   const pageMenu=document.createElement('div');pageMenu.id='__vwb_page_menu';pageMenu.setAttribute('role','menu');pageMenu.setAttribute('aria-label','Actions sur la page');vwbUiMount.appendChild(pageMenu);
   const childExplorer=document.createElement('div');childExplorer.id='__vwb_children_panel';childExplorer.setAttribute('role','dialog');childExplorer.setAttribute('aria-label','Explorateur des enfants DOM');childExplorer.innerHTML='<div class="head"><span class="title">Enfants</span><span class="meta"></span><button type="button" title="Fermer">×</button></div><div id="__vwb_children_tree"></div>';vwbUiMount.appendChild(childExplorer);
   const confirmDialog=document.createElement('div');confirmDialog.id='__vwb_confirm';confirmDialog.setAttribute('role','dialog');confirmDialog.setAttribute('aria-modal','true');confirmDialog.setAttribute('aria-hidden','true');confirmDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">!</div><div><div class="title">Supprimer cet élément ?</div><div class="message"></div></div></div><div class="meta"></div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" class="danger" data-action="confirm">Supprimer le parent et ses enfants</button></div></div>';vwbUiMount.appendChild(confirmDialog);
-  const externalNavDialog=document.createElement('div');externalNavDialog.id='__vwb_external_nav';externalNavDialog.setAttribute('role','dialog');externalNavDialog.setAttribute('aria-modal','true');externalNavDialog.setAttribute('aria-hidden','true');externalNavDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">↗</div><div><div class="title">Navigation externe</div><div class="message">Ce lien quitte ton projet local. Choisis entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou ton navigateur système.</div></div></div><div class="url"></div><div class="hint"><b>Inspecteur</b> : snapshot statique sélectionnable. <b>Navigateur</b> : page interactive dans un bac à sable, VWB reste toujours visible mais n’édite rien.</div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" data-action="browser">Navigateur système</button><button type="button" data-action="native" class="primary">Navigateur VS Code</button><div class="native-error" role="status" hidden></div><button type="button" data-action="browse">Naviguer ici</button><button type="button" class="primary" data-action="inspect">Inspecter</button></div></div>';vwbUiMount.appendChild(externalNavDialog);
+  const externalNavDialog=document.createElement('div');externalNavDialog.id='__vwb_external_nav';externalNavDialog.setAttribute('role','dialog');externalNavDialog.setAttribute('aria-modal','true');externalNavDialog.setAttribute('aria-hidden','true');externalNavDialog.innerHTML='<div class="panel"><div class="head"><div class="icon">↗</div><div><div class="title">Navigation externe</div><div class="message">Ce lien quitte votre projet local. Choisissez entre l’inspection du DOM, un mode navigateur intégré en lecture seule, ou votre navigateur système.</div></div></div><div class="url"></div><div class="hint"><b>Inspecteur</b> : snapshot statique sélectionnable. <b>Navigateur</b> : page interactive dans un bac à sable, VWB reste toujours visible mais n’édite rien.</div><div class="actions"><button type="button" data-action="cancel">Annuler</button><button type="button" data-action="browser">Navigateur système</button><button type="button" data-action="native" class="primary">Navigateur VS Code</button><div class="native-error" role="status" hidden></div><button type="button" data-action="browse">Naviguer ici</button><button type="button" class="primary" data-action="inspect">Inspecter</button></div></div>';vwbUiMount.appendChild(externalNavDialog);
 
   const groupBefore=document.createElement('div');groupBefore.id='__vwb_group_before';vwbUiMount.appendChild(groupBefore);
   const beforeBox=document.createElement('div');beforeBox.id='__vwb_before_box';beforeBox.innerHTML='<span class="tag">AVANT</span>';vwbUiMount.appendChild(beforeBox);
@@ -1340,7 +1345,7 @@
   vwbUiMount.appendChild(linkShield);
   const linkPanel=document.createElement('div');
   linkPanel.id='__vwb_link_panel';
-  linkPanel.innerHTML='<div class="title">Lien</div><div class="help">Choisis le texte visible et sa destination. Si le texte est vide, VWB utilisera automatiquement « lien ».</div><label class="field"><span>Texte affiché</span><input id="__vwb_link_text" type="text" placeholder="lien"></label><label class="field"><span>URL de destination</span><input id="__vwb_link_url" type="text" inputmode="url" placeholder="https://exemple.com"></label><div class="row"><label><input id="__vwb_link_blank" type="checkbox"> Ouvrir dans un nouvel onglet</label></div><div id="__vwb_link_error" class="error" role="alert"></div><div class="row actions"><button id="__vwb_link_remove" type="button" class="danger">Retirer le lien</button><button id="__vwb_link_cancel" type="button">Annuler</button><button id="__vwb_link_apply" type="button" class="primary">Appliquer</button></div>';
+  linkPanel.innerHTML='<div class="title">Lien</div><div class="help">Choisissez le texte visible et sa destination. Si le texte est vide, VWB utilisera automatiquement « lien ».</div><label class="field"><span>Texte affiché</span><input id="__vwb_link_text" type="text" placeholder="lien"></label><label class="field"><span>URL de destination</span><input id="__vwb_link_url" type="text" inputmode="url" placeholder="https://exemple.com"></label><div class="row"><label><input id="__vwb_link_blank" type="checkbox"> Ouvrir dans un nouvel onglet</label></div><div id="__vwb_link_error" class="error" role="alert"></div><div class="row actions"><button id="__vwb_link_remove" type="button" class="danger">Retirer le lien</button><button id="__vwb_link_cancel" type="button">Annuler</button><button id="__vwb_link_apply" type="button" class="primary">Appliquer</button></div>';
   vwbUiMount.appendChild(linkPanel);
   const smartMenu=document.createElement('div');
   smartMenu.id='__vwb_smart_menu';

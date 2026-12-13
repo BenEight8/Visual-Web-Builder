@@ -15,7 +15,7 @@ async function restorePreviewPanel(panel,state){
   if(!entry||!restorableFile(entry)){try{panel.dispose();}catch(_){}return;}
   if(!vscode.workspace.isTrusted){
     panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
-    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuve-le puis recharge VS Code.');return;
+    panel.webview.html=restoreStatusHtml({vwbPanel:{version:1,entryHtml:entry}},'VWB · espace de travail non approuvé. Approuvez-le puis rechargez VS Code.');return;
   }
   const key=previewFileKey(entry),pending=previewOpeningByFile.get(key);
   if(pending){try{const existing=await pending;if(existing?.panel&&existing.panel!==panel){panel.dispose();return;}}catch(_){}}
@@ -34,7 +34,7 @@ async function restorePreviewPanelImpl(panel, state) {
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
-  session.panel = panel;session.restoredFromSerializer=true;
+  session.panel = panel;session.restoredFromSerializer=true;session.restoreDmIntent=state?.vwbPanel?.detachedNative===true;
   if(panel.active||!activeSessionId)activeSessionId=session.id;
   attachPreviewPanelDispose(session, panel);
 
@@ -54,12 +54,13 @@ async function restorePreviewPanelImpl(panel, state) {
     const previewUrl = `http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
     createPreviewPanel(session, previewUrl, panel);
     restorePendingDmForPreview(session);
+    scheduleMissingDmRestore(session);
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
     return session;
   } catch (error) {
     if(session.disposed||extensionShuttingDown)return;
     await closePreviewSession(session,false);
-    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifie le serveur ou le fichier, puis recharge VS Code.');}catch(_){}
+    try{panel.webview.html=restoreStatusHtml(persisted,'VWB · restauration interrompue : '+String(error?.message||error)+' — Vérifiez le serveur ou le fichier, puis rechargez VS Code.');}catch(_){}
     for(const [dmPanel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(entryPath))finishDmRestore(dmPanel,record,null);
     vscode.window.showWarningMessage('VWB : impossible de restaurer l’aperçu « ' + path.basename(entryPath) + ' » : ' + String(error?.message || error));
   }
@@ -137,7 +138,7 @@ async function openPreview(explicit) {
     if(previewCommandOpenUris().length||previewCommandByFile.size||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
       vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML ou PHP à prévisualiser.',2500);return;
     }
-    vscode.window.showErrorMessage('Ouvre d’abord un fichier HTML ou PHP.');return;
+    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML ou PHP.');return;
   }
   lastPreviewCommandUri=uri;
   const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
@@ -569,7 +570,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   window.vwbReloadPreview=function(){queueKeyboardReload(false);return 'VWB : actualisation de l’aperçu demandée';};
   // Le serializer natif garde le fichier HTML pour restaurer l'onglet après
   // un rechargement de la fenêtre VS Code depuis les DevTools.
-  addEventListener('pagehide',function(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}});
+  addEventListener('pagehide',persistPreviewPanelState);
+  function persistPreviewPanelState(){try{vscode.setState({...vscode.getState(),vwbPanel:{version:1,detachedNative:dmRestoreWanted,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});}catch(_){}}
   const vscode=acquireVsCodeApi();
   const mountUpdatePopup=(${require(path.join(__dirname,'..','src/extension/update-popup.js')).mountUpdatePopup.toString()});
   let updatePopup=null;
@@ -591,7 +593,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   function validPageUrl(raw){if(typeof raw!=='string'||!raw)return null;try{const u=new URL(raw,initialUrl);return u.origin===new URL(initialUrl).origin?u.href:null;}catch(_){return null;}}
   function reloadTarget(){return currentPageUrl||f.src;}
   // État persistant minimal. Un port localhost ancien ne peut jamais être restauré.
-  vscode.setState({...(vscode.getState()||{}),vwbPanel:{version:1,entryHtml:${JSON.stringify(session.entryHtml).replace(/</g, '\\u003c')},rootDir:${JSON.stringify(session.rootDir).replace(/</g, '\\u003c')}}});
+  let dmRestoreWanted=${JSON.stringify(!!session.detached?.native||session.restoreDmIntent===true)};
+  persistPreviewPanelState();
   let raf=0, readyAt=0, navigatingAt=Date.now(), dismissed=false;
   let javascriptDialogOpen=false, javascriptDialogRevision=0, recoveryProbe=0, recoveryProbePending=0;
   function applyJavascriptDialogState(open,revision){
@@ -706,7 +709,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(javascriptDialogOpen||!pendingFrame||!pendingLoaded||!pendingReady||swapTimer)return;
     if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null;}
     const next=pendingFrame, previous=f;
-    if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true},new URL(initialUrl).origin);}catch(_){}}
+    if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
     // Masquer le pourcentage initial : en mode lecture le nouvel aperçu charge en coulisses.
     try{next.contentWindow.postMessage({__vwbHostCommand:'quiet-complete'},'*');}catch(_){}
     // Restaurer la position de lecture avant de révéler le document prêt.
@@ -739,7 +742,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       retiredFrameSource=retiredWindow;retiredFrameUntil=Date.now()+1200;
       next.id='vwb-frame';next.style.zIndex='0';
       f=next;pendingFrame=null;pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingAddressNavigation=false;
-      if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true},new URL(initialUrl).origin);}catch(_){}}
+      if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
       opacityHoverPoint=handoffOpacityPoint;
       if(handoffOpacityPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:handoffOpacityPoint},'*');}catch(_){}}
       if(handoffActionPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-action-hover',point:handoffActionPoint},'*');}catch(_){}}
@@ -824,9 +827,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     currentPageUrl=validPageUrl(url)||currentPageUrl;
     f.src=url;
   }
-  let dmChannel=${JSON.stringify(session.detached?.channel||null)},dmMirrorMode=${JSON.stringify(!!session.detached&&!session.detached.native)},dmNativeMode=${JSON.stringify(!!session.detached?.native)};
+  let dmChannel=${JSON.stringify(session.detached?.channel||null)},dmMirrorMode=${JSON.stringify(!!session.detached&&!session.detached.native)},dmNativeMode=${JSON.stringify(!!session.detached?.native)},dmViewportNarrow=false;
   function syncPreviewDmBoot(frame,dockToken){
-    const message=dmChannel?{__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,refresh:true}:{__vwbHostCommand:'dm-boot-attached',dockToken};
+    const message=dmChannel?{__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true}:{__vwbHostCommand:'dm-boot-attached',dockToken};
     try{frame.contentWindow.postMessage(message,new URL(initialUrl).origin);}catch(_){}
   }
   addEventListener('message',e=>{
@@ -865,9 +868,9 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     }
     if(e.data?.command==='dm-control'||e.data?.command==='dm-action'){
       if(!isTrustedHostMessage(e))return;const d=e.data;
-      if(d.command==='dm-control'){if(d.enabled===true){dmChannel=d.channel;dmMirrorMode=d.mirror===true;dmNativeMode=d.native===true;clearNavigationDocks();}else if(dmChannel===d.channel)dmChannel=null;else return;}
+      if(d.command==='dm-control'){if(d.enabled===true){dmChannel=d.channel;dmMirrorMode=d.mirror===true;dmNativeMode=d.native===true;dmViewportNarrow=d.viewportNarrow===true;clearNavigationDocks();}else if(dmChannel===d.channel){dmChannel=null;dmViewportNarrow=false;}else return;const wanted=!!dmChannel&&dmNativeMode;if(wanted!==dmRestoreWanted){dmRestoreWanted=wanted;persistPreviewPanelState();}}
       else if(d.channel!==dmChannel||(pendingFrame&&!(dmNativeMode&&d.action?.action==='cancel-loading')))return;
-      const relay={__vwbHostCommand:d.command,channel:d.channel,enabled:d.enabled,mirror:d.mirror,native:d.native,refresh:d.refresh,action:d.action};
+      const relay={__vwbHostCommand:d.command,channel:d.channel,enabled:d.enabled,mirror:d.mirror,native:d.native,viewportNarrow:d.viewportNarrow===true,refresh:d.refresh,action:d.action};
       try{f.contentWindow.postMessage(relay,new URL(initialUrl).origin);}catch(_){}
       if(d.command==='dm-control'&&pendingFrame){try{pendingFrame.contentWindow.postMessage(relay,new URL(initialUrl).origin);}catch(_){}}
       return;
@@ -956,7 +959,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(d.__vwbHost==='server-shutdown'){
       clearTimeout(hostStatusTimer);hostStatusTimer=0;
       hostWasOffline=true;
-      connectionStatus.textContent='VWB · extension arrêtée ou mise à jour. Recharge la fenêtre VS Code pour reconnecter l’aperçu.';
+      connectionStatus.textContent='VWB · extension arrêtée ou mise à jour. Rechargez la fenêtre VS Code pour reconnecter l’aperçu.';
       connectionStatus.classList.add('visible');
       return;
     }
@@ -1025,7 +1028,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       loadPreview(retry.href);
       return;
     }
-    showRecovery('L’interface VWB ne répond plus après le rechargement Chromium. Une récupération automatique a été tentée. Utilise Réessayer ou Mode sécurisé.');
+    showRecovery('L’interface VWB ne répond plus après le rechargement Chromium. Une récupération automatique a été tentée. Utilisez Réessayer ou Mode sécurisé.');
   }
   setInterval(()=>{
     if(!recoveryNeeded())return;
@@ -1061,7 +1064,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
-    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.openNextRecentlyUsedEditorInGroup':'workbench.action.openPreviousRecentlyUsedEditorInGroup');}catch(_){}}return;}
+    if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
       if(session.phpLogReadPending)return;
@@ -1199,6 +1202,7 @@ async function stopPreview() {
 
 async function closePreviewSession(session, disposePanel, preserveDm=false) {
   if (!session || session.disposed) return;
+  clearTimeout(session.dmRestoreTimer);session.restoreDmIntent=false;
   if(!disposePanel&&extensionShuttingDown){if(session.detached)releaseDmBinding(session,session.detached);}else if(preserveDm&&vscode.workspace.isTrusted)parkDetachedController(session);else closeDetachedController(session);
   session.disposed = true;
   stopPhpPreview(session);

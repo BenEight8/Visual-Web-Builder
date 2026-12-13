@@ -61,7 +61,7 @@ function register(vscode,context,onChange){
    for(const item of payload){const {cfg,target}=scoped(s.uri,item.key);await cfg.update(item.key,item.reset===true?undefined:item.value,target);changed.push(item.key);}
    if(changed.length)await onChange?.(changed);
    publish(s,'Réglages enregistrés. Les options de serveur s’appliquent à la prochaine ouverture.');
-  }catch(_){if(changed.length)try{await onChange?.(changed);}catch(_){}publish(s,'Enregistrement incomplet ('+changed.length+' réglage(s) appliqué(s)). Vérifie les valeurs puis réessaie.',true);}
+  }catch(_){if(changed.length)try{await onChange?.(changed);}catch(_){}publish(s,'Enregistrement incomplet ('+changed.length+' réglage(s) appliqué(s)). Vérifiez les valeurs puis réessayez.',true);}
   finally{s.busy=false;}
  }
  function open(panel,kind,anchor,uri){
@@ -90,7 +90,14 @@ function mountSettingsCenter(send,standalone=false){
  let content,search,tabs,empty,apply,discard,status,footerTip,tipTarget=null,rows=[],groups=[],currentState=null;
  const colors={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
  const colorNames={blue:'Bleu',violet:'Violet',green:'Vert',orange:'Orange',pink:'Rose',neutral:'Gris'};
- function position(){if(!card||standalone)return;const vv=window.visualViewport,pad=8,vl=(vv?vv.offsetLeft:0)+pad,vt=(vv?vv.offsetTop:0)+pad,vr=Math.min(innerWidth,document.documentElement.clientWidth||innerWidth,vv?vv.offsetLeft+vv.width:innerWidth)-pad,vb=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight,vv?vv.offsetTop+vv.height:innerHeight)-pad,vw=Math.max(1,vr-vl),vh=Math.max(1,vb-vt),w=Math.min(580,vw),cx=anchor?(anchor.left+anchor.right)/2:vl+vw/2,edge=anchor?Math.min(anchor.top,anchor.panelTop,vb):vb,available=Math.max(0,edge-vt-8),belowRoom=anchor?Math.max(0,vb-anchor.panelBottom-8):0,below=!!anchor&&available<180&&belowRoom>available,referenceHeight=Math.min(520,vh,Math.max(Math.min(180,vh),below?belowRoom:available)),h=Math.min(430,referenceHeight),referenceTop=Math.max(vt,Math.min(vb-referenceHeight,below?anchor.panelBottom+8:edge-referenceHeight-8)),desiredTop=anchor?(below?referenceTop:referenceTop+referenceHeight-h):vt+(vh-h)/2;card.style.width=w+'px';card.style.height=h+'px';card.style.left=Math.max(vl,Math.min(vr-w,cx-w/2))+'px';card.style.top=Math.max(vt,Math.min(vb-h,desiredTop))+'px';}
+ function position(){if(!card||standalone)return;
+  const vv=window.visualViewport,pad=8,vl=(vv?vv.offsetLeft:0)+pad,vt=(vv?vv.offsetTop:0)+pad,vr=Math.min(innerWidth,document.documentElement.clientWidth||innerWidth,vv?vv.offsetLeft+vv.width:innerWidth)-pad,vb=Math.min(innerHeight,document.documentElement.clientHeight||innerHeight,vv?vv.offsetTop+vv.height:innerHeight)-pad,vw=Math.max(1,vr-vl),vh=Math.max(1,vb-vt),w=Math.min(580,vw),h=Math.min(430,vh);
+  const cx=anchor?(anchor.left+anchor.right)/2:vl+vw/2,edge=anchor?Math.max(vt,Math.min(anchor.top,anchor.panelTop,vb)):vb,bottom=anchor?Math.max(vt,Math.min(anchor.panelBottom,vb)):vt;
+  const above=edge-vt-8,below=vb-bottom-8;
+  const y=anchor?(above>=h?edge-h-8:below>=h?bottom+8:Math.max(vt,Math.min(vb-h,edge-h-8))):vt+(vh-h)/2;
+  card.style.width=w+'px';card.style.height=h+'px';card.style.maxHeight=h+'px';card.style.left=Math.max(vl,Math.min(vr-w,cx-w/2))+'px';card.style.top=y+'px';
+  card.style.overflowY=h<240?'auto':'hidden';if(content){content.style.minHeight=h<240?'72px':'0';}
+ }
  function finish(){footerTip?.remove();footerTip=null;tipTarget=null;clearTimeout(timer);timer=0;host.style.display='none';card?.remove();card=null;instance=null;closing=false;pending.clear();busy=false;query='';}
  function hide(emit){if(!instance||closing)return;footerTip?.classList.remove('show');closing=true;const id=instance;card?.classList.add('leaving');if(emit)send('close',id);clearTimeout(timer);timer=setTimeout(()=>{if(instance===id)finish();},window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:160);}
  function updateStatus(){if(!status)return;apply.disabled=busy||!pending.size||!currentState.trusted;discard.disabled=busy||!pending.size;status.textContent=busy?'Enregistrement…':pending.size?pending.size+' modification(s) à appliquer':currentState.message||(!currentState.trusted?'Workspace non approuvé : lecture seule.':'Les réglages sont enregistrés dans VS Code.');status.classList.toggle('error',!!currentState.error&&!pending.size);}
