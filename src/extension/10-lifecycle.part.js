@@ -96,8 +96,54 @@ async function restoreFreshPreviewFiles(state){
   }
 }
 
+// Native restore inventory: file identity, not an old port or Webview handle.
+// Dormant VS Code tabs may not invoke their serializer until selected.
+const NATIVE_PREVIEW_KEY='visualWebBuilderDev.nativePreviewInventory.v1';
+const nativePreviewInventory=new Map();
+function saveNativePreviewInventory(){
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!extensionContext?.workspaceState)return;
+  try{return Promise.resolve(extensionContext.workspaceState.update(NATIVE_PREVIEW_KEY,[...nativePreviewInventory.values()].slice(-80))).catch(()=>{});}catch(_){}
+}
+function rememberNativePreview(session){
+  if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!session?.panel||session.disposed)return;
+  const entry=restorableEntry(session.entryHtml);if(!entry)return;
+  const key=previewFileKey(entry);
+  nativePreviewInventory.set(key,{entry,title:String(session.panel.title||path.basename(entry)).slice(0,240)});
+  void saveNativePreviewInventory();
+}
+function forgetNativePreview(session){
+  if(extensionShuttingDown||!session?.entryHtml)return;
+  if(nativePreviewInventory.delete(previewFileKey(session.entryHtml)))void saveNativePreviewInventory();
+}
+function nativePreviewFiles(){
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return [];
+  const labels=new Set((vscode.window.tabGroups?.all||[]).flatMap(g=>(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').map(t=>t.label)));
+  return [...nativePreviewInventory.values()].filter(row=>labels.has(row.title)&&restorableFile(row.entry));
+}
+function beginNativePreviewInventory(context){
+  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!context?.workspaceState)return;
+  const raw=context.workspaceState.get(NATIVE_PREVIEW_KEY,[]);
+  for(const row of (Array.isArray(raw)?raw:[]).slice(-80)){
+    const entry=restorableEntry(row?.entry);if(entry&&typeof row.title==='string'&&row.title.length<=240)nativePreviewInventory.set(previewFileKey(entry),{entry,title:row.title});
+  }
+  const api=vscode.window.tabGroups;
+  const subscription=api?.onDidChangeTabs?.(event=>{
+    if(extensionShuttingDown)return;
+    const closed=(event.closed||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview');
+    if(!closed.length)return;
+    const labels=new Set((api.all||[]).flatMap(g=>(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').map(t=>t.label)));
+    let changed=false;
+    for(const tab of closed)if(!labels.has(tab.label)){
+      const matches=[...nativePreviewInventory].filter(([,row])=>row.title===tab.label);
+      for(const [key] of matches)if(![...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key)){nativePreviewInventory.delete(key);changed=true;}
+    }
+    if(changed)void saveNativePreviewInventory();
+  });
+  if(subscription)context.subscriptions.push(subscription);
+}
 function activate(context) {
   extensionContext = context;
+  beginNativePreviewInventory(context);
   require(path.join(__dirname,'..','src/extension/settings-center.js')).register(vscode,context,keys=>{
     if(keys.includes('highlightSourceChanges')&&!getVwbConfiguration().highlightSourceChanges){decorationByFile.clear();refreshDecorations();}
     const c=getVwbConfiguration();

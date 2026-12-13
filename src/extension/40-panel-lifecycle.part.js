@@ -30,7 +30,7 @@ async function restorePreviewPanelImpl(panel, state) {
   const folder=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entryPath));
   // Re-evaluate the root against the current workspace, not a stale saved path.
   const workspaceRoot=folder?.uri.fsPath||path.dirname(entryPath);
-  const persisted={vwbPanel:{version:1,entryHtml:entryPath,rootDir:workspaceRoot}};
+  const persisted={vwbPanel:{version:1,entryHtml:entryPath,rootDir:workspaceRoot,detachedNative:state?.vwbPanel?.detachedNative===true}};
   panel.webview.options={...panel.webview.options,enableScripts:true,localResourceRoots:[]};
   const session = createPreviewSession(entryPath, workspaceRoot);
   previewSessions.set(session.id, session);
@@ -155,7 +155,7 @@ async function openPreview(explicit) {
   previewCommandByFile.set(key,opening);
   try{return await opening;}finally{if(previewCommandByFile.get(key)===opening)previewCommandByFile.delete(key);}
 }
-async function openPreviewForUri(uri,placement=null){
+async function openPreviewForUri(uri,placement=null,restoreForDm=false){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
@@ -169,7 +169,7 @@ async function openPreviewForUri(uri,placement=null){
   if(placement&&(!fs.existsSync(entryPath)||!fs.statSync(entryPath).isFile()))throw new Error("Le fichier local n’existe plus ou n’est pas enregistré.");
   const opening=(async()=>{
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
-    const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
+    const session=createPreviewSession(entryPath,workspaceRoot);if(restoreForDm)session.restoredForDm=true;previewSessions.set(session.id,session);
     try{
       if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);
@@ -439,6 +439,7 @@ function createPreviewPanel(session, previewUrl, restoredPanel = null, placement
     panel.webview.options = { ...panel.webview.options, enableScripts: true, localResourceRoots: [] };
   }
   session.panel = panel;
+  if(typeof rememberNativePreview==='function')rememberNativePreview(session);
   if(!placement&&(!restoredPanel||panel.active||!activeSessionId))activeSessionId = session.id;
   const nativeHoverMonitor=createMacHoverMonitor(panel,process.platform==='darwin'&&!vscode.env?.remoteName&&config.get('macNativeHoverExit',true)!==false);
   panel.onDidDispose(()=>nativeHoverMonitor.dispose());
@@ -1209,6 +1210,7 @@ async function closePreviewSession(session, disposePanel, preserveDm=false) {
   previewSessions.delete(session.id);
   if(!extensionShuttingDown&&preserveDm)for(const [panel,record] of pendingDmRestores)if(record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,null);
   forgetFreshPreview(session.entryHtml);
+  if((disposePanel||preserveDm)&&typeof forgetNativePreview==='function')forgetNativePreview(session);
   void persistOpenPreviewFiles();
 
   if (!disposePanel && session.panel) {

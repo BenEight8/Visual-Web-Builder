@@ -2,7 +2,7 @@
   "name": "visual-web-builder-dev",
   "displayName": "Visual Web Builder",
   "description": "Inspecteur et éditeur visuel HTML/CSS pour VS Code · Detached Mode V3 · aperçu PHP bêta.",
-  "version": "1.1.6-dev.2",
+  "version": "1.1.6-dev.3",
   "publisher": "local-ben",
   "private": true,
   "engines": {
@@ -118,6 +118,30 @@
         "command": "visualWebBuilderDev.openNativeDevTools",
         "key": "ctrl+alt+shift+d",
         "mac": "cmd+alt+shift+d"
+      },
+      {
+        "command": "workbench.action.quickOpenPreviousRecentlyUsedEditor",
+        "key": "ctrl+tab",
+        "mac": "ctrl+tab",
+        "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview' && !inQuickOpen"
+      },
+      {
+        "command": "workbench.action.quickOpenLeastRecentlyUsedEditor",
+        "key": "ctrl+shift+tab",
+        "mac": "ctrl+shift+tab",
+        "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview' && !inQuickOpen"
+      },
+      {
+        "command": "workbench.action.quickOpenPreviousRecentlyUsedEditor",
+        "key": "ctrl+tab",
+        "mac": "ctrl+tab",
+        "when": "activeWebviewPanelId == 'visualWebBuilderDev.detached' && !inQuickOpen"
+      },
+      {
+        "command": "workbench.action.quickOpenLeastRecentlyUsedEditor",
+        "key": "ctrl+shift+tab",
+        "mac": "ctrl+shift+tab",
+        "when": "activeWebviewPanelId == 'visualWebBuilderDev.detached' && !inQuickOpen"
       }
     ],
     "configuration": {
