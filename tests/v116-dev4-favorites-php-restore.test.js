@@ -23,9 +23,10 @@ test('PHP important toggles and ordinary edits preserve priority',async()=>{
  assert.deepEqual(calls,['blue !important','blue','green !important']);
  assert.match(read('src/client/runtime/09-inspector-tabs.part.jsfrag'),/priorityButton.disabled\|\|!canCssMutate\(\)/);
 });
-test('native inventory loads every recorded preview before pending DM reconnect',async()=>{
- const events=[],sessions=new Map(),pending=new Map([[{}, {entry:'/project/contact.php'}]]),rows=[{entry:'/project/index.php'},{entry:'/project/about.php'}];
- const ctx={nativePreviewBatch:null,nativePreviewFiles:()=>rows,nativeRestoreCancelled:new Set(),pendingDmRestores:pending,restorableFile:()=>true,restoreWebviewsOnReload:()=>true,extensionShuttingDown:false,vscode:{workspace:{isTrusted:true},Uri:{file:fsPath=>({fsPath})},ViewColumn:{Active:1}},previewFileKey:x=>x,previewOpeningByFile:new Map(),previewSessions:sessions,preferredPreviewColumn:()=>1,openPreviewForUri:async uri=>{events.push(uri.fsPath);sessions.set(uri.fsPath,{entryHtml:uri.fsPath,panel:{},serverPort:1,previewShell:'shell'});},resumePendingDmRestore:()=>events.push('DM'),console};
- const start=vm.runInNewContext(section(read('src/extension/10-lifecycle.part.js'),'function restoreNativePreviewBatch(','function scheduleNativePreviewBatch(')+'\nrestoreNativePreviewBatch',ctx);
- await start();assert.deepEqual(events,['/project/index.php','/project/about.php','/project/contact.php','DM']);
+test('native inventory only lists existing tab metadata and never creates webviews',()=>{
+ const rows=new Map([['/project/index.php',{entry:'/project/index.php',title:'Index'}],['/project/contact.php',{entry:'/project/contact.php',title:'Contact'}]]);
+ const ctx={nativePreviewInventory:rows,nativeRestoreCancelled:new Set(),restoreWebviewsOnReload:()=>true,vscode:{workspace:{isTrusted:true},window:{tabGroups:{all:[{tabs:[{label:'Contact',input:{viewType:'visualWebBuilderDev.preview'}}]}]}}},previewFileKey:x=>x,restorableFile:()=>true};
+ const get=vm.runInNewContext(section(read('src/extension/10-lifecycle.part.js'),'function nativePreviewFiles(','function beginNativePreviewInventory(')+'\n'+'nativePreviewFiles',ctx);
+ assert.deepEqual(Array.from(get(),row=>row.entry),['/project/contact.php']);
+ assert(!read('src/extension/10-lifecycle.part.js').includes('function restoreNativePreviewBatch('));
 });

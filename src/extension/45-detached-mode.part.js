@@ -15,63 +15,30 @@ function clearDmRestore(panel,record){
 }
 function finishDmRestore(panel,record,session){
   if(!clearDmRestore(panel,record)||extensionShuttingDown)return;
-  if(!session||session.disposed||session.detached||(!session.restoredFromSerializer&&!session.restoredForDm)||!record.entry||previewFileKey(session.entryHtml)!==previewFileKey(record.entry)){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
-  // Reuse the native DM panel. A hidden preview must actually load to deliver its first snapshot.
-  if(!session.dmIdle&&panel.visible&&session.panel?.visible===false&&session.panel.viewColumn!==panel.viewColumn){try{session.panel.reveal(undefined,true);}catch(_){}}
+  if(!session||session.disposed||session.detached||!session.restoredFromSerializer||!record.entry||previewFileKey(session.entryHtml)!==previewFileKey(record.entry)){session={id:null,entryHtml:'',panel:null,disposed:false,dmIdle:true};idleDmSessions.add(session);}
+  // Reuse the native panel without revealing, moving or recreating the preview.
   void openDetachedController(session,session.dmIdle||record.native,panel,record.layout).catch(error=>{
     idleDmSessions.delete(session);
     if(session.detached?.panel===panel)releaseDmBinding(session,session.detached);
     try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · restauration interrompue : '+String(error?.message||error)+' — Rechargez VS Code.');}catch(_){}
   });
 }
-function restorePendingDmForPreview(session){if(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))return;for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
-function scheduleMissingDmRestore(session){
-  if(!session.restoreDmIntent||session.detached||session.disposed)return;
-  if(session.dmRestoreTimer!=null){clearTimeout(session.dmRestoreTimer);session.dmRestoreTimer=null;}
-  const retry=()=>{
-    session.dmRestoreTimer=null;
-    if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||session.disposed||session.detached||!session.restoreDmIntent||!session.panel)return;
-    const groups=vscode.window.tabGroups?.all;if(!groups)return;
-    const tabs=groups.flatMap(g=>g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.detached');
-    const known=[...previewSessions.values(),...idleDmSessions].filter(s=>!s.disposed&&s.detached).length;
-    if(pendingDmRestores.size||tabs.length>known){session.dmRestoreTimer=setTimeout(retry,2500);return;}
-    void openDetachedController(session,true).catch(()=>{session.restoreDmIntent=false;});
-  };
-  session.dmRestoreTimer=setTimeout(retry,12000);
-}
+function restorePendingDmForPreview(session){for(const [panel,record] of pendingDmRestores)if(session.restoredFromSerializer&&record.entry&&previewFileKey(record.entry)===previewFileKey(session.entryHtml))finishDmRestore(panel,record,session);}
+// Never create a replacement panel or schedule a delayed window open. The
+// native serializer is invoked by VS Code when the original tab is visible.
 async function resumePendingDmRestore(panel,record){
   const valid=()=>pendingDmRestores.get(panel)===record&&!extensionShuttingDown&&restoreWebviewsOnReload()&&vscode.workspace.isTrusted;
   if(!valid())return;
-  if(typeof nativePreviewBatch!=='undefined'&&nativePreviewBatch){await nativePreviewBatch;if(!valid())return;}
   const key=previewFileKey(record.entry);
-  const ready=()=>[...previewSessions.values()].find(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&(s.restoredFromSerializer||s.restoredForDm)&&previewFileKey(s.entryHtml)===key);
+  const ready=()=>[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===key);
   let session=ready();if(session){finishDmRestore(panel,record,session);return;}
   if(previewOpeningByFile.has(key)){
     try{await previewOpeningByFile.get(key);}catch(_){}
     if(!valid())return;session=ready();if(session){finishDmRestore(panel,record,session);return;}
   }
   if(!restorableFile(record.entry)){finishDmRestore(panel,record,null);return;}
-  const groups=vscode.window.tabGroups?.all;
-  const hasPreview=groups?.some(g=>g.tabs?.some(t=>t.input?.viewType==='visualWebBuilderDev.preview'));
-  const manuallyOpened=[...previewSessions.values()].some(s=>!s.disposed&&s.panel&&previewFileKey(s.entryHtml)===key);
-  if(record.native&&!manuallyOpened&&!(typeof nativeRestoreCancelled!=='undefined'&&nativeRestoreCancelled.has(key))){
-    try{
-      // The exact path is from this controller's persisted state, not the active
-      // editor, a filename guess, or a stale localhost URL. The regular opening
-      // map and serializer deduplicate the eventual native tab revival.
-      session=await openPreviewForUri(vscode.Uri.file(record.entry),()=>dmPreviewPlacement(null,panel),true);
-      if(!valid())return;
-      if(session&&(session.restoredForDm||session.restoredFromSerializer)&&session.panel&&session.serverPort&&session.previewShell&&previewFileKey(session.entryHtml)===key){finishDmRestore(panel,record,session);return;}
-    }catch(error){
-      if(!valid())return;
-      try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · impossible de restaurer '+path.basename(record.entry)+' : '+String(error?.message||error).slice(0,160),true);}catch(_){}
-      return;
-    }
-  }
-  if(!valid())return;
-  if(Date.now()<record.deadline){record.timer=setTimeout(()=>void resumePendingDmRestore(panel,record),1000);return;}
-  if(groups&&!hasPreview&&!previewOpeningByFile.has(key)){finishDmRestore(panel,record,null);return;}
-  try{panel.webview.html=restoreStatusHtml({vwbDm:record.state},'VWB DM · en attente de '+path.basename(record.entry)+'. Activez son aperçu VWB ou utilisez DM sans aperçu.',true);}catch(_){}
+  // Keep the exact association pending. The source serializer will reconnect
+  // it; no polling, new WebviewPanel, group change or forced tab selection.
 }
 async function restoreDetachedPanel(panel,state){
   if(extensionShuttingDown||!restoreWebviewsOnReload()){try{panel.dispose();}catch(_){}return;}
@@ -81,16 +48,15 @@ async function restoreDetachedPanel(panel,state){
   const entry=restorableEntry(raw.entry),layout=dmSafeLayout(raw.layout),native=raw.native!==false;
   const saved={version:1,entry,layout,native};
   if(!vscode.workspace.isTrusted){panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · espace de travail non approuvé. Approuvez-le puis rechargez VS Code.');return;}
-  const record={entry,layout,native,state:saved,timer:null,dispose:null,message:null,deadline:Date.now()+15000};
+  const record={entry,layout,native,state:saved,timer:null,dispose:null,message:null};
   pendingDmRestores.set(panel,record);
   record.dispose=panel.onDidDispose(()=>clearDmRestore(panel,record));
   record.message=panel.webview.onDidReceiveMessage(m=>{if(m?.type==='restore-idle'&&panel.active)finishDmRestore(panel,record,null);});
-  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
   if(!restorableFile(entry)){finishDmRestore(panel,record,null);return;}
-  if(session&&!(typeof nativePreviewBatch!=='undefined'&&(nativePreviewBatch||nativePreviewBatchTimer!=null))){finishDmRestore(panel,record,session);return;}
-  // Give native serializers first opportunity, then recover the exact missing target.
-  panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · restauration de '+path.basename(entry)+'…',true);
-  record.timer=setTimeout(()=>{if(typeof restoreNativePreviewBatch==='function'&&typeof nativePreviewBatchTimer!=='undefined'&&nativePreviewBatchTimer!=null){clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;void restoreNativePreviewBatch();}void resumePendingDmRestore(panel,record);},1200);
+  const session=entry&&[...previewSessions.values()].find(s=>!s.disposed&&s.restoredFromSerializer&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===previewFileKey(entry));
+  if(session){finishDmRestore(panel,record,session);return;}
+  panel.webview.html=restoreStatusHtml({vwbDm:saved},'VWB DM · en attente de l’onglet existant '+path.basename(entry)+'… Sélectionnez cet aperçu si VS Code ne l’a pas encore chargé.',true);
+  void resumePendingDmRestore(panel,record);
 }
 function detachedAction(message,native=false){
   if(!message||typeof message!=='object'||typeof message.document!=='string'||!/^[a-f0-9]{32}$/.test(message.document)||!Number.isSafeInteger(message.selection)||message.selection<0)return null;
@@ -129,11 +95,12 @@ function parkDetachedController(session){
   releaseDmBinding(session,dm);idleDmSessions.add(idle);
   void openDetachedController(idle,true,dm.panel,dm.layout).catch(()=>{idleDmSessions.delete(idle);try{dm.panel.dispose();}catch(_){}});
 }
-function closeDetachedController(session){
+function closeDetachedController(session,revealPreview=false){
   const dm=session.detached;if(!dm)return;
   releaseDmBinding(session,dm);
   void detachedSend(session,{command:'dm-control',enabled:false,channel:dm.channel});
   try{dm.panel.dispose();}catch(_){}
+  if(revealPreview===true&&!session.disposed&&session.panel){try{session.panel.reveal(undefined,false);}catch(_){}}
 }
 function acceptDetachedSnapshot(session,message){
   const dm=session.detached;
@@ -247,7 +214,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     if(m.type==='vwb-update-watch'){if(native)try{await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');}catch(_){}return;}
     if(m.type==='vwb-update-request'){if(native&&panel.visible){await vscode.commands.executeCommand('visualWebBuilderDev.watchUpdateStatus',panel,'dm');await vscode.commands.executeCommand('visualWebBuilderDev.checkUpdates',panel,m.anchor);}return;}
     if(m.type==='vwb-update-popup-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.updatePopupAction',panel,m.instance,m.action);return;}
-    if(m.type==='close'){closeDetachedController(session);return;}
+    if(m.type==='close'){closeDetachedController(session,m.revealPreview===true&&panel.active&&vscode.workspace.isTrusted===true);return;}
     if(native&&m.type==='layout-save'){if(idle)return;dm.layout=dmSafeLayout({...m.layout,__vwb_dm_pinned:dm.layout.__vwb_dm_pinned??'1'});void dmSaveLayout(dm.layout,session);return;}
     if(native&&m.type==='global-ui-save'&&!idle&&vscode.workspace.isTrusted&&typeof updateGlobalUiState==='function'){const patch=m.patch||{};await updateGlobalUiState({...(Array.isArray(patch.cssFavorites)?{cssFavorites:patch.cssFavorites}:{}),...(Array.isArray(patch.categoryOrder)?{categoryOrder:patch.categoryOrder}:{})});return;}
     if(native&&m.type==='pin-save'&&!idle&&typeof m.pinned==='boolean'){dm.layout.__vwb_dm_pinned=m.pinned?'1':'0';void dmSaveLayout(dm.layout,session);return;}
@@ -916,7 +883,7 @@ function detachedMirrorClient(css,paintBrand,gripMath,dockDecision,headerMetrics
     }catch(error){status.textContent='DM V2 · erreur de synchronisation';}finally{applying=false;}
   }
   window.addEventListener('message',e=>{const m=e.data;if(m?.type==='ui')render(m.ui);else if(m?.type==='state'){if(m.state?.available===false)status.textContent='DM : aperçu externe non pris en charge';else if(state&&m.state?.document===state.document)last=Date.now();}else if(m?.type==='feedback')status.textContent=String(m.message||'Synchronisation en cours');});
-  document.getElementById('dmclose').onclick=()=>api.postMessage({type:'close'});document.getElementById('dmreveal').onclick=()=>api.postMessage({type:'reveal-preview'});document.getElementById('dmshow').onclick=()=>{const fab=byId('__vwb_fab');if(fab)send(fab,'click');};window.addEventListener('resize',()=>{fit();if(doc&&state){raf(()=>{localLayout(!!gesture?.local);clampFabLocal();positionLocalTips();queueAvatar();});}});setInterval(()=>{if(state&&Date.now()-last>2200)status.textContent='DM V2 · liaison en attente…';},400);api.postMessage({type:'ready'});
+  document.getElementById('dmclose').title='Rattacher · Maj + clic : revenir à l’aperçu associé';document.getElementById('dmclose').onclick=e=>api.postMessage({type:'close',revealPreview:e.shiftKey===true});document.getElementById('dmreveal').onclick=()=>api.postMessage({type:'reveal-preview'});document.getElementById('dmshow').onclick=()=>{const fab=byId('__vwb_fab');if(fab)send(fab,'click');};window.addEventListener('resize',()=>{fit();if(doc&&state){raf(()=>{localLayout(!!gesture?.local);clampFabLocal();positionLocalTips();queueAvatar();});}});setInterval(()=>{if(state&&Date.now()-last>2200)status.textContent='DM V2 · liaison en attente…';},400);api.postMessage({type:'ready'});
 }
 
 // DM V3 experimental: instantiate the existing client runtime in a blank local stage.
@@ -1041,7 +1008,7 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
       if(d.__vwbNativeSettingsDismiss===true){settingsPopup?.dismiss();return;}
       if(d.__vwbNativeUpdate===true){const a=d.anchor,r=frame.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;api.postMessage({type:'vwb-update-request',anchor});return;}
       if(d.__vwbNativeUpdateDismiss===true){updatePopup?.dismiss();return;}
-      if(d.__vwbNativeClose===true){api.postMessage({type:'close'});return;}
+      if(d.__vwbNativeClose===true){api.postMessage({type:'close',revealPreview:d.revealPreview===true});return;}
       if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
@@ -1056,7 +1023,16 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
     if(d.type==='health'){const was=connected;connected=d.connected===true;caption();if(was!==connected)deliver();}
     if(d.type==='feedback')status.textContent='DM V3 · '+String(d.message||'Action refusée').slice(0,100);
   });
-  document.getElementById('dmclose').onclick=()=>api.postMessage({type:'close'});
+  const closeButton=document.getElementById('dmclose');
+  const closeLabel=closeButton.querySelector('span');
+  let shiftClose=false;
+  function showCloseMode(shift){shiftClose=!!shift;closeButton.title=shiftClose?'Rattacher et revenir à l’aperçu VWB associé':'Rattacher · Maj + clic : revenir à l’aperçu associé';closeButton.setAttribute('aria-label',closeButton.title);if(closeLabel)closeLabel.textContent=shiftClose?'Rattacher et revenir':'Rattacher';}
+  closeButton.addEventListener('pointerenter',e=>showCloseMode(e.shiftKey));
+  window.addEventListener('keydown',e=>{if(e.key==='Shift')showCloseMode(true);},true);
+  window.addEventListener('keyup',e=>{if(e.key==='Shift')showCloseMode(false);},true);
+  window.addEventListener('blur',()=>showCloseMode(false));
+  showCloseMode(false);
+  closeButton.onclick=e=>api.postMessage({type:'close',revealPreview:e.shiftKey===true});
   document.getElementById('dmreveal').onclick=()=>api.postMessage({type:'reveal-preview'});
   if(idle){caption();document.getElementById('dmclose').disabled=true;document.getElementById('dmreveal').disabled=true;document.getElementById('dmpin').disabled=true;trigger.disabled=true;ready=true;api.postMessage({type:'ready'});}else frame.srcdoc=html;
 }

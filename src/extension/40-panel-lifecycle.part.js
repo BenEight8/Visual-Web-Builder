@@ -54,7 +54,6 @@ async function restorePreviewPanelImpl(panel, state) {
     const previewUrl = `http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
     createPreviewPanel(session, previewUrl, panel);
     restorePendingDmForPreview(session);
-    scheduleMissingDmRestore(session);
     vscode.window.setStatusBarMessage(`Visual Web Builder · aperçu restauré · ${path.basename(entryPath)}`, 3000);
     return session;
   } catch (error) {
@@ -155,7 +154,7 @@ async function openPreview(explicit) {
   previewCommandByFile.set(key,opening);
   try{return await opening;}finally{if(previewCommandByFile.get(key)===opening)previewCommandByFile.delete(key);}
 }
-async function openPreviewForUri(uri,placement=null,restoreForDm=false){
+async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
@@ -169,7 +168,7 @@ async function openPreviewForUri(uri,placement=null,restoreForDm=false){
   if(placement&&(!fs.existsSync(entryPath)||!fs.statSync(entryPath).isFile()))throw new Error("Le fichier local n’existe plus ou n’est pas enregistré.");
   const opening=(async()=>{
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
-    const session=createPreviewSession(entryPath,workspaceRoot);if(restoreForDm)session.restoredForDm=true;previewSessions.set(session.id,session);
+    const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
     try{
       if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);

@@ -124,10 +124,13 @@
     if(index<0||!Number.isInteger(to))return;
     to=Math.max(0,Math.min(CSS_FAVORITES.length-1,to));
     if(index===to)return;
+    const oldRects=new Map(Array.from(fields.querySelectorAll('label[data-favorite-row]')).map(row=>[row.dataset.favoriteRow,row.getBoundingClientRect()]));
+    const filterValue=fields.querySelector('.__vwb_favorite_filter')?.value||'';
+    const scroll=drawer.scrollTop;
     CSS_FAVORITES.splice(index,1);CSS_FAVORITES.splice(to,0,prop);
     syncCssFavoritesGroup();saveCssFavorites();
-    const scroll=drawer.scrollTop;
-    renderFields();drawer.scrollTop=scroll;
+    renderFields();const filter=fields.querySelector('.__vwb_favorite_filter');if(filter&&filterValue){filter.value=filterValue;filter.dispatchEvent(new Event('input',{bubbles:true}));}drawer.scrollTop=scroll;
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)for(const row of fields.querySelectorAll('label[data-favorite-row]:not(.__vwb_favorite_filtered)')){const old=oldRects.get(row.dataset.favoriteRow);if(!old)continue;const now=row.getBoundingClientRect(),dx=old.left-now.left,dy=old.top-now.top;if(Math.abs(dx)+Math.abs(dy)>.5)row.animate?.([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}],{duration:240,easing:'cubic-bezier(.2,.8,.2,1)'});}
   }
   syncCssFavoritesGroup();
 

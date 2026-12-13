@@ -2355,3 +2355,21 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 .vwb-family-hidden-reason svg{width:13px!important;height:13px!important;flex:none!important}
 #__vwb_crumb_info .vwb-family-hidden-reason.with-text{display:flex!important;white-space:normal!important;margin-top:5px!important;line-height:1.35!important}
 #__vwb_children_panel .__vwb_child_row:has(>.vwb-family-hidden-reason){grid-template-columns:auto minmax(0,1fr) auto auto!important}
+
+/* DEV.5: favorites are independent of CSS applicability. Dim only the
+   actual CSS controls, never the favorite star or ordering tools. */
+#__vwb_fields label.__vwb_field_inactive{opacity:1!important}
+#__vwb_fields label.__vwb_field_inactive > :not(.__vwb_favorite_btn):not(.__vwb_favorite_sort){opacity:.52}
+#__vwb_fields label[data-field-prop] > .__vwb_favorite_btn,
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort button:not(:disabled){opacity:1!important;filter:none!important;pointer-events:auto!important}
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort button:not(:disabled):hover{background:#2c3d53!important;color:#e3efff!important;border-color:#76aef2!important}
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort button:disabled{opacity:.52!important;cursor:not-allowed!important}
+#__vwb_fields label.__vwb_favorite_item{padding-bottom:0!important}
+#__vwb_fields label.__vwb_favorite_item > .__vwb_label_text{padding-right:143px!important}
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort{top:0!important;bottom:auto!important;right:57px!important;gap:3px!important}
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort button{height:19px!important;min-height:19px!important}
+#__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort .__vwb_favorite_grip{cursor:grab!important;touch-action:none!important}
+#__vwb_fields label.__vwb_favorite_item.__vwb_favorite_dragging{opacity:.75!important}
+#__vwb_fields label.__vwb_favorite_item.__vwb_favorite_drop_before{box-shadow:inset 3px 0 0 #71b9ff,inset 0 2px 0 #71b9ff!important}
+#__vwb_fields label.__vwb_favorite_item.__vwb_favorite_drop_after{box-shadow:inset -3px 0 0 #71b9ff,inset 0 -2px 0 #71b9ff!important}
+.__vwb_favorite_drag_ghost{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;max-width:250px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;padding:7px 10px!important;border:1px solid #71b9ff!important;border-radius:7px!important;background:#202d40!important;color:#e9f2ff!important;box-shadow:0 6px 20px #0007!important;font:12px system-ui!important}

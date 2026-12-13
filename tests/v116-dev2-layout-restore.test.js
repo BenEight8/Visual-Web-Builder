@@ -8,12 +8,11 @@ test('settings retain usable height even when the main VWB panel is near the top
  fn();assert.equal(card.style.height,'430px');assert.equal(card.style.top,'8px');assert.equal(content.style.minHeight,'0');
  ctx.innerHeight=200;ctx.document.documentElement.clientHeight=200;fn();assert.equal(card.style.height,'184px');assert.equal(card.style.overflowY,'auto');assert.equal(content.style.minHeight,'72px');
 });
-test('restore only creates a missing controller if no native DM tab is waiting',()=>{
- const session={restoreDmIntent:true,disposed:false,panel:{}},tasks=new Map();let id=0,opens=0;
- const groups=[{tabs:[{input:{viewType:'visualWebBuilderDev.detached'}}]}],ctx={extensionShuttingDown:false,restoreWebviewsOnReload:()=>true,vscode:{workspace:{isTrusted:true},window:{tabGroups:{all:groups}}},previewSessions:new Map([['x',session]]),idleDmSessions:new Set(),pendingDmRestores:new Map(),setTimeout:f=>{tasks.set(++id,f);return id;},clearTimeout:n=>tasks.delete(n),openDetachedController:async()=>{opens++;}};
- const schedule=vm.runInNewContext(section(read('src/extension/45-detached-mode.part.js'),'function scheduleMissingDmRestore(session){','async function restoreDetachedPanel')+'\nscheduleMissingDmRestore',ctx);
- function tick(){const [key,fn]=tasks.entries().next().value;tasks.delete(key);fn();}
- schedule(session);tick();assert.equal(opens,0);assert.equal(tasks.size,1);
- groups[0].tabs=[];tick();assert.equal(opens,1);
- session.restoreDmIntent=false;schedule(session);assert.equal(tasks.size,0);
+test('native DM restore never opens a missing controller after a delay',()=>{
+ const s=read('src/extension/45-detached-mode.part.js'),life=read('src/extension/10-lifecycle.part.js');
+ assert(!s.includes('function scheduleMissingDmRestore('));
+ assert(!life.includes('function scheduleNativePreviewBatch('));
+ const finish=section(s,'function finishDmRestore(','function restorePendingDmForPreview(');
+ assert(!finish.includes('.reveal('));
+ assert(finish.includes('openDetachedController(session,session.dmIdle||record.native,panel,record.layout)'));
 });

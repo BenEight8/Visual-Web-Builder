@@ -19,9 +19,9 @@ function setup(){
  const run=vm.runInNewContext(source.slice(a,b)+'\nresumePendingDmRestore',ctx);
  return {entry,panel,record,pending,sessions,calls,finishes,ctx,run};
 }
-test('missing background target is opened by exact saved path and bound to original DM',async()=>{
+test('dormant native target stays pending without opening a new panel',async()=>{
  const x=setup();await x.run(x.panel,x.record);
- assert.equal(x.calls.length,1);assert.equal(x.calls[0][0],x.entry);assert.equal(x.calls[0][2],true);assert.equal(x.finishes[0].entryHtml,x.entry);
+ assert.equal(x.calls.length,0);assert.equal(x.finishes.length,0);assert.equal(x.pending.size,1);
 });
 test('native serializer wins and never opens a duplicate',async()=>{
  const x=setup(),session={entryHtml:x.entry,panel:{},serverPort:123,previewShell:'shell',restoredFromSerializer:true};x.sessions.set('live',session);
@@ -29,7 +29,7 @@ test('native serializer wins and never opens a duplicate',async()=>{
 });
 test('a different active preview cannot become the restored DM target',async()=>{
  const x=setup();x.sessions.set('other',{entryHtml:'/project/about.php',panel:{},serverPort:123,previewShell:'shell',restoredFromSerializer:true});
- await x.run(x.panel,x.record);assert.equal(x.calls[0][0],x.entry);assert.equal(x.finishes[0].entryHtml,x.entry);
+ await x.run(x.panel,x.record);assert.equal(x.calls.length,0);assert.equal(x.finishes.length,0);assert.equal(x.pending.size,1);
 });
 test('cancelled or untrusted restore does not open anything',async()=>{
  const x=setup();x.pending.clear();await x.run(x.panel,x.record);assert.equal(x.calls.length,0);

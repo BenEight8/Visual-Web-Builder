@@ -54,14 +54,16 @@
     try{const u=new URL(currentPreviewAddress());const file=u.pathname.split('/').filter(Boolean).pop();if(file){try{return clean(decodeURIComponent(file));}catch(_){return clean(file);}}if(u.hostname)return clean(u.hostname);}catch(_){}
     return '';
   }
+  let dmCloseWithShift=false;
   function syncDmButtonLabel(){
     if(!dmStartButton)return;
-    const name=dmPageName(),label=NATIVE_DM?(name?'Rattacher VWB à '+name:'Rattacher VWB au site web'):(name?'Détacher VWB de '+name:'Détacher VWB du site web');
-    if(dmStartButton.getAttribute('aria-label')!==label){dmStartButton.setAttribute('aria-label',label);dmStartButton.setAttribute('title',label);}
+    const name=dmPageName(),label=NATIVE_DM?(dmCloseWithShift?'Rattacher et revenir à l’aperçu VWB associé':(name?'Rattacher VWB à '+name:'Rattacher VWB au site web')+' · Maj + clic : revenir à l’aperçu'):(name?'Détacher VWB de '+name:'Détacher VWB du site web');
+    if(dmStartButton.getAttribute('aria-label')!==label){dmStartButton.setAttribute('aria-label',label);dmStartButton.setAttribute('title',label);dmStartButton.setAttribute('data-vwb-action-tip',label);}
   }
+  if(NATIVE_DM&&dmStartButton){const setShift=shift=>{dmCloseWithShift=shift;syncDmButtonLabel();if(actionTipTarget===dmStartButton&&actionTooltip.classList.contains('show')){actionTooltip.textContent=dmStartButton.getAttribute('title');positionActionTooltip(dmStartButton);}};dmStartButton.addEventListener('pointerenter',e=>setShift(e.shiftKey));window.addEventListener('keydown',e=>{if(e.key==='Shift')setShift(true);},true);window.addEventListener('keyup',e=>{if(e.key==='Shift')setShift(false);},true);window.addEventListener('blur',()=>setShift(false));}
   if(dmStartButton)dmStartButton.addEventListener('click',function(e){
     if(!e.isTrusted||vwbUiHost.classList.contains('__vwb_dm_detached')||dmReplay)return;
-    hideActionTooltip();if(NATIVE_DM){window.parent.postMessage({__vwbNativeClose:true},'*');return;}window.parent.postMessage({__vwbHost:'dm-open-request'},'*');
+    hideActionTooltip();if(NATIVE_DM){window.parent.postMessage({__vwbNativeClose:true,revealPreview:e.shiftKey===true},'*');return;}window.parent.postMessage({__vwbHost:'dm-open-request'},'*');
   });
   let fabDrag=null;
   vwbFab.addEventListener('click',()=>{if(dmReplay&&STATE.hidden)showVwbAnimated();});

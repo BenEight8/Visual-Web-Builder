@@ -368,7 +368,7 @@
     const previewText=!NATIVE_DM&&selectionHasPreviewText();
     if(!INSPECT_ONLY&&!previewText)return;
     const banner=document.createElement('div');banner.className='full __vwb_read_mode';banner.innerHTML='<b>🌐 Snapshot externe · lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">Inspection DOM et styles calculés uniquement. Les contrôles ci-dessous sont informatifs et ne peuvent pas modifier le site.</div>';if(previewText)banner.textContent='Texte de rendu sans balise source directe · inspection seule.';if(!PHP_PREVIEW)fields.prepend(banner);
-    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(previewText&&(el.matches('[data-favorite-prop],.__vwb_favorite_btn,.__vwb_favorite_filter')||el.closest('.__vwb_favorite_sort')))return;if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
+    fields.querySelectorAll('input,select,textarea,button').forEach(function(el){if(el.matches('[data-favorite-prop],.__vwb_favorite_btn,.__vwb_favorite_filter')||el.closest('.__vwb_favorite_sort'))return;if(PHP_PREVIEW&&['__vwb_html_pick_body','__vwb_html_go_page','__vwb_advanced_pick_body'].includes(el.id))return;el.disabled=true;el.title=el.title||(PHP_PREVIEW?'PHP · HTML généré protégé':'Lecture seule · modification interdite sur un site externe');});
   }
   // Experimental, local inspector tools. No independent source mutation path.
   const vwbAccentChoices={blue:'#5aa2ff',violet:'#a78bfa',green:'#67d6a0',orange:'#fb923c',pink:'#f472b6',neutral:'#cbd5e1'};
@@ -528,32 +528,38 @@
       grip.addEventListener('pointerdown',function(e){
         if(e.button!==0||e.isPrimary===false)return;
         e.preventDefault();e.stopPropagation();
-        let hover=null,dragged=false,finished=false;
+        let hover=null,after=false,dragged=false,finished=false;
         const id=e.pointerId,startX=e.clientX,startY=e.clientY;
+        let ghost=null;
+        const dropClass='__vwb_favorite_drop_target',beforeClass='__vwb_favorite_drop_before',afterClass='__vwb_favorite_drop_after';
         function clear(){
-          fields.querySelectorAll('.__vwb_favorite_drop_target,.__vwb_favorite_dragging').forEach(function(el){el.classList.remove('__vwb_favorite_drop_target','__vwb_favorite_dragging');});
+          for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.remove(dropClass,beforeClass,afterClass,'__vwb_favorite_dragging');
+          ghost?.remove();ghost=null;
         }
         function move(event){
           if(event.pointerId!==id||finished)return;
           if(!dragged&&Math.hypot(event.clientX-startX,event.clientY-startY)<5)return;
-          dragged=true;lab.classList.add('__vwb_favorite_dragging');
-          const under=document.elementFromPoint(event.clientX,event.clientY);
-          const found=under&&under.closest?under.closest('label[data-favorite-row]'):null;
-          if(hover)hover.classList.remove('__vwb_favorite_drop_target');
-          hover=found&&fields.contains(found)&&found!==lab?found:null;
-          if(hover)hover.classList.add('__vwb_favorite_drop_target');
+          if(!dragged){dragged=true;lab.classList.add('__vwb_favorite_dragging');ghost=document.createElement('div');ghost.className='__vwb_favorite_drag_ghost';ghost.textContent=def[1]+' · '+prop;vwbUiMount.appendChild(ghost);}
+          const x=event.clientX,y=event.clientY;
+          ghost.style.left=Math.max(8,Math.min(innerWidth-ghost.offsetWidth-8,x+13))+'px';ghost.style.top=Math.max(8,Math.min(innerHeight-ghost.offsetHeight-8,y+13))+'px';
+          if(hover)hover.classList.remove(dropClass,beforeClass,afterClass);
+          const under=vwbUiMount.elementFromPoint?.(x,y);
+          const hit=under?.closest?.('label[data-favorite-row]');
+          const rows=Array.from(fields.querySelectorAll('label[data-favorite-row]:not(.__vwb_favorite_filtered)')).filter(row=>row!==lab);
+          hover=hit&&fields.contains(hit)&&hit!==lab?hit:rows.find(row=>{const r=row.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})||null;
+          if(hover){const r=hover.getBoundingClientRect();const sameRow=rows.some(row=>row!==hover&&Math.abs(row.getBoundingClientRect().top-r.top)<5);after=sameRow?x>r.left+r.width/2:y>r.top+r.height/2;hover.classList.add(dropClass,after?afterClass:beforeClass);}
         }
         function done(event,cancel){
           if(finished||event.pointerId!==id)return;finished=true;
-          grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',abort);
+          grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',abort);grip.removeEventListener('lostpointercapture',abort);
           window.removeEventListener('keydown',escape,true);clear();
           try{grip.releasePointerCapture(id);}catch(_){}
-          if(!cancel&&dragged&&hover){moveCssFavorite(prop,CSS_FAVORITES.indexOf(hover.dataset.favoriteRow));}
+          if(!cancel&&dragged&&hover){const from=CSS_FAVORITES.indexOf(prop),target=CSS_FAVORITES.indexOf(hover.dataset.favoriteRow);if(target>=0){const insertion=target+(after?1:0);moveCssFavorite(prop,insertion-(from<insertion?1:0));}}
         }
         function end(event){event.preventDefault();event.stopPropagation();done(event,false);}
         function abort(event){done(event,true);}
         function escape(event){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();done({pointerId:id},true);}}
-        grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',abort);
+        grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',abort);grip.addEventListener('lostpointercapture',abort);
         window.addEventListener('keydown',escape,true);
         try{grip.setPointerCapture(id);}catch(_){}
       });

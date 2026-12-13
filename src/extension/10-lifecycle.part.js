@@ -100,7 +100,6 @@ async function restoreFreshPreviewFiles(state){
 // Dormant VS Code tabs may not invoke their serializer until selected.
 const NATIVE_PREVIEW_KEY='visualWebBuilderDev.nativePreviewInventory.v1';
 const nativePreviewInventory=new Map();
-let nativePreviewBatch=null,nativePreviewBatchTimer=null;
 const nativeRestoreCancelled=new Set();
 function saveNativePreviewInventory(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!extensionContext?.workspaceState)return;
@@ -110,6 +109,7 @@ function rememberNativePreview(session){
   if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!session?.panel||session.disposed)return;
   const entry=restorableEntry(session.entryHtml);if(!entry)return;
   const key=previewFileKey(entry);
+  nativeRestoreCancelled.delete(key);
   nativePreviewInventory.set(key,{entry,title:String(session.panel.title||path.basename(entry)).slice(0,240)});
   void saveNativePreviewInventory();
 }
@@ -120,7 +120,8 @@ function forgetNativePreview(session){
 }
 function nativePreviewFiles(){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return [];
-  return [...nativePreviewInventory.values()].filter(row=>!nativeRestoreCancelled.has(previewFileKey(row.entry))&&restorableFile(row.entry));
+  const labels=new Set((vscode.window.tabGroups?.all||[]).flatMap(g=>(g.tabs||[]).filter(t=>t.input?.viewType==='visualWebBuilderDev.preview').map(t=>t.label)));
+  return [...nativePreviewInventory.values()].filter(row=>labels.has(row.title)&&!nativeRestoreCancelled.has(previewFileKey(row.entry))&&restorableFile(row.entry));
 }
 function beginNativePreviewInventory(context){
   if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||!context?.workspaceState)return;
@@ -143,36 +144,9 @@ function beginNativePreviewInventory(context){
   });
   if(subscription)context.subscriptions.push(subscription);
 }
-// Restore the entire inventory before reconnecting detached controllers.
-// Native serializers keep their original panels whenever available. Dormant
-// panels are recovered by exact path using the same deduplication map.
-function restoreNativePreviewBatch(){
-  if(nativePreviewBatch)return nativePreviewBatch;
-  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted||extensionShuttingDown)return Promise.resolve();
-  const work=(async()=>{
-    const rows=new Map(nativePreviewFiles().map(row=>[previewFileKey(row.entry),row]));
-    for(const record of pendingDmRestores.values())if(restorableFile(record.entry))rows.set(previewFileKey(record.entry),{entry:record.entry});
-    for(const [key,row] of rows){
-      if(extensionShuttingDown||!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)break;
-      if(nativeRestoreCancelled.has(key))continue;
-      try{
-        const pending=previewOpeningByFile.get(key);if(pending)await pending;
-        if(nativeRestoreCancelled.has(key)||extensionShuttingDown)continue;
-        if([...previewSessions.values()].some(s=>!s.disposed&&s.panel&&s.serverPort&&s.previewShell&&previewFileKey(s.entryHtml)===key))continue;
-        const column=preferredPreviewColumn(null,null,true)??vscode.window.tabGroups?.activeTabGroup?.viewColumn??vscode.ViewColumn.Active;
-        await openPreviewForUri(vscode.Uri.file(row.entry),{viewColumn:column,preserveFocus:true},true);
-      }catch(error){console.warn('VWB · restauration de '+row.entry+' : '+String(error?.message||error));}
-    }
-  })();
-  nativePreviewBatch=work;
-  void work.finally(()=>{if(nativePreviewBatch===work)nativePreviewBatch=null;for(const [panel,record] of pendingDmRestores)if(!extensionShuttingDown)void resumePendingDmRestore(panel,record);});
-  return work;
-}
-function scheduleNativePreviewBatch(context){
-  if(!restoreWebviewsOnReload()||!vscode.workspace.isTrusted)return;
-  nativePreviewBatchTimer=setTimeout(()=>{nativePreviewBatchTimer=null;void restoreNativePreviewBatch();},800);
-  context.subscriptions.push({dispose(){if(nativePreviewBatchTimer!=null)clearTimeout(nativePreviewBatchTimer);nativePreviewBatchTimer=null;}});
-}
+// Native VS Code tabs own their placement and visibility. Do not synthesize
+// panels or reveal dormant tabs during activation; the serializers are the
+// only restoration entry points. The inventory is metadata for the DM chooser.
 function activate(context) {
   extensionContext = context;
   beginNativePreviewInventory(context);
@@ -253,7 +227,6 @@ function activate(context) {
 
   context.subscriptions.push(...disposables);
   beginFreshPreviewRestore(context);
-  scheduleNativePreviewBatch(context);
 }
 
 async function reloadPreviewSafely(){
