@@ -1161,6 +1161,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
 <div id="vwb-connection-status" role="status" aria-live="polite">VWB · extension déconnectée. Si l’aperçu ne revient pas, recharge la fenêtre VS Code.</div>
 <script nonce="${nonce}">(()=>{
   let f=document.getElementById('vwb-frame');
+  let previewHostVisible=!document.hidden;
+  function relayPreviewVisibility(frame,visible){try{frame?.contentWindow.postMessage({__vwbHostCommand:'preview-visibility',visible:!!visible},'*');}catch(_){}}
   let pendingFrame=null,pendingLoaded=false,pendingReady=false,pendingTimer=null,swapTimer=null,pendingScroll=null,pendingTitle=null,pendingPageUrl=null;
   // Le focus d'une iframe détruite ne suit pas automatiquement son remplacement.
   let pendingKeyboardFocus=false,keyboardReloadFromHost=false,pendingAddressNavigation=false;
@@ -1418,6 +1420,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       retiredFrameSource=retiredWindow;retiredFrameUntil=Date.now()+1200;
       next.id='vwb-frame';next.style.zIndex='0';
       f=next;pendingFrame=null;pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingAddressNavigation=false;
+      relayPreviewVisibility(f,previewHostVisible&&!document.hidden);
       if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
       opacityHoverPoint=handoffOpacityPoint;
       if(handoffOpacityPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:handoffOpacityPoint},'*');}catch(_){}}
@@ -1564,6 +1567,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(e.data?.command==='native-hover-exit'){if(hoverWatchActive&&e.data.id===hoverWatchId)clearChildHover();return;}
+    if(e.data?.command==='preview-visibility'){if(!isTrustedHostMessage(e)||typeof e.data.visible!=='boolean')return;previewHostVisible=e.data.visible;relayPreviewVisibility(f,previewHostVisible&&!document.hidden);if(pendingFrame)relayPreviewVisibility(pendingFrame,false);return;}
     if(e.data?.command==='clear-page-hover'){clearChildHover();return;}
     if(e.data?.command==='safePreviewReload'){
       queueKeyboardReload(false);return;
@@ -1595,11 +1599,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if((d.__vwbHost==='dm-boot-request'||d.__vwbHost==='ready'&&d.dmBootPending===true)&&e.origin===new URL(initialUrl).origin&&validDockToken(d.dockToken)){syncPreviewDmBoot(fromPending?pendingFrame:f,d.dockToken);if(d.__vwbHost==='dm-boot-request')return;}
     if(d.__vwbHost==='opacity-boot-request'&&validDockToken(d.dockToken)){
       const frame=fromPending?pendingFrame:f;
+      relayPreviewVisibility(frame,!fromPending&&previewHostVisible&&!document.hidden);
       try{frame.contentWindow.postMessage({__vwbHostCommand:'opacity-boot-state',dockToken:d.dockToken,point:pointerOutsideFrame?null:opacityHoverPoint},'*');}catch(_){}return;
     }
     if(fromPending){
       if(d.__vwbHost==='page-title'&&typeof d.title==='string'){if(pendingAddressNavigation&&Number(d.httpStatus)>=400){const status=Number(d.httpStatus);cancelSeamlessReload(false);try{f.contentWindow.postMessage({__vwbHostCommand:'address-http-error',status},'*');}catch(_){}return;}pendingTitle=d.title;pendingPageUrl=validPageUrl(d.url);return;}
-      if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
+      if(d.__vwbHost==='ready'){relayPreviewVisibility(pendingFrame,false);pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
     if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
@@ -1863,6 +1868,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   });
 
   panel.onDidChangeViewState(event => {
+    void panel.webview.postMessage({command:'preview-visibility',visible:event.webviewPanel.visible});
     if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();}
     else {if(!event.webviewPanel.visible)dmLaunch.cancel();nativeHoverMonitor.dispose();void panel.webview.postMessage({command:'clear-page-hover'});}
   });
@@ -7677,19 +7683,21 @@ function clientScript(config = {}) {
     '<div id="__vwb_footer"><div class="__vwb_footer_controls"><label><span>État</span><select id="__vwb_pseudo"><option value="">Normal</option><option>:hover</option><option>:focus</option><option>:focus-visible</option><option>:active</option><option>:disabled</option><option>::before</option><option>::after</option></select></label><label><span>Breakpoint</span><select id="__vwb_media"><option value="">Tous</option><option value="(max-width: 480px)">≤480</option><option value="(max-width: 768px)">≤768</option><option value="(max-width: 1024px)">≤1024</option><option value="(min-width: 1025px)">≥1025</option></select></label></div></div></div>';
   vwbUiMount.appendChild(root);
   const updateStatusButton=root.querySelector('#__vwb_update');
+  const rawUpdateBuild=/(?:^|-)pre-(?:dev|public)(?:[.-]|$)/i.test(String(CONFIG.extensionVersion||''));
+  if(rawUpdateBuild){const reason='Update Center indisponible sur les versions PRE-DEV et PRE-PUBLIC';updateStatusButton.disabled=true;updateStatusButton.setAttribute('aria-disabled','true');updateStatusButton.classList.add('vwb-update-raw-disabled');updateStatusButton.setAttribute('data-vwb-action-tip',reason);updateStatusButton.removeAttribute('title');updateStatusButton.setAttribute('aria-label',reason);}
   const settingsButton=root.querySelector('#__vwb_settings');let settingsPopupOpen=false;
   window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbSettingsPopupOpen!==true||typeof e.data.open!=='boolean')return;settingsPopupOpen=e.data.open;settingsButton.setAttribute('aria-expanded',String(settingsPopupOpen));});
   function dismissSettingsPopup(){if(!settingsPopupOpen)return;settingsPopupOpen=false;settingsButton.setAttribute('aria-expanded','false');if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettingsDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-dismiss'},'*');}
   document.addEventListener('pointerdown',e=>{if(e.isTrusted&&settingsPopupOpen&&!vwbEventInside(e,settingsButton))dismissSettingsPopup();},true);
   document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&settingsPopupOpen){dismissSettingsPopup();e.preventDefault();e.stopImmediatePropagation();}},true);
   settingsButton.addEventListener('click',e=>{if(!e.isTrusted)return;e.preventDefault();e.stopPropagation();if(settingsPopupOpen){dismissSettingsPopup();return;}const b=settingsButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettings:true,anchor},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-request',anchor},'*');});
-  window.addEventListener('message',function(event){if(event.source!==window.parent||event.data?.__vwbUpdateStatus!==true||typeof event.data.available!=='boolean')return;const available=event.data.available;const stage=available&&['install','reload'].includes(event.data.stage)?event.data.stage:available?'download':'none';if(updateStatusButton.dataset.vwbUpdateStage===stage)return;updateStatusButton.dataset.vwbUpdateStage=stage;updateStatusButton.classList.toggle('vwb-update-available',available);updateStatusButton.classList.toggle('vwb-update-ready',stage==='install'||stage==='reload');const label=stage==='install'?'Mises à jour VWB · Prête à installer':stage==='reload'?'Mises à jour VWB · Recharger VS Code':stage==='download'?'Mises à jour VWB · Disponible au téléchargement':'Mises à jour VWB';updateStatusButton.setAttribute('data-vwb-action-tip',label);updateStatusButton.setAttribute('aria-label',label);});
+  window.addEventListener('message',function(event){if(rawUpdateBuild||event.source!==window.parent||event.data?.__vwbUpdateStatus!==true||typeof event.data.available!=='boolean')return;const available=event.data.available;const stage=available&&['install','reload'].includes(event.data.stage)?event.data.stage:available?'download':'none';if(updateStatusButton.dataset.vwbUpdateStage===stage)return;updateStatusButton.dataset.vwbUpdateStage=stage;updateStatusButton.classList.toggle('vwb-update-available',available);updateStatusButton.classList.toggle('vwb-update-ready',stage==='install'||stage==='reload');const label=stage==='install'?'Mises à jour VWB · Prête à installer':stage==='reload'?'Mises à jour VWB · Recharger VS Code':stage==='download'?'Mises à jour VWB · Disponible au téléchargement':'Mises à jour VWB';updateStatusButton.setAttribute('data-vwb-action-tip',label);updateStatusButton.setAttribute('aria-label',label);});
   let updatePopupOpen=false;
   window.addEventListener('message',e=>{if(e.source===window.parent&&e.data?.__vwbUpdatePopupOpen===true&&typeof e.data.open==='boolean')updatePopupOpen=e.data.open;});
   function dismissUpdatePopup(){if(!updatePopupOpen)return;updatePopupOpen=false;if(NATIVE_DM)window.parent.postMessage({__vwbNativeUpdateDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'update-dismiss'},'*');}
   document.addEventListener('pointerdown',e=>{if(e.isTrusted&&updatePopupOpen&&!vwbEventInside(e,updateStatusButton))dismissUpdatePopup();},true);
   document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&updatePopupOpen){dismissUpdatePopup();e.preventDefault();e.stopImmediatePropagation();}},true);
-  updateStatusButton.addEventListener('click',function(event){if(!event.isTrusted)return;event.preventDefault();event.stopPropagation();if(updatePopupOpen){dismissUpdatePopup();return;}const b=updateStatusButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true,anchor},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request',anchor},'*');}});
+  updateStatusButton.addEventListener('click',function(event){if(rawUpdateBuild||!event.isTrusted)return;event.preventDefault();event.stopPropagation();if(updatePopupOpen){dismissUpdatePopup();return;}const b=updateStatusButton.getBoundingClientRect(),p=root.getBoundingClientRect(),anchor={left:b.left,right:b.right,top:b.top,bottom:b.bottom,panelTop:p.top,panelBottom:p.bottom};if(NATIVE_DM){window.parent.postMessage({__vwbNativeUpdate:true,anchor},'*');}else if(window.parent!==window){window.parent.postMessage({__vwbHost:'update-request',anchor},'*');}});
   // Mode de sécurité : l'interface existante reste montée et conserve son état.
   // L'écran explicatif est le seul élément interactif du shell en aperçu étroit.
   const narrowGuard=document.createElement('section');
@@ -7741,7 +7749,7 @@ function clientScript(config = {}) {
   const DOCK_URL_FULL_WIDTH=460,DOCK_URL_MIN_WIDTH=350,DOCK_URL_COMPACT_WIDTH=43;
   const DOCK_LAYOUT_GAP=10,DOCK_STACK_GAP=8;
   const oldUrlWidth=Number(zoomStored('__vwb_url_width_v1','540'));
-  const normalizeUrlWidth=value=>Math.max(DOCK_URL_FULL_WIDTH,Math.min(10000,Math.round(Number(value)||DOCK_URL_FULL_WIDTH)));
+  const normalizeUrlWidth=value=>Math.max(DOCK_URL_MIN_WIDTH,Math.min(10000,Math.round(Number(value)||DOCK_URL_FULL_WIDTH)));
   let urlPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_width_v2',String(oldUrlWidth>540?oldUrlWidth:DOCK_URL_FULL_WIDTH)));
   let urlTopPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_top_width_v1',String(urlPreferredWidth)));
   let dockSafetyCompact=false,dockSafetyInitialized=false,dockStacked=false,dockSide=false,dockLayoutInitialized=false;
@@ -7752,7 +7760,7 @@ function clientScript(config = {}) {
   urlDock.style.setProperty('--vwb-url-preferred',urlPreferredWidth+'px');
   let urlDrag=null;
   function urlResizeLimit(){return parseFloat(urlDock.style.getPropertyValue('--vwb-url-available'))||DOCK_URL_FULL_WIDTH;}
-  function resizeUrlBy(value){const max=urlResizeLimit();if(max>=DOCK_URL_FULL_WIDTH)setUrlPreferredWidth(Math.min(max,value));}
+  function resizeUrlBy(value){const max=urlResizeLimit();if(max>=DOCK_URL_MIN_WIDTH)setUrlPreferredWidth(Math.min(max,value));}
   urlGrip.addEventListener('pointerdown',function(e){if(e.button!==0||effectiveUrlCompact()||dockMove||dockSwapMotion)return;e.preventDefault();e.stopPropagation();hideActionTooltip();urlDrag={id:e.pointerId,x:e.clientX,width:urlDock.getBoundingClientRect().width,direction:urlRightAnchored()?-1:1,top:independentUrlTop()};urlDock.classList.add('__vwb_url_dragging');if(!dmReplay)urlGrip.setPointerCapture(e.pointerId);});
   urlGrip.addEventListener('pointermove',function(e){if(!urlDrag||urlDrag.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();if(urlDrag.top!==independentUrlTop()){endUrlDrag();return;}resizeUrlBy(urlDrag.width+(e.clientX-urlDrag.x)*urlDrag.direction);});
   function endUrlDrag(){const drag=urlDrag;urlDrag=null;urlDock.classList.remove('__vwb_url_dragging');try{if(drag&&urlGrip.hasPointerCapture(drag.id))urlGrip.releasePointerCapture(drag.id);}catch(_){}}
@@ -7831,11 +7839,13 @@ function clientScript(config = {}) {
     return Math.min(max,side==='top'?inset:Math.max(7,innerHeight-inset-height));
   }
   function dockPanelRect(){return root.isConnected&&root.style.display!=='none'&&!STATE.hidden?root.getBoundingClientRect():null;}
-  function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}}
-  function animateDockFrom(dock,before){
+  function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}queueMicrotask(syncOpacityTargetOrder);}
+  function animateDockFrom(dock,before,automatic=false){
     dockLayoutMotions.get(dock)?.cancel();const after=dock.getBoundingClientRect();const dx=before.left-after.left,dy=before.top-after.top;
-    if(Math.abs(dx)+Math.abs(dy)<1||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
-    const motion=dock.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],{duration:280,easing:'cubic-bezier(.22,.8,.25,1)'});dockLayoutMotions.set(dock,motion);
+    if(![dx,dy,before.width,before.height,after.width,after.height].every(Number.isFinite)||Math.hypot(dx,dy)<(automatic?DOCK_AUTO_MIN_DISTANCE:1)||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
+    if(automatic&&(dockLayoutQuiet()||before.width<20||before.height<10||after.width<20||after.height<10||before.right<0||before.bottom<0||before.left>innerWidth||before.top>innerHeight))return;
+    const motion=dock.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],{duration:automatic?240:280,easing:'cubic-bezier(.22,.8,.25,1)'});motion.__vwbAutomatic=automatic;dockLayoutMotions.set(dock,motion);
+    return motion;
   }
   // DEV.14: identical rectangular hit testing for free and occupied slots.
   // The pointer only moves the bar; the bar itself determines the drop.
@@ -8152,6 +8162,39 @@ function clientScript(config = {}) {
   // DEV.20 : suivre le pointeur sans inertie pendant le redimensionnement
   // manuel du panneau, mais animer les changements de mode et de largeur.
   let dockMeasuredViewport=-1,dockMeasuredUsable=-1,dockSnapTimer=0;
+  // Automatic layout animation requires a trustworthy, settled source rect.
+  // Hidden webviews and their preloaded iframes can briefly report zero or
+  // tiny dimensions. They must never seed a visible FLIP animation.
+  let dockPreviewVisible=true,dockLayoutQuietUntil=performance.now()+240;
+  let dockGeometrySample=null,dockGeometryStableSince=0,dockAutoMotionAt=-Infinity;
+  const DOCK_LAYOUT_SETTLE_MS=160,DOCK_LAYOUT_EPSILON=4,DOCK_AUTO_MIN_DISTANCE=12,DOCK_AUTO_COOLDOWN=320;
+  function dockLayoutQuiet(){return !dockPreviewVisible||document.hidden||performance.now()<dockLayoutQuietUntil||vwbUiHost.classList.contains('__vwb_booting');}
+  function quietDockLayout(ms=240){
+    dockLayoutQuietUntil=Math.max(dockLayoutQuietUntil,performance.now()+ms);
+    dockGeometrySample=null;dockGeometryStableSince=0;
+    for(const d of [zoomDock,urlDock]){
+      const motion=dockLayoutMotions.get(d);if(motion?.__vwbAutomatic)motion.cancel();
+      cancelDockSafetyAnimation(d);
+    }
+    vwbUiHost.classList.add('__vwb_dock_geometry_quiet');
+  }
+  function sampleDockLayout(rect,viewport){
+    const now=performance.now(),valid=viewport>=80&&innerHeight>=80&&(!rect||rect.width>=40&&rect.height>=1&&Number.isFinite(rect.left)&&Number.isFinite(rect.top));
+    if(!valid){quietDockLayout();return false;}
+    const current=[viewport,innerHeight,rect?.left??0,rect?.top??0,rect?.width??0,rect?.height??0];
+    const previous=dockGeometrySample;
+    const stable=previous&&now-dockGeometryStableSince>=DOCK_LAYOUT_SETTLE_MS;
+    const significant=previous&&current.some((v,i)=>Math.abs(v-previous[i])>DOCK_LAYOUT_EPSILON);
+    if(!previous||significant){dockGeometrySample=current;dockGeometryStableSince=now;}
+    if(dockLayoutQuiet())return false;
+    vwbUiHost.classList.remove('__vwb_dock_geometry_quiet');
+    return !!stable&&now-dockAutoMotionAt>=DOCK_AUTO_COOLDOWN;
+  }
+  function setDockPreviewVisibility(visible){
+    if(dockPreviewVisible===visible)return;
+    dockPreviewVisible=visible;quietDockLayout();
+    if(visible){queueDockGeometry();followZoomDock(420);}
+  }
   function clearResponsiveDockSnap(){
     clearTimeout(dockSnapTimer);dockSnapTimer=0;
     zoomDock.classList.remove('__vwb_layout_snap');urlDock.classList.remove('__vwb_layout_snap');
@@ -8355,7 +8398,7 @@ function clientScript(config = {}) {
   // Quatre dispositions : alignées sur le panneau, côtés inférieurs libres,
   // empilées, ou compactes de sécurité. Conserver les préférences manuelles
   // et une hystérésis pour éviter les changements en boucle.
-  function updateDockResponsiveState(left,right){
+  function updateDockResponsiveState(left,right,animateAutomatic=false){
     const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
     const decision=(${vwbDockLayoutDecision.toString()})(viewport,left,right,zoomCompact,urlCompact,dockSafetyCompact,dockStacked,dockSide,dockLayoutInitialized);
     const {usable,side:nextSide,safety:nextSafety}=decision;
@@ -8370,7 +8413,7 @@ function clientScript(config = {}) {
       urlDock.classList.toggle('compact',effectiveUrlCompact());
       zoomDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
       urlDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
-      if(animate){animateDockSafety(zoomDock,nextSafety);animateDockSafety(urlDock,nextSafety);}
+      if(animate&&animateAutomatic){animateDockSafety(zoomDock,nextSafety);animateDockSafety(urlDock,nextSafety);}else if(animate){cancelDockSafetyAnimation(zoomDock);cancelDockSafetyAnimation(urlDock);}
     }
     // Le seuil côte à côte tient compte de l'état réellement désiré : une
     // barre compactée MANUELLEMENT libère de la place pour l'autre.
@@ -8795,8 +8838,11 @@ function clientScript(config = {}) {
     const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
     const left=rect?Math.max(8,Math.round(rect.left)):12;
     const right=rect?Math.max(8,Math.round(viewport-rect.right)):12;
-    const previousRects=dockLayoutInitialized?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
-    const layout=updateDockResponsiveState(left,right);
+    // Do not overwrite remembered geometry with a collapsed hidden iframe.
+    if(viewport<80||innerHeight<80||visible&&(!rect||rect.width<40||rect.height<1)){quietDockLayout();return;}
+    const animateAutomatic=sampleDockLayout(rect,viewport);
+    const previousRects=dockLayoutInitialized&&animateAutomatic?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
+    const layout=updateDockResponsiveState(left,right,animateAutomatic);
     if(rect){
       // Reserve the fixed top lanes and any attached rows ABOVE the panel,
       // not the lower side lanes. This is a geometric budget, independent
@@ -8842,9 +8888,11 @@ function clientScript(config = {}) {
     // CSS width transitions handle both manual and automatic compact states.
     const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
     if((!NATIVE_DM&&layout.changedPlacement||dmSlide)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      let animated=false;
       [zoomDock,urlDock].forEach((dock,i)=>{
-        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>1))animateDockFrom(dock,previousRects[i]);
+        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>=DOCK_AUTO_MIN_DISTANCE))animated=!!animateDockFrom(dock,previousRects[i],true)||animated;
       });
+      if(animated)dockAutoMotionAt=performance.now();
     }
     syncPageZoomStyles();
   }
@@ -8894,6 +8942,12 @@ function clientScript(config = {}) {
     zoomResizeObserver.observe(root);
   }
   addEventListener('resize',queueDockGeometry,{passive:true});
+  document.addEventListener('visibilitychange',()=>{quietDockLayout();if(!document.hidden){queueDockGeometry();followZoomDock(420);}});
+  window.addEventListener('pageshow',()=>{quietDockLayout();queueDockGeometry();followZoomDock(420);});
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent||e.data?.__vwbHostCommand!=='preview-visibility'||typeof e.data.visible!=='boolean')return;
+    setDockPreviewVisibility(e.data.visible);
+  });
   if(window.visualViewport)window.visualViewport.addEventListener('resize',queueDockGeometry,{passive:true});
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerdown',function(){followZoomDock(1600);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointermove',function(){if(STATE.menuResizing)followZoomDock(300);},true);
@@ -9092,7 +9146,7 @@ function clientScript(config = {}) {
   opacityPanel.setAttribute('role','group');
   opacityPanel.setAttribute('aria-label','Opacité des interfaces VWB');
   opacityPanel.innerHTML='<div class="vwb-opacity-head"><strong>Opacité des interfaces</strong><strong id="__vwb_opacity_value" aria-hidden="true">100 %</strong></div>'+
-    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target" role="group" aria-label="Interface à régler" hidden><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="zoom">Zoom</button></div>'+
+    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target-slide" aria-hidden="true" inert><div class="vwb-opacity-target" role="group" aria-label="Interface à régler"><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="zoom">Zoom</button></div></div>'+
     '<input id="__vwb_opacity_range" type="range" min="10" max="100" step="1" value="100" aria-label="Opacité de VWB, réglable de 10 à 100 % par pas de 1 %">'+
     '<div class="vwb-opacity-marks" aria-hidden="true">'+
       '<button type="button" class="edge-start" data-value="10" style="left:0%" aria-label="Régler l’opacité à 10 %">10</button>'+
@@ -9194,6 +9248,85 @@ function clientScript(config = {}) {
   const opacityModeButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-mode]'));
   const opacityTargetButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-target]'));
   const opacityTargetGroup=opacityPanel.querySelector('.vwb-opacity-target');
+  const opacityTargetSlide=opacityPanel.querySelector('.vwb-opacity-target-slide');
+  const opacityModeGroup=opacityPanel.querySelector('.vwb-opacity-mode');
+  let opacityTargetOrder='';
+  function syncOpacityTargetOrder(){
+    const u=dockVertical.get(urlDock),z=dockVertical.get(zoomDock);
+    // A dock still attached below keeps its usual side: URL left, Zoom right.
+    // The upper corners determine order only when BOTH docks are above.
+    // VWB always stays in the middle.
+    const left=u==='top-right'&&z==='top-left'?'zoom':'url';
+    const order=[left,'panel',left==='url'?'zoom':'url'];
+    if(opacityTargetOrder===order.join(','))return;
+    opacityTargetOrder=order.join(',');
+    for(const key of order)opacityTargetGroup.appendChild(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key));
+  }
+  const opacityPreviewFrames=new Map();
+  for(const [key,element] of [['panel',root.querySelector('#__vwb_shell')||root],['url',urlDock],['zoom',zoomDock]]){
+    const frame=document.createElement('div');frame.className='vwb-opacity-target-frame';frame.setAttribute('aria-hidden','true');
+    const arrow=document.createElement('div');arrow.className='vwb-opacity-target-arrow';arrow.setAttribute('aria-hidden','true');
+    arrow.innerHTML='<svg fill="none" xmlns="http://www.w3.org/2000/svg"><path class="vwb-opacity-arrow-shadow"/><path class="vwb-opacity-arrow-line"/><path class="vwb-opacity-arrow-head"/></svg>';
+    vwbUiMount.insertBefore(frame,opacityPanel);vwbUiMount.insertBefore(arrow,opacityPanel);opacityPreviewFrames.set(key,{element,frame,arrow});
+  }
+  function positionOpacityArrow(arrow,target,key){
+    const p=opacityPanel.getBoundingClientRect();
+    const source=(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key)?.getBoundingClientRect())||p;
+    const sx=source.left+source.width/2,sy=source.top+source.height/2,tx=target.left+target.width/2,ty=target.top+target.height/2;
+    const dx=tx-sx,dy=ty-sy;
+    if(Math.hypot(dx,dy)<1){arrow.classList.remove('show');return;}
+    // Intersect the actual ray with the popup perimeter and target perimeter.
+    const exit=Math.min(dx>0?(p.right-sx)/dx:dx<0?(p.left-sx)/dx:Infinity,dy>0?(p.bottom-sy)/dy:dy<0?(p.top-sy)/dy:Infinity);
+    const enter=1-Math.min(dx?target.width/2/Math.abs(dx):Infinity,dy?target.height/2/Math.abs(dy):Infinity);
+    if(exit>=enter){arrow.classList.remove('show');return;}
+    const x1=sx+dx*exit,y1=sy+dy*exit,x2=sx+dx*enter,y2=sy+dy*enter;
+    const len=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/len,uy=(y2-y1)/len;
+    const tip=Math.min(13,len*.45),half=Math.min(6,tip*.48),hx=x2-ux*tip,hy=y2-uy*tip;
+    const line='M'+x1+' '+y1+' L'+x2+' '+y2;
+    arrow.querySelector('.vwb-opacity-arrow-shadow').setAttribute('d',line);
+    arrow.querySelector('.vwb-opacity-arrow-line').setAttribute('d',line);
+    arrow.querySelector('.vwb-opacity-arrow-head').setAttribute('d','M'+x2+' '+y2+' L'+(hx-uy*half)+' '+(hy+ux*half)+' L'+(hx+uy*half)+' '+(hy-ux*half)+' Z');
+    arrow.dataset.side=Math.abs(x1-p.left)<1?'left':Math.abs(x1-p.right)<1?'right':Math.abs(y1-p.top)<1?'top':'bottom';
+  }
+  let opacityPreviewKeys=[],opacityPreviewRaf=0;
+  function paintOpacityPreview(){
+    opacityPreviewRaf=0;
+    for(const [key,{element,frame,arrow}] of opacityPreviewFrames){
+      const r=element.getBoundingClientRect(),cs=getComputedStyle(element);
+      const show=opacityPanel.classList.contains('open')&&opacityPreviewKeys.includes(key)&&r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none';
+      frame.classList.toggle('show',show);
+      // A single arrow for an individual target. In Ensemble, three
+      // outlines are clearer than several overlapping arrows.
+      const showArrow=show&&opacityPreviewKeys.length===1;
+      arrow.classList.toggle('show',showArrow);
+      if(show){frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';frame.style.borderRadius=cs.borderRadius;}
+      if(showArrow)positionOpacityArrow(arrow,r,key);
+    }
+    if(opacityPreviewKeys.length&&opacityPanel.classList.contains('open'))opacityPreviewRaf=requestAnimationFrame(paintOpacityPreview);
+  }
+  function showOpacityPreview(keys){
+    opacityPreviewKeys=keys;if(opacityPreviewRaf)cancelAnimationFrame(opacityPreviewRaf);paintOpacityPreview();
+  }
+  // Layout animations can generate pointerenter under a stationary mouse.
+  // After changing mode, require a real pointer displacement before highlighting.
+  let opacityPreviewBlockedAt=null;
+  function allowOpacityPreview(e){
+    if(!opacityPreviewBlockedAt)return true;
+    if(e.type==='pointermove'&&(Math.abs(e.clientX-opacityPreviewBlockedAt.x)>1||Math.abs(e.clientY-opacityPreviewBlockedAt.y)>1)){opacityPreviewBlockedAt=null;return true;}
+    return false;
+  }
+  function previewActiveOpacity(e){if(allowOpacityPreview(e))showOpacityPreview(opacityProfile.mode==='common'?['panel','url','zoom']:[opacityTarget]);}
+  for(const button of opacityTargetButtons){
+    const preview=e=>{if(allowOpacityPreview(e)&&opacityProfile.mode==='separate')showOpacityPreview([button.dataset.opacityTarget]);};
+    button.addEventListener('pointerenter',preview);
+    button.addEventListener('pointermove',preview);
+    button.addEventListener('pointerleave',()=>showOpacityPreview([]));
+  }
+  opacityTrack.addEventListener('pointerenter',previewActiveOpacity);
+  opacityTrack.addEventListener('pointermove',previewActiveOpacity);
+  opacityTrack.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
+  opacityPanel.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
+  window.addEventListener('blur',()=>showOpacityPreview([]));
   function activeOpacityValue(){return opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[opacityTarget];}
   let uiOpacityPercent=activeOpacityValue();
   const opacityHoverToggle=opacityPanel.querySelector('#__vwb_opacity_hover');
@@ -9306,6 +9439,47 @@ function clientScript(config = {}) {
     for(const node of [root,zoomDock,urlDock])node.addEventListener('transitionend',queueOpacityOwners);
     queueOpacityOwners();
   }
+  // A native checkbox retains keyboard/label accessibility, while pointer
+  // capture lets the thumb travel in either direction without committing early.
+  let hoverSwitchDrag=null,hoverSwitchSuppressClick=false,hoverSwitchClickTimer=0;
+  function paintHoverSwitch(progress){
+    const p=Math.max(0,Math.min(1,progress));hoverSwitchDrag.progress=p;
+    opacityHoverToggle.classList.add('vwb-hover-switch-drag');
+    opacityHoverToggle.style.setProperty('--vwb-hover-thumb-x',(p*14)+'px');
+    opacityHoverToggle.style.setProperty('--vwb-hover-switch-bg','rgb('+Math.round(52+4*p)+','+Math.round(62+48*p)+','+Math.round(76+95*p)+')');
+    opacityHoverToggle.style.setProperty('--vwb-hover-switch-border','rgb('+Math.round(97+21*p)+','+Math.round(112+69*p)+','+Math.round(137+118*p)+')');
+  }
+  opacityHoverToggle.addEventListener('pointerdown',e=>{
+    if(e.button!==0||hoverSwitchDrag)return;
+    hoverSwitchDrag={id:e.pointerId,x:e.clientX,initial:opacityHoverToggle.checked,progress:opacityHoverToggle.checked?1:0,moved:false};
+    try{opacityHoverToggle.setPointerCapture(e.pointerId);}catch(_){}
+  });
+  opacityHoverToggle.addEventListener('pointermove',e=>{
+    const d=hoverSwitchDrag;if(!d||d.id!==e.pointerId)return;
+    if(!d.moved&&Math.abs(e.clientX-d.x)<2)return;
+    d.moved=true;const r=opacityHoverToggle.getBoundingClientRect();
+    paintHoverSwitch((e.clientX-r.left-9)/Math.max(1,r.width-18));
+  });
+  function finishHoverSwitch(e,cancel=false){
+    const d=hoverSwitchDrag;if(!d||e&&e.pointerId!==d.id)return;
+    hoverSwitchDrag=null;
+    const next=cancel?d.initial:d.moved?d.progress>=.5:!d.initial;
+    if(d.moved){
+      // Commit only on release; suppress the native click generated by this
+      // pointer sequence so it cannot invert the just-committed checkbox.
+      hoverSwitchSuppressClick=true;clearTimeout(hoverSwitchClickTimer);
+      hoverSwitchClickTimer=setTimeout(()=>{hoverSwitchSuppressClick=false;},0);
+      if(!cancel&&opacityHoverToggle.checked!==next){opacityHoverToggle.checked=next;opacityHoverToggle.dispatchEvent(new Event('change',{bubbles:true}));}
+    }
+    opacityHoverToggle.classList.remove('vwb-hover-switch-drag');
+    opacityHoverToggle.style.removeProperty('--vwb-hover-thumb-x');opacityHoverToggle.style.removeProperty('--vwb-hover-switch-bg');opacityHoverToggle.style.removeProperty('--vwb-hover-switch-border');
+    try{if(opacityHoverToggle.hasPointerCapture(d.id))opacityHoverToggle.releasePointerCapture(d.id);}catch(_){}
+  }
+  opacityHoverToggle.addEventListener('pointerup',e=>finishHoverSwitch(e));
+  opacityHoverToggle.addEventListener('pointercancel',e=>finishHoverSwitch(e,true));
+  opacityHoverToggle.addEventListener('lostpointercapture',e=>finishHoverSwitch(e,true));
+  window.addEventListener('blur',()=>finishHoverSwitch(null,true));
+  opacityHoverToggle.addEventListener('click',e=>{if(hoverSwitchSuppressClick){e.preventDefault();e.stopImmediatePropagation();hoverSwitchSuppressClick=false;}},true);
   opacityHoverToggle.addEventListener('change',()=>{
     opacityHoverEnabled=opacityHoverToggle.checked;
     try{localStorage.setItem(HOVER_OPACITY_KEY,opacityHoverEnabled?'1':'0');}catch(_){}
@@ -9331,7 +9505,13 @@ function clientScript(config = {}) {
   function setDigitStill(slot,char){
     const steady=document.createElement('span');steady.className='vwb-opacity-digit-still';
     steady.textContent=char===' '?String.fromCharCode(160):char;
-    slot.replaceChildren(steady);
+    slot.style.removeProperty('--vwb-roll-delay');slot.replaceChildren(steady);
+  }
+  function resetOpacityDisplay(next){
+    if(opacityDisplayRaf)cancelAnimationFrame(opacityDisplayRaf);
+    opacityDisplayRaf=0;opacityDisplayLastTime=0;opacityDisplayReady=true;
+    opacityDisplayValue=opacityDisplayTarget=next;
+    opacityDigitChars(next).forEach((digit,index)=>setDigitStill(opacityDigitSlots[index],digit));
   }
   function renderOpacityNumber(next){
     const previous=opacityDisplayValue;
@@ -9372,16 +9552,12 @@ function clientScript(config = {}) {
     if(opacityDisplayValue!==opacityDisplayTarget)opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);
   }
   function animateOpacityValue(next){
-    if(!opacityDisplayReady){
-      opacityDisplayReady=true;opacityDisplayValue=next;opacityDisplayTarget=next;
-      opacityDigitChars(next).forEach(function(digit,index){setDigitStill(opacityDigitSlots[index],digit);});
-      return;
-    }
+    if(!opacityDisplayReady){resetOpacityDisplay(next);return;}
     opacityDisplayTarget=next;
     if(opacityReducedMotion()){
       if(opacityDisplayRaf)cancelAnimationFrame(opacityDisplayRaf);
       opacityDisplayRaf=0;
-      renderOpacityNumber(next);return;
+      resetOpacityDisplay(next);return;
     }
     if(!opacityDisplayRaf&&opacityDisplayValue!==opacityDisplayTarget){
       opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);
@@ -9397,20 +9573,40 @@ function clientScript(config = {}) {
     };
   }
   function opacityClamp(value,lo,hi){return Math.max(lo,Math.min(Math.max(lo,hi),value));}
+  // Position only from geometry/opening/mode changes, NEVER from target hover.
+  // Reserve the expanded mode's height so switching modes cannot cover a dock.
   function positionOpacityPanel(){
     scheduleOpacityAvatar();
     if(!opacityPanel.classList.contains('open'))return;
+    syncOpacityTargetOrder();
     const r=opacityToggle.getBoundingClientRect();
     const toolbar=opacityToggle.closest('#__vwb_top');
     const base=toolbar?toolbar.getBoundingClientRect():r;
-    const width=opacityPanel.offsetWidth||282,height=opacityPanel.offsetHeight||150;
-    const gap=7,vv=opacityViewport();
-    const above=base.top-height-gap;
-    const top=above>=vv.top?above:base.bottom+gap;
-    opacityPanel.style.left=Math.round(opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width))+'px';
-    opacityPanel.style.top=Math.round(opacityClamp(top,vv.top,vv.bottom-height))+'px';
+    const vv=opacityViewport(),gap=12,width=opacityPanel.offsetWidth||282;
+    // Reserve the fixed expanded row independently of its animated height.
+    const h=Math.max(150,opacityPanel.offsetHeight-opacityTargetSlide.offsetHeight+38);
+    const preferredX=opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width);
+    const preferredY=opacityClamp(base.top-h-gap,vv.top,vv.bottom-h);
+    const docks=[urlDock,zoomDock].filter(el=>{const c=getComputedStyle(el);return c.display!=='none'&&c.visibility!=='hidden';}).map(el=>el.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
+    const obstacles=[...docks,root.querySelector('#__vwb_shell')?.getBoundingClientRect()].filter(b=>b&&b.width>0&&b.height>0);
+    const xs=[preferredX,vv.left,vv.right-width];
+    const ys=[preferredY,vv.top,vv.bottom-h,base.bottom+gap];
+    for(const b of obstacles){xs.push(b.left-width-gap,b.right+gap);ys.push(b.top-h-gap,b.bottom+gap);}
+    const candidates=[];
+    for(const x0 of xs)for(const y0 of ys){
+      const x=opacityClamp(x0,vv.left,vv.right-width),y=opacityClamp(y0,vv.top,vv.bottom-h);
+      const overlap=b=>Math.max(0,Math.min(x+width,b.right+gap)-Math.max(x,b.left-gap))*Math.max(0,Math.min(y+h,b.bottom+gap)-Math.max(y,b.top-gap));
+      const dockOverlap=docks.reduce((n,b)=>n+overlap(b),0);
+      const total=obstacles.reduce((n,b)=>n+overlap(b),0);
+      const distance=Math.abs(y-preferredY)+Math.abs(x-preferredX)*1.25;
+      candidates.push({x,y,score:dockOverlap*10000+total*100+distance});
+    }
+    const best=candidates.reduce((a,b)=>a.score<=b.score?a:b);
+    const left=Math.round(best.x)+'px',top=Math.round(best.y)+'px';
+    if(opacityPanel.style.left!==left)opacityPanel.style.left=left;
+    if(opacityPanel.style.top!==top)opacityPanel.style.top=top;
   }
-  function setUiOpacity(value,persist){
+  function setUiOpacity(value,persist,contextSwitch=false){
     uiOpacityPercent=normalizeOpacity(value);
     if(persist){if(opacityProfile.mode==='common')opacityProfile.common=uiOpacityPercent;else opacityProfile[opacityTarget]=uiOpacityPercent;saveOpacityProfile();}
     syncInterfaceOpacity();
@@ -9422,6 +9618,9 @@ function clientScript(config = {}) {
     scheduleOpacityAvatar();
     opacityRange.setAttribute('aria-valuenow',String(uiOpacityPercent));
     opacityRange.setAttribute('aria-valuetext',uiOpacityPercent+' %');
+    // Clear only the interrupted roll, then animate from the displayed value
+    // to the newly selected opacity; never skip the new animation.
+    if(contextSwitch&&opacityDisplayReady)resetOpacityDisplay(opacityDisplayValue);
     animateOpacityValue(uiOpacityPercent);
     opacityToggle.setAttribute('title',opacityProfile.mode==='common'?'Opacité des interfaces : '+opacityProfile.common+' %':'Opacité · VWB '+opacityProfile.panel+' % · URL '+opacityProfile.url+' % · Zoom '+opacityProfile.zoom+' %');
     opacityRange.setAttribute('aria-label','Opacité '+(opacityProfile.mode==='common'?'de toutes les interfaces':({panel:'du panneau VWB',url:'de la barre URL',zoom:'de la barre Zoom'})[opacityTarget]));
@@ -9435,21 +9634,23 @@ function clientScript(config = {}) {
     try{localStorage.setItem(OPACITY_PROFILE_KEY,JSON.stringify(opacityProfile));localStorage.setItem(UI_OPACITY_KEY,String(opacityProfile.common));}catch(_){}
   }
   function syncOpacityControls(){
-    const separate=opacityProfile.mode==='separate';opacityTargetGroup.hidden=!separate;
+    const separate=opacityProfile.mode==='separate';
+    opacityModeGroup.classList.toggle('separate',separate);opacityTargetSlide.classList.toggle('expanded',separate);opacityTargetSlide.inert=!separate;opacityTargetSlide.setAttribute('aria-hidden',String(!separate));syncOpacityTargetOrder();
     for(const button of opacityModeButtons){const active=button.dataset.opacityMode===opacityProfile.mode;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
     const labels={panel:'VWB',url:'URL',zoom:'Zoom'};
     for(const button of opacityTargetButtons){const key=button.dataset.opacityTarget;const active=key===opacityTarget;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.textContent=labels[key]+' '+opacityProfile[key]+' %';}
   }
-  for(const button of opacityModeButtons)button.addEventListener('click',()=>{
+  for(const button of opacityModeButtons)button.addEventListener('click',e=>{
     const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
+    opacityPreviewBlockedAt={x:e.clientX,y:e.clientY};
     if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
-    opacityProfile.mode=mode;saveOpacityProfile();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
+    showOpacityPreview([]);opacityProfile.mode=mode;saveOpacityProfile();beginOpacityJump();setUiOpacity(activeOpacityValue(),false,true);
   });
   for(const button of opacityTargetButtons)button.addEventListener('click',()=>{
-    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;setUiOpacity(activeOpacityValue(),false);
+    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;beginOpacityJump();setUiOpacity(activeOpacityValue(),false,true);showOpacityPreview([opacityTarget]);
   });
   function closeOpacityPanel(restoreFocus){
-    opacityPanel.classList.remove('open');
+    opacityPanel.classList.remove('open');opacityPreviewBlockedAt=null;showOpacityPreview([]);
     opacityToggle.setAttribute('aria-expanded','false');
     if(restoreFocus)opacityToggle.focus({preventScroll:true});
     // Le focus rendu par la croix ne vaut PAS survol. Rejouer le tooltip
@@ -9488,7 +9689,7 @@ function clientScript(config = {}) {
       opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
     }
   });
-  function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);}
+  function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);if(!opacityTrack.matches(':hover'))showOpacityPreview([]);}
   opacityRange.addEventListener('pointerup',finishOpacityPointer);
   opacityRange.addEventListener('pointercancel',finishOpacityPointer);
   window.addEventListener('pointerup',finishOpacityPointer);
@@ -9522,7 +9723,20 @@ function clientScript(config = {}) {
   document.addEventListener('pointerdown',function(e){if(opacityPanel.classList.contains('open')&&!vwbEventInside(e,opacityPanel)&&!vwbEventInside(e,opacityToggle))closeOpacityPanel(false);},true);
   window.addEventListener('resize',positionOpacityPanel,{passive:true});
   if(window.visualViewport){window.visualViewport.addEventListener('resize',positionOpacityPanel,{passive:true});window.visualViewport.addEventListener('scroll',positionOpacityPanel,{passive:true});}
-  try{new ResizeObserver(positionOpacityPanel).observe(root);}catch(_){}
+  // The target row has a reserved footprint: its slide must not feed back
+  // into popup placement on every ResizeObserver notification.
+  try{const observer=new ResizeObserver(positionOpacityPanel);observer.observe(root);}catch(_){}
+  let opacityDockGeometry='',opacityDockPositionRaf=0;
+  const opacityDockObserver=new MutationObserver(()=>{
+    if(!opacityPanel.classList.contains('open'))return;
+    syncOpacityTargetOrder();
+    // Ignore opacity-only mutations and transient drag/FLIP geometry.
+    const geometry=[urlDock,zoomDock].map(d=>[dockVertical.get(d),d.style.left,d.style.right,d.style.top,d.style.getPropertyValue('--vwb-url-preferred'),d.style.getPropertyValue('--vwb-url-available'),d.classList.contains('compact')].join('|')).join(';');
+    if(geometry===opacityDockGeometry)return;opacityDockGeometry=geometry;
+    if(opacityDockPositionRaf)cancelAnimationFrame(opacityDockPositionRaf);
+    const settle=()=>{opacityDockPositionRaf=0;if(!opacityPanel.classList.contains('open'))return;if(dockMove||dockSwapMotion||[urlDock,zoomDock].some(d=>d.getAnimations().some(a=>a.playState==='running'&&a.effect?.getKeyframes().some(k=>k.translate||k.width||k.top||k.left||k.right)))){opacityDockPositionRaf=requestAnimationFrame(settle);return;}positionOpacityPanel();};
+    opacityDockPositionRaf=requestAnimationFrame(settle);
+  });for(const dock of [urlDock,zoomDock])opacityDockObserver.observe(dock,{attributes:true,attributeFilter:['style','class']});
   setUiOpacity(uiOpacityPercent,false);
   if(CONFIG.showHints===false)root.classList.add('hide-hints');
   const GLOBAL_UI_STATE=(CONFIG.globalUiState&&typeof CONFIG.globalUiState==='object')?CONFIG.globalUiState:{};
