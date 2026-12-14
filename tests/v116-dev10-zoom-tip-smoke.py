@@ -24,7 +24,9 @@ with sync_playwright() as p:
   def geom():
    return tip.evaluate("e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}}")
   first=geom()
-  btn.click();page.wait_for_timeout(100);second=geom()
+  # A real pointer can click aria-disabled (the native button is not disabled).
+  rect=btn.bounding_box();page.mouse.click(rect['x']+rect['width']/2,rect['y']+rect['height']/2)
+  page.wait_for_timeout(100);second=geom()
   assert abs(first['x']-second['x'])<=2 and abs(first['y']-second['y'])<=2,(direction,first,second)
  b.close()
  print('PASS both zoom limit tooltips align on the first click')
