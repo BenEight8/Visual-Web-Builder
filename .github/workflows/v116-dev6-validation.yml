@@ -1,8 +1,8 @@
-name: VWB 1.1.6 DEV.6 - Build and validate (no publication)
+name: VWB 1.1.6 DEV.6 - Validate and publish DEV VSIX
 on:
   push:
     branches: [feature/vwb-116-dev6]
-    paths: ['.github/workflows/v116-dev6-validation.yml','src/client/runtime/09-inspector-tabs.part.jsfrag','src/client/overlay.css','tests/v116-dev6-favorites-smoke.py']
+    paths: ['.github/workflows/v116-dev6-validation.yml','src/client/runtime/09-inspector-tabs.part.jsfrag','src/client/overlay.css','tests/v116-dev6-favorites-smoke.py','tests/v114-public-release.test.js']
 permissions:
   contents: write
 jobs:
@@ -48,3 +48,28 @@ jobs:
             git commit -m "Regenerate and validate VWB 1.1.6 DEV.6 bundle"
             git push origin HEAD:feature/vwb-116-dev6
           fi
+      - name: Confirm generated commit is current and package the DEV VSIX
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/feature/vwb-116-dev6 | cut -f1)"
+          test "$(node -p "require('./package.json').version")" = '1.1.6-dev.6'
+          node tools/build.js
+          git diff --exit-code -- tools/parts.json dist/extension.bundle.js
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/$(git rev-parse HEAD)/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.6.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.6-dev.6.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.6-dev.6' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - name: Publish the verified DEV prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/feature/vwb-116-dev6 | cut -f1)"
+          if gh release view v1.1.6-dev.6 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.6-dev.6 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.6.vsix" --target "$(git rev-parse HEAD)" --prerelease --latest=false --title "VWB 1.1.6-dev.6" --notes-file docs/release-notes/VWB-1.1.6-dev.6-NOTES.md

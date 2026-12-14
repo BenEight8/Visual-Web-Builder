@@ -45,6 +45,8 @@ with sync_playwright() as p:
  page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return s.querySelector('[data-favorite-row="width"] .__vwb_favorite_move:nth-child(3)').dataset.direction==='s'}""")
  assert direction(width,0)=='n'
  assert direction(width,1)=='s'
+ fields.evaluate("e=>e.style.setProperty('grid-template-columns','repeat(2,minmax(0,1fr))','important')")
+ page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return s.querySelector('[data-favorite-row="width"] .__vwb_favorite_move:nth-child(3)').dataset.direction==='sw'}""")
  # A press must close the hand even before crossing the drag threshold.
  grip.hover();page.mouse.down()
  assert grip.evaluate("e=>getComputedStyle(e).cursor")=='grabbing'
