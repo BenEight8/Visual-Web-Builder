@@ -23,7 +23,7 @@
   const DOCK_URL_FULL_WIDTH=460,DOCK_URL_MIN_WIDTH=350,DOCK_URL_COMPACT_WIDTH=43;
   const DOCK_LAYOUT_GAP=10,DOCK_STACK_GAP=8;
   const oldUrlWidth=Number(zoomStored('__vwb_url_width_v1','540'));
-  const normalizeUrlWidth=value=>Math.max(DOCK_URL_FULL_WIDTH,Math.min(10000,Math.round(Number(value)||DOCK_URL_FULL_WIDTH)));
+  const normalizeUrlWidth=value=>Math.max(DOCK_URL_MIN_WIDTH,Math.min(10000,Math.round(Number(value)||DOCK_URL_FULL_WIDTH)));
   let urlPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_width_v2',String(oldUrlWidth>540?oldUrlWidth:DOCK_URL_FULL_WIDTH)));
   let urlTopPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_top_width_v1',String(urlPreferredWidth)));
   let dockSafetyCompact=false,dockSafetyInitialized=false,dockStacked=false,dockSide=false,dockLayoutInitialized=false;
@@ -34,7 +34,7 @@
   urlDock.style.setProperty('--vwb-url-preferred',urlPreferredWidth+'px');
   let urlDrag=null;
   function urlResizeLimit(){return parseFloat(urlDock.style.getPropertyValue('--vwb-url-available'))||DOCK_URL_FULL_WIDTH;}
-  function resizeUrlBy(value){const max=urlResizeLimit();if(max>=DOCK_URL_FULL_WIDTH)setUrlPreferredWidth(Math.min(max,value));}
+  function resizeUrlBy(value){const max=urlResizeLimit();if(max>=DOCK_URL_MIN_WIDTH)setUrlPreferredWidth(Math.min(max,value));}
   urlGrip.addEventListener('pointerdown',function(e){if(e.button!==0||effectiveUrlCompact()||dockMove||dockSwapMotion)return;e.preventDefault();e.stopPropagation();hideActionTooltip();urlDrag={id:e.pointerId,x:e.clientX,width:urlDock.getBoundingClientRect().width,direction:urlRightAnchored()?-1:1,top:independentUrlTop()};urlDock.classList.add('__vwb_url_dragging');if(!dmReplay)urlGrip.setPointerCapture(e.pointerId);});
   urlGrip.addEventListener('pointermove',function(e){if(!urlDrag||urlDrag.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();if(urlDrag.top!==independentUrlTop()){endUrlDrag();return;}resizeUrlBy(urlDrag.width+(e.clientX-urlDrag.x)*urlDrag.direction);});
   function endUrlDrag(){const drag=urlDrag;urlDrag=null;urlDock.classList.remove('__vwb_url_dragging');try{if(drag&&urlGrip.hasPointerCapture(drag.id))urlGrip.releasePointerCapture(drag.id);}catch(_){}}
@@ -1481,14 +1481,10 @@
   let opacityTargetOrder='';
   function syncOpacityTargetOrder(){
     const u=dockVertical.get(urlDock),z=dockVertical.get(zoomDock);
-    // A dock in an explicit upper corner owns that side even when the
-    // other remains attached below. VWB always stays in the middle.
-    // Default to the usual URL-left / Zoom-right ordering if both are below.
-    let left='url';
-    if(u==='top-left')left='url';
-    else if(u==='top-right')left='zoom';
-    else if(z==='top-left')left='zoom';
-    else if(z==='top-right')left='url';
+    // A dock still attached below keeps its usual side: URL left, Zoom right.
+    // The upper corners determine order only when BOTH docks are above.
+    // VWB always stays in the middle.
+    const left=u==='top-right'&&z==='top-left'?'zoom':'url';
     const order=[left,'panel',left==='url'?'zoom':'url'];
     if(opacityTargetOrder===order.join(','))return;
     opacityTargetOrder=order.join(',');

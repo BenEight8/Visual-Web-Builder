@@ -7,7 +7,7 @@ cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.8'}
 script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
 marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
 assert marker in script
-script=script.replace(marker,marker+"window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};",1)
+script=script.replace(marker,marker+"window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};window.testUrlWidth=n=>{resizeUrlBy(n);return {bottom:urlPreferredWidth,top:urlTopPreferredWidth,limit:urlResizeLimit()};};",1)
 with sync_playwright() as p:
  b=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -35,7 +35,7 @@ with sync_playwright() as p:
  frame=ui.locator('.vwb-opacity-target-frame.show').bounding_box();dock=ui.locator('#__vwb_url_dock').bounding_box()
  assert abs(frame['x']-dock['x'])<2 and abs(frame['width']-dock['width'])<2
  # Cover all legal slot combinations, including one upper bar only.
- for u,z,left in [('bottom','top-left','zoom'),('bottom','top-right','url'),('top-left','bottom','url'),('top-right','bottom','zoom'),('top-left','top-right','url'),('top-right','top-left','zoom'),('bottom','bottom','url')]:
+ for u,z,left in [('bottom','top-left','url'),('bottom','top-right','url'),('top-left','bottom','url'),('top-right','bottom','url'),('top-left','top-right','url'),('top-right','top-left','zoom'),('bottom','bottom','url')]:
   page.evaluate('slots=>testSlots(...slots)',[u,z])
   page.wait_for_timeout(150)
   assert order()==[left,'panel','zoom' if left=='url' else 'url'],(u,z,order())
@@ -43,7 +43,17 @@ with sync_playwright() as p:
  ui.locator('#__vwb_opacity_toggle').click()
  page.evaluate("testSlots('bottom','top-left')")
  ui.locator('#__vwb_opacity_toggle').click();page.wait_for_timeout(350)
- assert order()==['zoom','panel','url']
+ assert order()==['url','panel','zoom']
+ # The expanded URL can now be manually reduced to 350px; preserve top/bottom preferences.
+ page.evaluate("testSlots('top-left','top-right')");page.wait_for_timeout(350)
+ result=page.evaluate("testUrlWidth(100)");assert result['top']==350 and result['bottom']==460,result
+ page.wait_for_timeout(350)
+ assert abs(ui.locator('#__vwb_url_dock').bounding_box()['width']-350)<2
+ page.evaluate("testSlots('bottom','bottom')");page.wait_for_timeout(350)
+ result=page.evaluate("testUrlWidth(380)");assert result['bottom']==380 and result['top']==350,result
+ page.wait_for_timeout(350)
+ assert abs(ui.locator('#__vwb_url_dock').bounding_box()['width']-380)<2
+ result=page.evaluate("testUrlWidth(100)");assert result['bottom']==350,result
  toggle=ui.locator('#__vwb_opacity_hover');toggle.hover();page.mouse.down();page.wait_for_timeout(230)
  transform=toggle.evaluate("e=>getComputedStyle(e,'::after').transform")
  assert transform.startswith('matrix(') and abs(float(transform[7:-1].split(',')[4])-7)<.3,transform
