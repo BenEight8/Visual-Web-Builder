@@ -449,7 +449,7 @@ function queueWorkspaceDocumentChange(...args){
   const task=()=>noteWorkspaceDocumentChange(...args);
   const next=sessionQueue.then(task,task);sessionQueue=next.catch(()=>undefined);return next;
 }
-const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
+const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
 function preferenceValue(key,value){
   if(typeof value!=='string'||value.length>120)return false;
   if(key==='__vwb_accent_v1')return ['blue','violet','green','orange','pink','neutral'].includes(value);
@@ -457,6 +457,7 @@ function preferenceValue(key,value){
   if(key==='__vwb_tab')return ['Essentiel','Position','Espacement','Flex','Grid','Texte','Fond','Effets','Bordure','Transform','Listes/Table','Interaction','HTML','Avancé','Modifs','Favoris'].includes(value);
   if(key.endsWith('_position_v1'))return ['bottom','top','top-left','top-right'].includes(value);
   if(key==='__vwb_fab_pos'){try{const p=JSON.parse(value);return p&&[p.left,p.top].every(n=>Number.isFinite(n)&&n>=0&&n<=16384);}catch(_){return false;}}
+  if(key==='__vwb_ui_opacity_profile_v1'){try{const p=JSON.parse(value);return p&&['common','separate'].includes(p.mode)&&['common','panel','url','zoom'].every(k=>Number.isInteger(p[k])&&p[k]>=10&&p[k]<=100)&&typeof p.initialized==='boolean'&&Object.keys(p).length===6;}catch(_){return false;}}
   if(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_page_zoom_v1'].includes(key))return /^\d+(?:\.\d+)?$/.test(value)&&Number(value)<=16384;
   return value==='0'||value==='1';
 }
@@ -1592,6 +1593,10 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(!fromCurrent&&!fromPending)return;
     // Reply before any chrome is revealed, including preloaded replacement frames.
     if((d.__vwbHost==='dm-boot-request'||d.__vwbHost==='ready'&&d.dmBootPending===true)&&e.origin===new URL(initialUrl).origin&&validDockToken(d.dockToken)){syncPreviewDmBoot(fromPending?pendingFrame:f,d.dockToken);if(d.__vwbHost==='dm-boot-request')return;}
+    if(d.__vwbHost==='opacity-boot-request'&&validDockToken(d.dockToken)){
+      const frame=fromPending?pendingFrame:f;
+      try{frame.contentWindow.postMessage({__vwbHostCommand:'opacity-boot-state',dockToken:d.dockToken,point:pointerOutsideFrame?null:opacityHoverPoint},'*');}catch(_){}return;
+    }
     if(fromPending){
       if(d.__vwbHost==='page-title'&&typeof d.title==='string'){if(pendingAddressNavigation&&Number(d.httpStatus)>=400){const status=Number(d.httpStatus);cancelSeamlessReload(false);try{f.contentWindow.postMessage({__vwbHostCommand:'address-http-error',status},'*');}catch(_){}return;}pendingTitle=d.title;pendingPageUrl=validPageUrl(d.url);return;}
       if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
@@ -1933,8 +1938,8 @@ async function stopAllPreviews(disposePanels = true) {
 
 // Detached Mode V1: a controller Webview, never a second copy of the page.
 const detachedProperties = new Set(["display","visibility","opacity","color","background-color","width","height","min-width","max-width","min-height","max-height","position","top","right","bottom","left","z-index","margin","margin-top","margin-right","margin-bottom","margin-left","padding","padding-top","padding-right","padding-bottom","padding-left","gap","row-gap","column-gap","flex-direction","flex-wrap","justify-content","align-items","align-content","flex-grow","flex-shrink","flex-basis","grid-template-columns","grid-template-rows","font-size","font-weight","font-family","line-height","text-align","letter-spacing","border-width","border-style","border-color","border-radius","box-shadow","transform","overflow","cursor"]);
-const dmLayoutKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_compact_v1','__vwb_tab','__vwb_dm_pinned']);
-function dmSafeLayout(raw){const result={};for(const key of dmLayoutKeys){const v=raw?.[key];if(typeof v!=='string'||v.length>120)continue;if(key.endsWith('_position_v1')){if(!['bottom','top','top-left','top-right'].includes(v))continue;}else if(key==='__vwb_tab'){if(!['Essentiel','Position','Espacement','Flex','Grid','Texte','Fond','Effets','Bordure','Transform','Listes/Table','Interaction','HTML','Avancé','Modifs','Favoris'].includes(v))continue;}else if(key==='__vwb_fab_pos'){try{const p=JSON.parse(v);if(![p.left,p.top].every(n=>Number.isFinite(n)&&n>=0&&n<=16384))continue;}catch(_){continue;}}else if(!/^\d+(?:\.\d+)?$/.test(v)||Number(v)>16384)continue;result[key]=v;}return result;}
+const dmLayoutKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_compact_v1','__vwb_tab','__vwb_dm_pinned']);
+function dmSafeLayout(raw){const result={};for(const key of dmLayoutKeys){const v=raw?.[key];if(typeof v!=='string'||v.length>120)continue;if(key==='__vwb_ui_opacity_profile_v1'){try{const p=JSON.parse(v);if(!p||!['common','separate'].includes(p.mode)||!['common','panel','url','zoom'].every(k=>Number.isInteger(p[k])&&p[k]>=10&&p[k]<=100)||typeof p.initialized!=='boolean'||Object.keys(p).length!==6)continue;}catch(_){continue;}}else if(key.endsWith('_position_v1')){if(!['bottom','top','top-left','top-right'].includes(v))continue;}else if(key==='__vwb_tab'){if(!['Essentiel','Position','Espacement','Flex','Grid','Texte','Fond','Effets','Bordure','Transform','Listes/Table','Interaction','HTML','Avancé','Modifs','Favoris'].includes(v))continue;}else if(key==='__vwb_fab_pos'){try{const p=JSON.parse(v);if(![p.left,p.top].every(n=>Number.isFinite(n)&&n>=0&&n<=16384))continue;}catch(_){continue;}}else if(!/^\d+(?:\.\d+)?$/.test(v)||Number(v)>16384)continue;result[key]=v;}return result;}
 // Keep only the default detached layout; read DEV.1's default profile for migration.
 function dmLayoutKey(session){return 'visualWebBuilderDev.dmLayout.v1:'+previewFileKey(session.entryHtml);}
 function dmLayoutState(session){const ctx=typeof extensionContext!=='undefined'?extensionContext:null;const fallback=ctx?.globalState?.get('visualWebBuilderDev.dmLayout',null)??ctx?.globalState?.get('visualWebBuilderDev.dmProfiles',{})?.layouts?.default??{};return dmSafeLayout(session?.entryHtml&&ctx?.workspaceState?ctx.workspaceState.get(dmLayoutKey(session),fallback):fallback);}
@@ -6891,7 +6896,7 @@ function clientScript(config = {}) {
     if(e.repeat)return;
     window.parent.postMessage(NATIVE_DM?{__vwbNativeEditorTab:true,reverse:e.shiftKey===true}:{__vwbHost:'editor-tab',reverse:e.shiftKey===true},'*');
   },true);
-  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
+  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
   let preferencePatch={},preferenceTimer=0;
@@ -6916,6 +6921,18 @@ function clientScript(config = {}) {
     return {getItem:get,setItem:(k,v)=>put(k,String(v)),removeItem:k=>put(k,null),clear:()=>{data.clear();}};
   }
   const localStorage=vwbStorage('localStorage'),sessionStorage=vwbStorage('sessionStorage');
+  const OPACITY_PROFILE_KEY='__vwb_ui_opacity_profile_v1';
+  function initialOpacityProfile(){
+    const clamp=n=>Number.isFinite(n)?Math.max(10,Math.min(100,Math.round(n))):100;
+    let common=100;
+    try{const stored=localStorage.getItem('__vwb_ui_opacity_v1');if(stored!==null)common=clamp(Number(stored));}catch(_){}
+    try{
+      const p=JSON.parse(localStorage.getItem(OPACITY_PROFILE_KEY)||'null');
+      if(p&&['common','separate'].includes(p.mode)&&['common','panel','url','zoom'].every(k=>Number.isInteger(p[k])&&p[k]>=10&&p[k]<=100)&&typeof p.initialized==='boolean')return {mode:p.mode,common:p.common,panel:p.panel,url:p.url,zoom:p.zoom,initialized:p.initialized};
+    }catch(_){}
+    return {mode:'common',common,panel:common,url:common,zoom:common,initialized:false};
+  }
+  const opacityProfile=initialOpacityProfile();
   let nativeState=null,nativeModel=null,nativeApplying=false,nativePendingZoom=null,dmNotifyLoading=null,nativeCssPreviewFrame=0,nativeCssPending=null;
   let nativeTreeRoot=null,nativeTreeVersion=-1,nativeZoomTimer=0,nativeZoomFrame=0,nativeZoomQueued=null,nativeZoomDragging=false,nativePreviewId=0;
   const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
@@ -7647,6 +7664,8 @@ function clientScript(config = {}) {
 
   const root = document.createElement('div');
   root.id='__vwb_root';
+  // Set the persisted alpha before insertion, not after the first layout.
+  root.style.opacity=String((opacityProfile.mode==='common'?opacityProfile.common:opacityProfile.panel)/100);
   // Empêcher toute frame montrant le panneau avant restauration de son état masqué.
   if(SAVED_PANEL_HIDDEN)root.style.display='none';
   root.innerHTML = '<div id="__vwb_shell">'+
@@ -9073,6 +9092,7 @@ function clientScript(config = {}) {
   opacityPanel.setAttribute('role','group');
   opacityPanel.setAttribute('aria-label','Opacité des interfaces VWB');
   opacityPanel.innerHTML='<div class="vwb-opacity-head"><strong>Opacité des interfaces</strong><strong id="__vwb_opacity_value" aria-hidden="true">100 %</strong></div>'+
+    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target" role="group" aria-label="Interface à régler" hidden><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="zoom">Zoom</button></div>'+
     '<input id="__vwb_opacity_range" type="range" min="10" max="100" step="1" value="100" aria-label="Opacité de VWB, réglable de 10 à 100 % par pas de 1 %">'+
     '<div class="vwb-opacity-marks" aria-hidden="true">'+
       '<button type="button" class="edge-start" data-value="10" style="left:0%" aria-label="Régler l’opacité à 10 %">10</button>'+
@@ -9170,12 +9190,17 @@ function clientScript(config = {}) {
     }catch(_){}
     return 100;
   }
-  let uiOpacityPercent=readOpacity();
+  let opacityTarget='panel';
+  const opacityModeButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-mode]'));
+  const opacityTargetButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-target]'));
+  const opacityTargetGroup=opacityPanel.querySelector('.vwb-opacity-target');
+  function activeOpacityValue(){return opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[opacityTarget];}
+  let uiOpacityPercent=activeOpacityValue();
   const opacityHoverToggle=opacityPanel.querySelector('#__vwb_opacity_hover');
   let opacityHoverEnabled=zoomStored(HOVER_OPACITY_KEY,'0')==='1';
   const opacityHovered=new Set();
   opacityHoverToggle.checked=opacityHoverEnabled;
-  function effectiveInterfaceOpacity(el){return opacityHoverEnabled&&opacityHovered.has(el)?1:uiOpacityPercent/100;}
+  function effectiveInterfaceOpacity(el){const key=el===urlDock?'url':el===zoomDock?'zoom':'panel';return opacityHoverEnabled&&opacityHovered.has(el)?1:(opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[key])/100;}
   function syncInterfaceOpacity(){
     for(const el of [root,zoomDock,urlDock]){
       const alpha=String(effectiveInterfaceOpacity(el));
@@ -9188,6 +9213,20 @@ function clientScript(config = {}) {
   // DEV.49: logical interface ownership, independent of DOM parentage.
   // Floating menus live in the ShadowRoot, not inside their originating dock.
   let opacityPoint=null,opacityPointerLock=null,opacityFrame=0,opacityWindowActive=true,opacityLastSent='';
+  let opacityBootReveal=null,opacityBootTimer=0;
+  function restoreOpacityImmediately(action){
+    const cls='__vwb_opacity_restoring';vwbUiHost.classList.add(cls);
+    try{action();for(const el of [root,zoomDock,urlDock])void getComputedStyle(el).opacity;}
+    finally{vwbUiHost.classList.remove(cls);}
+  }
+  function finishOpacityBoot(reveal){
+    const commit=()=>{clearTimeout(opacityBootTimer);opacityBootTimer=0;opacityBootReveal=null;restoreOpacityImmediately(()=>{vwbUiHost.classList.remove('__vwb_booting');refreshOpacityOwners();});reveal();};
+    // Ask the current preview host for the stationary cursor before showing the
+    // new panel. Standalone pages and native DM keep the bounded fallback.
+    if(!opacityHoverEnabled||NATIVE_DM||window.parent===window){commit();return;}
+    opacityBootReveal=commit;opacityBootTimer=setTimeout(commit,120);
+    try{window.parent.postMessage({__vwbHost:'opacity-boot-request',dockToken:navigationDockToken},'*');}catch(_){commit();}
+  }
   const opacityRootPopups=['__vwb_developer_pin','__vwb_search_panel','__vwb_dom_search_panel','__vwb_children_panel','__vwb_crumb_menu','__vwb_category_menu','__vwb_page_menu','__vwb_confirm','__vwb_smart_menu','__vwb_link_panel','__vwb_textbar','__vwb_opacity_panel','__vwb_statusbar','__vwb_fab','__vwb_opacity_avatar'];
   function opacityOwner(node){
     if(!node)return null;
@@ -9247,9 +9286,14 @@ function clientScript(config = {}) {
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||!e.data)return;
     if(e.data.__vwbHostCommand==='clear-page-hover'){clearOpacityHover();return;}
+    if(e.data.__vwbHostCommand==='opacity-boot-state'){
+      if(!opacityBootReveal||e.data.dockToken!==navigationDockToken)return;
+      const p=e.data.point;opacityPoint=p&&[p.x,p.y].every(Number.isFinite)&&!document.hidden?{x:p.x,y:p.y}:null;opacityWindowActive=!document.hidden;opacityBootReveal();return;
+    }
     if(e.data.__vwbHostCommand!=='restore-opacity-hover')return;
     const p=e.data.point;if(!p||![p.x,p.y].every(Number.isFinite)||document.hidden)return;
-    opacityWindowActive=true;opacityPoint={x:p.x,y:p.y};refreshOpacityOwners();
+    opacityWindowActive=true;opacityPoint={x:p.x,y:p.y};
+    if(!vwbUiHost.classList.contains('__vwb_booting'))restoreOpacityImmediately(refreshOpacityOwners);
   });
   for(const name of ['focusin','focusout','keydown'])document.addEventListener(name,queueOpacityOwners,true);
   window.addEventListener('resize',queueOpacityOwners,{passive:true});
@@ -9368,6 +9412,7 @@ function clientScript(config = {}) {
   }
   function setUiOpacity(value,persist){
     uiOpacityPercent=normalizeOpacity(value);
+    if(persist){if(opacityProfile.mode==='common')opacityProfile.common=uiOpacityPercent;else opacityProfile[opacityTarget]=uiOpacityPercent;saveOpacityProfile();}
     syncInterfaceOpacity();
     opacityRange.value=String(uiOpacityPercent);
     const progress=(uiOpacityPercent-OPACITY_MIN)/(OPACITY_MAX-OPACITY_MIN);
@@ -9378,13 +9423,31 @@ function clientScript(config = {}) {
     opacityRange.setAttribute('aria-valuenow',String(uiOpacityPercent));
     opacityRange.setAttribute('aria-valuetext',uiOpacityPercent+' %');
     animateOpacityValue(uiOpacityPercent);
-    opacityToggle.setAttribute('title','Opacité des interfaces : '+uiOpacityPercent+' %');
+    opacityToggle.setAttribute('title',opacityProfile.mode==='common'?'Opacité des interfaces : '+opacityProfile.common+' %':'Opacité · VWB '+opacityProfile.panel+' % · URL '+opacityProfile.url+' % · Zoom '+opacityProfile.zoom+' %');
+    opacityRange.setAttribute('aria-label','Opacité '+(opacityProfile.mode==='common'?'de toutes les interfaces':({panel:'du panneau VWB',url:'de la barre URL',zoom:'de la barre Zoom'})[opacityTarget]));
+    syncOpacityControls();
     opacityMarks.forEach(function(mark){
       const value=Number(mark.getAttribute('data-value')||NaN);
       mark.classList.toggle('active',value===uiOpacityPercent);
     });
-    if(persist){try{localStorage.setItem(UI_OPACITY_KEY,String(uiOpacityPercent));}catch(_){}}
   }
+  function saveOpacityProfile(){
+    try{localStorage.setItem(OPACITY_PROFILE_KEY,JSON.stringify(opacityProfile));localStorage.setItem(UI_OPACITY_KEY,String(opacityProfile.common));}catch(_){}
+  }
+  function syncOpacityControls(){
+    const separate=opacityProfile.mode==='separate';opacityTargetGroup.hidden=!separate;
+    for(const button of opacityModeButtons){const active=button.dataset.opacityMode===opacityProfile.mode;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
+    const labels={panel:'VWB',url:'URL',zoom:'Zoom'};
+    for(const button of opacityTargetButtons){const key=button.dataset.opacityTarget;const active=key===opacityTarget;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.textContent=labels[key]+' '+opacityProfile[key]+' %';}
+  }
+  for(const button of opacityModeButtons)button.addEventListener('click',()=>{
+    const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
+    if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
+    opacityProfile.mode=mode;saveOpacityProfile();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
+  });
+  for(const button of opacityTargetButtons)button.addEventListener('click',()=>{
+    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;setUiOpacity(activeOpacityValue(),false);
+  });
   function closeOpacityPanel(restoreFocus){
     opacityPanel.classList.remove('open');
     opacityToggle.setAttribute('aria-expanded','false');
@@ -16819,12 +16882,12 @@ function clientScript(config = {}) {
     // Éviter de montrer les anciennes positions ou une largeur développée.
     positionZoomDock();
     requestAnimationFrame(function(){positionZoomDock();requestAnimationFrame(function(){
-      positionZoomDock();vwbUiHost.classList.remove('__vwb_booting');
-      // Deux cycles de rendu supplémentaires pour éviter le swap de l'iframe
-      // pendant que Chromium applique encore les géométries du Shadow DOM.
-      requestAnimationFrame(function(){requestAnimationFrame(function(){
-        positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();
-      });});
+      positionZoomDock();finishOpacityBoot(function(){
+        // Two additional frames keep the iframe swap after final geometry.
+        requestAnimationFrame(function(){requestAnimationFrame(function(){
+          positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();
+        });});
+      });
     });});
   },50);
   if(!NATIVE_DM)startPreviewLiveUpdates();
