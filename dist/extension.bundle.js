@@ -255,7 +255,7 @@ function activate(context) {
         // rafraîchir la Webview même dans les 1,4 s suivant une édition VWB.
         const ext = path.extname(document.uri.fsPath).toLowerCase();
         const isScript=['.js','.mjs','.cjs','.ts','.tsx','.jsx'].includes(ext);
-        if(isScript||ext==='.css'&&[...previewSessions.values()].some(s=>s.cssPreview&&!s.disposed&&previewFileKey(s.entryHtml)===previewFileKey(document.uri.fsPath)))queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
+        if(isScript||[...previewSessions.values()].some(s=>s.cssPreview&&!s.disposed&&(ext==='.css'&&previewFileKey(s.entryHtml)===previewFileKey(document.uri.fsPath)||['.html','.htm','.php'].includes(ext))))queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
         else if([...previewSessions.values()].some(s=>s.phpMode&&!s.disposed))queueWorkspaceDocumentChange(document.uri.fsPath,false,true,true);
       }
     }),
@@ -398,10 +398,10 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
     if (!session || session.disposed || !session.rootDir || !filePath) continue;
     const resolved = path.resolve(filePath);
     const kind=classifyWorkspaceChange(resolved);
-    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml))continue;
+    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml)&&(!saved||!['html','php'].includes(kind)))continue;
     if(phpOnly && !session.phpMode)continue;
     if(session.phpMode && !saved)continue;
-    if(!session.phpMode && kind==='php')continue;
+    if(!session.phpMode&&!session.cssPreview && kind==='php')continue;
     if (!isInside(session.rootDir, resolved) && resolved !== path.resolve(session.entryHtml)) continue;
     session.changeVersion++;
     if(session.phpMode && saved && kind!=='style')session.phpPageRevision++;
@@ -834,6 +834,7 @@ async function openPreview(explicit) {
 async function openPreviewForUri(uri,placement=null){
   if(!uri||uri.scheme!=='file'||!/\.(?:html?|php|css)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP/CSS local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
+  const sourceViewColumn=vscode.window.activeTextEditor?.document?.uri?.fsPath===entryPath?vscode.window.activeTextEditor.viewColumn:(vscode.window.tabGroups?.all||[]).find(g=>g.tabs.some(t=>t.input?.uri?.fsPath===entryPath))?.viewColumn;
   const openingInProgress=previewOpeningByFile.get(key);
   if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement)revealExistingPreview(restored);return restored;}}
   const existingSession=[...previewSessions.values()].find(item=>!item.disposed&&previewFileKey(item.entryHtml)===key&&item.panel);
@@ -845,7 +846,7 @@ async function openPreviewForUri(uri,placement=null){
   if(placement&&(!fs.existsSync(entryPath)||!fs.statSync(entryPath).isFile()))throw new Error("Le fichier local n’existe plus ou n’est pas enregistré.");
   const opening=(async()=>{
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
-    const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
+    const session=createPreviewSession(entryPath,workspaceRoot);session.sourceViewColumn=sourceViewColumn;previewSessions.set(session.id,session);
     try{
       if(!session.phpMode&&!session.cssPreview&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);
@@ -1682,7 +1683,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});
     }
-    if(d.__vwbHost==='css-preview-source'&&e.origin===new URL(initialUrl).origin){if(Number.isSafeInteger(d.line)&&d.line>0&&d.line<=1000000)vscode.postMessage({command:'css-preview-source',line:d.line});return;}
+    if(d.__vwbHost==='css-preview-source'&&e.origin===new URL(initialUrl).origin){if(Number.isSafeInteger(d.line)&&d.line>0&&d.line<=1000000&&(d.fileId===undefined||typeof d.fileId==='string'&&d.fileId.length<=64))vscode.postMessage({command:'css-preview-source',line:d.line,fileId:d.fileId});return;}
     if(d.__vwbHost==='ready'){
       syncSourceToken(e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null);
       if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},e.origin);}catch(_){}}
@@ -1861,10 +1862,22 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(message.command==='css-preview-source'&&session.cssPreview&&session.panel===panel&&panel.visible&&Number.isSafeInteger(message.line)&&message.line>0){
-      const document=await vscode.workspace.openTextDocument(session.entryHtml);
-      const editor=await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:false});
-      const line=Math.min(document.lineCount-1,message.line-1),position=new vscode.Position(line,0);
-      editor.selection=new vscode.Selection(position,position);editor.revealRange(new vscode.Range(position,position),vscode.TextEditorRevealType.InCenterIfOutsideViewport);return;
+      const target=message.fileId===undefined?session.entryHtml:session.cssUsageFiles?.get(message.fileId);
+      if(!target)return;
+      try{
+        const real=await fs.promises.realpath(target),base=await fs.promises.realpath(session.rootDir);
+        if(!isInside(base,real)||!(/\.(?:html?|php|css)$/i.test(real))||!(await fs.promises.stat(real)).isFile())return;
+        const groups=vscode.window.tabGroups?.all||[],key=previewFileKey(target),sourceKey=previewFileKey(session.entryHtml);
+        const contains=(g,k)=>g.tabs.some(t=>t.input?.uri?.scheme==='file'&&previewFileKey(t.input.uri.fsPath)===k);
+        const sourceGroup=groups.find(g=>g.viewColumn===session.sourceViewColumn&&contains(g,sourceKey))||groups.find(g=>contains(g,sourceKey));
+        const existing=groups.find(g=>g.viewColumn===sourceGroup?.viewColumn&&contains(g,key))||groups.find(g=>contains(g,key));
+        const column=existing?.viewColumn??sourceGroup?.viewColumn??(groups.some(g=>g.viewColumn===session.sourceViewColumn)?session.sourceViewColumn:undefined)??vscode.ViewColumn.One;
+        const document=await vscode.workspace.openTextDocument(target);
+        const editor=await vscode.window.showTextDocument(document,{viewColumn:column,preserveFocus:false,preview:false});
+        const line=Math.min(document.lineCount-1,message.line-1),position=new vscode.Position(line,0);
+        editor.selection=new vscode.Selection(position,position);editor.revealRange(new vscode.Range(position,position),vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      }catch(error){vscode.window.setStatusBarMessage('VWB · fichier source indisponible.',3000);}
+      return;
     }
     if (message.command !== 'openSource') return;
     try {
@@ -4212,7 +4225,10 @@ async function handleRequest(req, res, session) {
         const source=await readPossiblyOpenDocument(session.entryHtml);
         if(source===undefined)return send(res,404,'text/plain; charset=utf-8','Fichier CSS introuvable.');
         const {renderCssPreview}=require(path.join(__dirname,'..','src/server/css-preview.js'));
-        const html=renderCssPreview(String(source),path.basename(session.entryHtml));
+        const {collectCssUsage}=require(path.join(__dirname,'..','src/server/css-preview-usage.js'));
+        const usage=await collectCssUsage(session.rootDir,session.entryHtml);
+        session.cssUsageFiles=usage.targets;
+        const html=renderCssPreview(String(source),path.basename(session.entryHtml),usage.data);
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
         return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{cssPreview:true,externalReadOnly:true,cssRenderedVersion:session.changeVersion,localFileUrl:require('node:url').pathToFileURL(session.entryHtml).href}));
       }
@@ -9005,11 +9021,13 @@ function clientScript(config = {}) {
     try{localStorage.setItem(ZOOM_COMPACT_KEY,zoomCompact?'1':'0');}catch(_){}
     syncZoomUi();followZoomDock(310);
     if(!isDockToggle&&retainedTip){
-      // Update in place; preserve the same visible bubble and original position.
+      // Update the visible bubble, then remeasure its new text even when pinned.
       const next=dockTipLabel(btn);
       if(actionTooltip.textContent!==next)actionTooltip.textContent=next;
       actionTipTarget=btn;
       actionTooltip.classList.add('show');
+      positionActionTooltip(btn,true);
+      requestAnimationFrame(()=>{if(actionTipTarget===btn&&actionTooltip.classList.contains('show'))positionActionTooltip(btn,true);});
     }
     if(isDockToggle)pinDockToggleTooltip(zoomDock,zoomDock.querySelector('[data-zoom="'+(effectiveZoomCompact()?'expand':'compact')+'"]'),retainedTip);
   });
@@ -10899,10 +10917,10 @@ function clientScript(config = {}) {
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
     if(CONFIG.cssPreview){
-      STATE.edit=false;INSPECT_ONLY=false;
+      root.classList.add('__vwb_css_preview');STATE.edit=false;INSPECT_ONLY=false;
       editToggle.disabled=false;editToggle.classList.add('vwb-edit-locked');editToggle.setAttribute('aria-disabled','true');editToggle.setAttribute('aria-pressed','false');editToggle.classList.remove('active');editToggle.textContent='Édition OFF';editToggle.title='CSS Preview · HTML fictif, édition indisponible.';
       root.classList.add('__vwb_external_readonly','__vwb_edit_off');document.documentElement.classList.remove('__vwb_edit_on');syncSharedDrawerHeight();
-      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='CSS Preview · exemples générés';return;
+      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='';return;
     }
     if(PHP_PREVIEW){
       const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}
