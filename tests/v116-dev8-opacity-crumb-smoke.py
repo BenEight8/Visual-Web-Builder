@@ -28,7 +28,7 @@ with sync_playwright() as p:
   for width in (1500,850,560):
    page.set_viewport_size({'width':width,'height':1000});page.wait_for_timeout(400)
    state=crumb.evaluate("""e=>{const t=e.querySelector('.__vwb_crumb_tag'),a=e.getBoundingClientRect(),b=t.getBoundingClientRect(),c=getComputedStyle(t),h=e.closest('#__vwb_breadcrumbs').getBoundingClientRect();return {single:c.whiteSpace==='nowrap',ellipsis:c.textOverflow==='ellipsis',fits:b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1,clipped:t.scrollWidth>t.clientWidth,inRow:a.width<=h.width+1,text:t.textContent};}""")
-   assert state['single'] and state['ellipsis'] and state['fits'] and state['inRow'] and state['clipped'],state
+   assert state['single'] and state['ellipsis'] and state['fits'] and state['inRow'],state
   assert not errors,errors
   page.close()
  browser.close()

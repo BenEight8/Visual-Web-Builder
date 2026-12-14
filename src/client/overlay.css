@@ -2394,3 +2394,11 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb{box-sizing:border-box!important;max-width:min(360px,100%)!important;min-width:0!important;overflow:hidden!important;white-space:nowrap!important;align-items:center!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb.current{max-width:min(480px,100%)!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb .__vwb_crumb_tag{display:block!important;flex:0 1 auto!important;min-width:0!important;max-width:100%!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;line-height:1.2!important;}
+
+/* DEV.8: a single animated slider, scoped to common or per-interface opacity. */
+#__vwb_opacity_panel .vwb-opacity-mode,#__vwb_opacity_panel .vwb-opacity-target{display:flex!important;gap:4px!important;margin:0 0 10px!important;align-items:center!important;}
+#__vwb_opacity_panel .vwb-opacity-target[hidden]{display:none!important;}
+#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button{flex:1 1 0%!important;min-width:0!important;padding:5px 3px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;border:1px solid #485a72!important;border-radius:6px!important;background:#202b3a!important;color:#c6d5ec!important;font:600 11px/1.35 system-ui,sans-serif!important;cursor:pointer!important;}
+#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button.active{background:#304968!important;border-color:#76aef7!important;color:#f0f6ff!important;}
+#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button:focus-visible{outline:2px solid #87bbff!important;outline-offset:1px!important;}
+:host(.__vwb_booting) #__vwb_opacity_avatar{visibility:hidden!important;}

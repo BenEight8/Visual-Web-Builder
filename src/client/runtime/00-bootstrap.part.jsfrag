@@ -14,7 +14,7 @@ function clientScript(config = {}) {
     if(e.repeat)return;
     window.parent.postMessage(NATIVE_DM?{__vwbNativeEditorTab:true,reverse:e.shiftKey===true}:{__vwbHost:'editor-tab',reverse:e.shiftKey===true},'*');
   },true);
-  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
+  const preferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
   const dmKeys=new Set([...preferenceKeys].filter(k=>!['__vwb_page_zoom_v1','__vwb_edit_mode','__vwb_php_inspect'].includes(k)));
   const dmData=new Map(Object.entries(CONFIG.dmLayout||{}).filter(([k,v])=>dmKeys.has(k)&&typeof v==='string'));
   let preferencePatch={},preferenceTimer=0;
@@ -39,6 +39,18 @@ function clientScript(config = {}) {
     return {getItem:get,setItem:(k,v)=>put(k,String(v)),removeItem:k=>put(k,null),clear:()=>{data.clear();}};
   }
   const localStorage=vwbStorage('localStorage'),sessionStorage=vwbStorage('sessionStorage');
+  const OPACITY_PROFILE_KEY='__vwb_ui_opacity_profile_v1';
+  function initialOpacityProfile(){
+    const clamp=n=>Number.isFinite(n)?Math.max(10,Math.min(100,Math.round(n))):100;
+    let common=100;
+    try{const stored=localStorage.getItem('__vwb_ui_opacity_v1');if(stored!==null)common=clamp(Number(stored));}catch(_){}
+    try{
+      const p=JSON.parse(localStorage.getItem(OPACITY_PROFILE_KEY)||'null');
+      if(p&&['common','separate'].includes(p.mode)&&['common','panel','url','zoom'].every(k=>Number.isInteger(p[k])&&p[k]>=10&&p[k]<=100)&&typeof p.initialized==='boolean')return {mode:p.mode,common:p.common,panel:p.panel,url:p.url,zoom:p.zoom,initialized:p.initialized};
+    }catch(_){}
+    return {mode:'common',common,panel:common,url:common,zoom:common,initialized:false};
+  }
+  const opacityProfile=initialOpacityProfile();
   let nativeState=null,nativeModel=null,nativeApplying=false,nativePendingZoom=null,dmNotifyLoading=null,nativeCssPreviewFrame=0,nativeCssPending=null;
   let nativeTreeRoot=null,nativeTreeVersion=-1,nativeZoomTimer=0,nativeZoomFrame=0,nativeZoomQueued=null,nativeZoomDragging=false,nativePreviewId=0;
   const nativeTreeMeta=new WeakMap();let nativeTreeNodes=new Map(),nativeChildPending=0;
@@ -771,7 +783,7 @@ function clientScript(config = {}) {
   const root = document.createElement('div');
   root.id='__vwb_root';
   // Set the persisted alpha before insertion, not after the first layout.
-  try{const saved=localStorage.getItem('__vwb_ui_opacity_v1');if(saved!==null&&Number.isFinite(Number(saved)))root.style.opacity=String(Math.max(10,Math.min(100,Math.round(Number(saved))))/100);}catch(_){}
+  root.style.opacity=String((opacityProfile.mode==='common'?opacityProfile.common:opacityProfile.panel)/100);
   // Empêcher toute frame montrant le panneau avant restauration de son état masqué.
   if(SAVED_PANEL_HIDDEN)root.style.display='none';
   root.innerHTML = '<div id="__vwb_shell">'+

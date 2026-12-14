@@ -42,6 +42,7 @@ jobs:
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev7-php-diagnostic-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev49-opacity-reload-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-crumb-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-profile-smoke.py
       - name: Commit only the verified generated files
         run: |
           git config user.name "github-actions[bot]"

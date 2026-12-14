@@ -1374,6 +1374,7 @@
   opacityPanel.setAttribute('role','group');
   opacityPanel.setAttribute('aria-label','Opacité des interfaces VWB');
   opacityPanel.innerHTML='<div class="vwb-opacity-head"><strong>Opacité des interfaces</strong><strong id="__vwb_opacity_value" aria-hidden="true">100 %</strong></div>'+
+    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target" role="group" aria-label="Interface à régler" hidden><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="zoom">Zoom</button></div>'+
     '<input id="__vwb_opacity_range" type="range" min="10" max="100" step="1" value="100" aria-label="Opacité de VWB, réglable de 10 à 100 % par pas de 1 %">'+
     '<div class="vwb-opacity-marks" aria-hidden="true">'+
       '<button type="button" class="edge-start" data-value="10" style="left:0%" aria-label="Régler l’opacité à 10 %">10</button>'+
@@ -1471,12 +1472,17 @@
     }catch(_){}
     return 100;
   }
-  let uiOpacityPercent=readOpacity();
+  let opacityTarget='panel';
+  const opacityModeButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-mode]'));
+  const opacityTargetButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-target]'));
+  const opacityTargetGroup=opacityPanel.querySelector('.vwb-opacity-target');
+  function activeOpacityValue(){return opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[opacityTarget];}
+  let uiOpacityPercent=activeOpacityValue();
   const opacityHoverToggle=opacityPanel.querySelector('#__vwb_opacity_hover');
   let opacityHoverEnabled=zoomStored(HOVER_OPACITY_KEY,'0')==='1';
   const opacityHovered=new Set();
   opacityHoverToggle.checked=opacityHoverEnabled;
-  function effectiveInterfaceOpacity(el){return opacityHoverEnabled&&opacityHovered.has(el)?1:uiOpacityPercent/100;}
+  function effectiveInterfaceOpacity(el){const key=el===urlDock?'url':el===zoomDock?'zoom':'panel';return opacityHoverEnabled&&opacityHovered.has(el)?1:(opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[key])/100;}
   function syncInterfaceOpacity(){
     for(const el of [root,zoomDock,urlDock]){
       const alpha=String(effectiveInterfaceOpacity(el));
@@ -1688,6 +1694,7 @@
   }
   function setUiOpacity(value,persist){
     uiOpacityPercent=normalizeOpacity(value);
+    if(persist){if(opacityProfile.mode==='common')opacityProfile.common=uiOpacityPercent;else opacityProfile[opacityTarget]=uiOpacityPercent;saveOpacityProfile();}
     syncInterfaceOpacity();
     opacityRange.value=String(uiOpacityPercent);
     const progress=(uiOpacityPercent-OPACITY_MIN)/(OPACITY_MAX-OPACITY_MIN);
@@ -1698,13 +1705,31 @@
     opacityRange.setAttribute('aria-valuenow',String(uiOpacityPercent));
     opacityRange.setAttribute('aria-valuetext',uiOpacityPercent+' %');
     animateOpacityValue(uiOpacityPercent);
-    opacityToggle.setAttribute('title','Opacité des interfaces : '+uiOpacityPercent+' %');
+    opacityToggle.setAttribute('title',opacityProfile.mode==='common'?'Opacité des interfaces : '+opacityProfile.common+' %':'Opacité · VWB '+opacityProfile.panel+' % · URL '+opacityProfile.url+' % · Zoom '+opacityProfile.zoom+' %');
+    opacityRange.setAttribute('aria-label','Opacité '+(opacityProfile.mode==='common'?'de toutes les interfaces':({panel:'du panneau VWB',url:'de la barre URL',zoom:'de la barre Zoom'})[opacityTarget]));
+    syncOpacityControls();
     opacityMarks.forEach(function(mark){
       const value=Number(mark.getAttribute('data-value')||NaN);
       mark.classList.toggle('active',value===uiOpacityPercent);
     });
-    if(persist){try{localStorage.setItem(UI_OPACITY_KEY,String(uiOpacityPercent));}catch(_){}}
   }
+  function saveOpacityProfile(){
+    try{localStorage.setItem(OPACITY_PROFILE_KEY,JSON.stringify(opacityProfile));localStorage.setItem(UI_OPACITY_KEY,String(opacityProfile.common));}catch(_){}
+  }
+  function syncOpacityControls(){
+    const separate=opacityProfile.mode==='separate';opacityTargetGroup.hidden=!separate;
+    for(const button of opacityModeButtons){const active=button.dataset.opacityMode===opacityProfile.mode;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
+    const labels={panel:'VWB',url:'URL',zoom:'Zoom'};
+    for(const button of opacityTargetButtons){const key=button.dataset.opacityTarget;const active=key===opacityTarget;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.textContent=labels[key]+' '+opacityProfile[key]+' %';}
+  }
+  for(const button of opacityModeButtons)button.addEventListener('click',()=>{
+    const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
+    if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
+    opacityProfile.mode=mode;saveOpacityProfile();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
+  });
+  for(const button of opacityTargetButtons)button.addEventListener('click',()=>{
+    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;setUiOpacity(activeOpacityValue(),false);
+  });
   function closeOpacityPanel(restoreFocus){
     opacityPanel.classList.remove('open');
     opacityToggle.setAttribute('aria-expanded','false');
