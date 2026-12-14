@@ -32,8 +32,23 @@ with sync_playwright() as p:
  assert order()==['url','panel','zoom']
  url=ui.locator('[data-opacity-target=url]');url.hover();page.wait_for_timeout(220)
  assert ui.locator('.vwb-opacity-target-frame.show').count()==1
+ popup=ui.locator('#__vwb_opacity_panel')
+ arrow=ui.locator('.vwb-opacity-target-arrow.show');assert arrow.count()==1
+ assert arrow.get_attribute('data-side') in ('left','right','top','bottom')
+ before=popup.bounding_box();page.wait_for_timeout(300);after=popup.bounding_box()
+ assert abs(before['x']-after['x'])<1 and abs(before['y']-after['y'])<1
  frame=ui.locator('.vwb-opacity-target-frame.show').bounding_box();dock=ui.locator('#__vwb_url_dock').bounding_box()
  assert abs(frame['x']-dock['x'])<2 and abs(frame['width']-dock['width'])<2
+ def intersects(a,b):
+  return min(a['x']+a['width'],b['x']+b['width'])>max(a['x'],b['x'])+1 and min(a['y']+a['height'],b['y']+b['height'])>max(a['y'],b['y'])+1
+ assert not intersects(after,dock) and not intersects(after,ui.locator('#__vwb_zoom_dock').bounding_box())
+ ui.locator('[data-opacity-target=panel]').hover();page.wait_for_timeout(220)
+ frame=ui.locator('.vwb-opacity-target-frame.show')
+ shell=ui.locator('#__vwb_shell')
+ assert frame.evaluate("e=>getComputedStyle(e).borderRadius")==shell.evaluate("e=>getComputedStyle(e).borderRadius")
+ assert frame.bounding_box()==shell.bounding_box()
+ assert arrow.count()==1
+ page.mouse.move(2,2);page.wait_for_timeout(220);assert arrow.count()==0
  # Cover all legal slot combinations, including one upper bar only.
  for u,z,left in [('bottom','top-left','url'),('bottom','top-right','url'),('top-left','bottom','url'),('top-right','bottom','url'),('top-left','top-right','url'),('top-right','top-left','zoom'),('bottom','bottom','url')]:
   page.evaluate('slots=>testSlots(...slots)',[u,z])

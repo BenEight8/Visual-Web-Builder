@@ -1491,18 +1491,41 @@
     for(const key of order)opacityTargetGroup.appendChild(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key));
   }
   const opacityPreviewFrames=new Map();
-  for(const [key,element] of [['panel',root],['url',urlDock],['zoom',zoomDock]]){
+  for(const [key,element] of [['panel',root.querySelector('#__vwb_shell')||root],['url',urlDock],['zoom',zoomDock]]){
     const frame=document.createElement('div');frame.className='vwb-opacity-target-frame';frame.setAttribute('aria-hidden','true');
-    vwbUiMount.insertBefore(frame,opacityPanel);opacityPreviewFrames.set(key,{element,frame});
+    const arrow=document.createElement('div');arrow.className='vwb-opacity-target-arrow';arrow.setAttribute('aria-hidden','true');
+    // A compact arrow attached to the popup, not a line across the page.
+    arrow.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
+    vwbUiMount.insertBefore(frame,opacityPanel);vwbUiMount.insertBefore(arrow,opacityPanel);opacityPreviewFrames.set(key,{element,frame,arrow});
+  }
+  function positionOpacityArrow(arrow,target){
+    const p=opacityPanel.getBoundingClientRect(),x=target.left+target.width/2,y=target.top+target.height/2;
+    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),n));
+    // Left/right/top are preferred. A target directly below needs the
+    // bottom edge to keep the direction truthful.
+    const candidates=[{side:'left',x:p.left-11,y:clamp(y,p.top+15,p.bottom-15),gap:p.left-target.right},{side:'right',x:p.right+11,y:clamp(y,p.top+15,p.bottom-15),gap:target.left-p.right},{side:'top',x:clamp(x,p.left+15,p.right-15),y:p.top-11,gap:p.top-target.bottom},{side:'bottom',x:clamp(x,p.left+15,p.right-15),y:p.bottom+11,gap:target.top-p.bottom}];
+    const v=opacityViewport();
+    const available=candidates.filter(c=>c.x>=v.left+9&&c.x<=v.right-9&&c.y>=v.top+9&&c.y<=v.bottom-9);
+    const pool=available.length?available:candidates;
+    const separated=pool.filter(c=>c.gap>=0);
+    const pick=(separated.length?separated:pool).reduce((a,b)=>Math.hypot(a.x-x,a.y-y)<=Math.hypot(b.x-x,b.y-y)?a:b);
+    const tx=clamp(pick.x,target.left,target.right),ty=clamp(pick.y,target.top,target.bottom);
+    const angle=Math.atan2(ty-pick.y,tx-pick.x)*180/Math.PI;
+    arrow.dataset.side=pick.side;arrow.style.left=pick.x+'px';arrow.style.top=pick.y+'px';arrow.style.setProperty('--vwb-opacity-arrow-angle',angle+'deg');
   }
   let opacityPreviewKeys=[],opacityPreviewRaf=0;
   function paintOpacityPreview(){
     opacityPreviewRaf=0;
-    for(const [key,{element,frame}] of opacityPreviewFrames){
+    for(const [key,{element,frame,arrow}] of opacityPreviewFrames){
       const r=element.getBoundingClientRect(),cs=getComputedStyle(element);
       const show=opacityPanel.classList.contains('open')&&opacityPreviewKeys.includes(key)&&r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none';
       frame.classList.toggle('show',show);
+      // A single arrow for an individual target. In Ensemble, three
+      // outlines are clearer than several overlapping arrows.
+      const showArrow=show&&opacityPreviewKeys.length===1;
+      arrow.classList.toggle('show',showArrow);
       if(show){frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';frame.style.borderRadius=cs.borderRadius;}
+      if(showArrow)positionOpacityArrow(arrow,r);
     }
     if(opacityPreviewKeys.length&&opacityPanel.classList.contains('open'))opacityPreviewRaf=requestAnimationFrame(paintOpacityPreview);
   }
@@ -1721,6 +1744,8 @@
     };
   }
   function opacityClamp(value,lo,hi){return Math.max(lo,Math.min(Math.max(lo,hi),value));}
+  // Position only from geometry/opening/mode changes, NEVER from target hover.
+  // Reserve the expanded mode's height so switching modes cannot cover a dock.
   function positionOpacityPanel(){
     scheduleOpacityAvatar();
     if(!opacityPanel.classList.contains('open'))return;
@@ -1728,12 +1753,30 @@
     const r=opacityToggle.getBoundingClientRect();
     const toolbar=opacityToggle.closest('#__vwb_top');
     const base=toolbar?toolbar.getBoundingClientRect():r;
-    const width=opacityPanel.offsetWidth||282,height=opacityPanel.offsetHeight||150;
-    const gap=7,vv=opacityViewport();
-    const above=base.top-height-gap;
-    const top=above>=vv.top?above:base.bottom+gap;
-    opacityPanel.style.left=Math.round(opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width))+'px';
-    opacityPanel.style.top=Math.round(opacityClamp(top,vv.top,vv.bottom-height))+'px';
+    const vv=opacityViewport(),gap=12,width=opacityPanel.offsetWidth||282;
+    const height=opacityPanel.offsetHeight||150;
+    const reserve=Math.max(0,38-opacityTargetSlide.offsetHeight);
+    const h=height+reserve;
+    const preferredX=opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width);
+    const preferredY=opacityClamp(base.top-h-gap,vv.top,vv.bottom-h);
+    const docks=[urlDock,zoomDock].filter(el=>{const c=getComputedStyle(el);return c.display!=='none'&&c.visibility!=='hidden';}).map(el=>el.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
+    const obstacles=[...docks,root.querySelector('#__vwb_shell')?.getBoundingClientRect()].filter(b=>b&&b.width>0&&b.height>0);
+    const xs=[preferredX,vv.left,vv.right-width];
+    const ys=[preferredY,vv.top,vv.bottom-h,base.bottom+gap];
+    for(const b of obstacles){xs.push(b.left-width-gap,b.right+gap);ys.push(b.top-h-gap,b.bottom+gap);}
+    const candidates=[];
+    for(const x0 of xs)for(const y0 of ys){
+      const x=opacityClamp(x0,vv.left,vv.right-width),y=opacityClamp(y0,vv.top,vv.bottom-h);
+      const overlap=b=>Math.max(0,Math.min(x+width,b.right+gap)-Math.max(x,b.left-gap))*Math.max(0,Math.min(y+h,b.bottom+gap)-Math.max(y,b.top-gap));
+      const dockOverlap=docks.reduce((n,b)=>n+overlap(b),0);
+      const total=obstacles.reduce((n,b)=>n+overlap(b),0);
+      const distance=Math.abs(y-preferredY)+Math.abs(x-preferredX)*1.25;
+      candidates.push({x,y,score:dockOverlap*10000+total*100+distance});
+    }
+    const best=candidates.reduce((a,b)=>a.score<=b.score?a:b);
+    const left=Math.round(best.x)+'px',top=Math.round(best.y)+'px';
+    if(opacityPanel.style.left!==left)opacityPanel.style.left=left;
+    if(opacityPanel.style.top!==top)opacityPanel.style.top=top;
   }
   function setUiOpacity(value,persist){
     uiOpacityPercent=normalizeOpacity(value);

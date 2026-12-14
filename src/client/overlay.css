@@ -2439,3 +2439,11 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled::after{display:none!important;}
 /* Keep the sliding contents visible during collapse, but never clickable. */
 #__vwb_opacity_panel .vwb-opacity-target-slide:not(.expanded)>.vwb-opacity-target{visibility:visible!important;}
+
+/* PRE-DEV.8: directional target indicator independent of popup hover. */
+.vwb-opacity-target-frame{box-shadow:0 0 0 1px #8cc4ff80!important;}
+.vwb-opacity-target-arrow{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;display:grid!important;place-items:center!important;width:22px!important;height:22px!important;box-sizing:border-box!important;border:1px solid #8cc4ff!important;border-radius:6px!important;background:#1a293c!important;color:#a8d3ff!important;opacity:0!important;transform:translate(-50%,-50%) scale(.8)!important;transition:opacity .15s ease,transform .15s ease!important;}
+.vwb-opacity-target-arrow.show{opacity:1!important;transform:translate(-50%,-50%) scale(1)!important;}
+.vwb-opacity-target-arrow svg{width:17px!important;height:17px!important;transform:rotate(var(--vwb-opacity-arrow-angle,0deg));}
+#__vwb_opacity_panel.open{transition:opacity .16s ease,transform .2s cubic-bezier(.16,.82,.28,1),visibility .2s,top .2s cubic-bezier(.22,.8,.25,1),left .2s cubic-bezier(.22,.8,.25,1)!important;}
+@media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}
