@@ -35,10 +35,16 @@ with sync_playwright() as p:
  popup=ui.locator('#__vwb_opacity_panel')
  arrow=ui.locator('.vwb-opacity-target-arrow.show');assert arrow.count()==1
  assert arrow.get_attribute('data-side') in ('left','right','top','bottom')
+ path=arrow.locator('.vwb-opacity-arrow-line').get_attribute('d')
+ coords=list(map(float,re.findall(r'[-+]?[0-9]*\.?[0-9]+',path)))
+ assert len(coords)==4 and ((coords[2]-coords[0])**2+(coords[3]-coords[1])**2)**.5>35,path
+ assert ui.locator('.vwb-opacity-target-frame.show').evaluate("e=>getComputedStyle(e).borderTopWidth")=='3px'
  before=popup.bounding_box();page.wait_for_timeout(300);after=popup.bounding_box()
  assert abs(before['x']-after['x'])<1 and abs(before['y']-after['y'])<1
  frame=ui.locator('.vwb-opacity-target-frame.show').bounding_box();dock=ui.locator('#__vwb_url_dock').bounding_box()
  assert abs(frame['x']-dock['x'])<2 and abs(frame['width']-dock['width'])<2
+ assert dock['x']-1<=coords[2]<=dock['x']+dock['width']+1 and dock['y']-1<=coords[3]<=dock['y']+dock['height']+1
+ assert popup.evaluate("e=>!getComputedStyle(e).transitionProperty.split(',').map(s=>s.trim()).some(s=>s==='top'||s==='left'||s==='all')")
  def intersects(a,b):
   return min(a['x']+a['width'],b['x']+b['width'])>max(a['x'],b['x'])+1 and min(a['y']+a['height'],b['y']+b['height'])>max(a['y'],b['y'])+1
  assert not intersects(after,dock) and not intersects(after,ui.locator('#__vwb_zoom_dock').bounding_box())
@@ -72,6 +78,19 @@ with sync_playwright() as p:
  toggle=ui.locator('#__vwb_opacity_hover');toggle.hover();page.mouse.down();page.wait_for_timeout(230)
  transform=toggle.evaluate("e=>getComputedStyle(e,'::after').transform")
  assert transform.startswith('matrix(') and abs(float(transform[7:-1].split(',')[4])-7)<.3,transform
+ page.mouse.up();page.wait_for_timeout(230);assert toggle.is_checked()
+ # Drag in both directions, reverse while held, and commit only on release.
+ box=toggle.bounding_box();x=box['x'];y=box['y']+box['height']/2
+ page.mouse.move(x+box['width']-9,y);page.mouse.down()
+ page.mouse.move(x+9,y,steps=6)
+ assert toggle.is_checked()
+ assert abs(float(toggle.evaluate("e=>getComputedStyle(e,'::after').transform")[7:-1].split(',')[4]))<1
+ page.mouse.move(x+box['width']-9,y,steps=6)
+ assert toggle.is_checked()
+ page.mouse.move(x+9,y,steps=6);page.mouse.up();page.wait_for_timeout(230)
+ assert not toggle.is_checked()
+ page.mouse.move(x+9,y);page.mouse.down();page.mouse.move(x+box['width']-9,y,steps=6)
+ assert not toggle.is_checked()
  page.mouse.up();page.wait_for_timeout(230);assert toggle.is_checked()
  ui.locator('[data-opacity-mode=common]').click();page.wait_for_timeout(350)
  assert slide.get_attribute('aria-hidden')=='true'

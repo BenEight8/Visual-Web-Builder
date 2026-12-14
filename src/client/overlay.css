@@ -2447,3 +2447,16 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 .vwb-opacity-target-arrow svg{width:17px!important;height:17px!important;transform:rotate(var(--vwb-opacity-arrow-angle,0deg));}
 #__vwb_opacity_panel.open{transition:opacity .16s ease,transform .2s cubic-bezier(.16,.82,.28,1),visibility .2s,top .2s cubic-bezier(.22,.8,.25,1),left .2s cubic-bezier(.22,.8,.25,1)!important;}
 @media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}
+
+/* PRE-DEV.8: full-length pointer-free connector and more visible rounded target. */
+.vwb-opacity-target-frame{border:3px solid #8cc4ff!important;box-shadow:0 0 0 1px #24466a,0 0 8px #8cc4ff88!important;}
+.vwb-opacity-target-arrow,.vwb-opacity-target-arrow.show{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;border:0!important;border-radius:0!important;background:transparent!important;display:block!important;transform:none!important;pointer-events:none!important;transition:opacity .15s ease!important;}
+.vwb-opacity-target-arrow svg{width:100%!important;height:100%!important;transform:none!important;overflow:visible!important;pointer-events:none!important;}
+.vwb-opacity-arrow-shadow{stroke:#172b42;stroke-width:4.5;stroke-linecap:round;opacity:.8;}
+.vwb-opacity-arrow-line{stroke:#8cc4ff;stroke-width:2.5;stroke-linecap:round;}
+.vwb-opacity-arrow-head{fill:#8cc4ff;stroke:#25466b;stroke-width:.7;stroke-linejoin:round;}
+#__vwb_opacity_panel.open{transition:opacity .16s ease,transform .2s cubic-bezier(.16,.82,.28,1),visibility .2s!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover{touch-action:none!important;user-select:none!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag{background:var(--vwb-hover-switch-bg)!important;border-color:var(--vwb-hover-switch-border)!important;transition:none!important;cursor:grabbing!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag::after{transform:translateX(var(--vwb-hover-thumb-x))!important;transition:none!important;}
+@media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}

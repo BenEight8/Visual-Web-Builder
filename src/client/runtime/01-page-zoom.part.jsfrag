@@ -1494,24 +1494,27 @@
   for(const [key,element] of [['panel',root.querySelector('#__vwb_shell')||root],['url',urlDock],['zoom',zoomDock]]){
     const frame=document.createElement('div');frame.className='vwb-opacity-target-frame';frame.setAttribute('aria-hidden','true');
     const arrow=document.createElement('div');arrow.className='vwb-opacity-target-arrow';arrow.setAttribute('aria-hidden','true');
-    // A compact arrow attached to the popup, not a line across the page.
-    arrow.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
+    arrow.innerHTML='<svg fill="none" xmlns="http://www.w3.org/2000/svg"><path class="vwb-opacity-arrow-shadow"/><path class="vwb-opacity-arrow-line"/><path class="vwb-opacity-arrow-head"/></svg>';
     vwbUiMount.insertBefore(frame,opacityPanel);vwbUiMount.insertBefore(arrow,opacityPanel);opacityPreviewFrames.set(key,{element,frame,arrow});
   }
-  function positionOpacityArrow(arrow,target){
-    const p=opacityPanel.getBoundingClientRect(),x=target.left+target.width/2,y=target.top+target.height/2;
-    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),n));
-    // Left/right/top are preferred. A target directly below needs the
-    // bottom edge to keep the direction truthful.
-    const candidates=[{side:'left',x:p.left-11,y:clamp(y,p.top+15,p.bottom-15),gap:p.left-target.right},{side:'right',x:p.right+11,y:clamp(y,p.top+15,p.bottom-15),gap:target.left-p.right},{side:'top',x:clamp(x,p.left+15,p.right-15),y:p.top-11,gap:p.top-target.bottom},{side:'bottom',x:clamp(x,p.left+15,p.right-15),y:p.bottom+11,gap:target.top-p.bottom}];
-    const v=opacityViewport();
-    const available=candidates.filter(c=>c.x>=v.left+9&&c.x<=v.right-9&&c.y>=v.top+9&&c.y<=v.bottom-9);
-    const pool=available.length?available:candidates;
-    const separated=pool.filter(c=>c.gap>=0);
-    const pick=(separated.length?separated:pool).reduce((a,b)=>Math.hypot(a.x-x,a.y-y)<=Math.hypot(b.x-x,b.y-y)?a:b);
-    const tx=clamp(pick.x,target.left,target.right),ty=clamp(pick.y,target.top,target.bottom);
-    const angle=Math.atan2(ty-pick.y,tx-pick.x)*180/Math.PI;
-    arrow.dataset.side=pick.side;arrow.style.left=pick.x+'px';arrow.style.top=pick.y+'px';arrow.style.setProperty('--vwb-opacity-arrow-angle',angle+'deg');
+  function positionOpacityArrow(arrow,target,key){
+    const p=opacityPanel.getBoundingClientRect();
+    const source=(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key)?.getBoundingClientRect())||p;
+    const sx=source.left+source.width/2,sy=source.top+source.height/2,tx=target.left+target.width/2,ty=target.top+target.height/2;
+    const dx=tx-sx,dy=ty-sy;
+    if(Math.hypot(dx,dy)<1){arrow.classList.remove('show');return;}
+    // Intersect the actual ray with the popup perimeter and target perimeter.
+    const exit=Math.min(dx>0?(p.right-sx)/dx:dx<0?(p.left-sx)/dx:Infinity,dy>0?(p.bottom-sy)/dy:dy<0?(p.top-sy)/dy:Infinity);
+    const enter=1-Math.min(dx?target.width/2/Math.abs(dx):Infinity,dy?target.height/2/Math.abs(dy):Infinity);
+    if(exit>=enter){arrow.classList.remove('show');return;}
+    const x1=sx+dx*exit,y1=sy+dy*exit,x2=sx+dx*enter,y2=sy+dy*enter;
+    const len=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/len,uy=(y2-y1)/len;
+    const tip=Math.min(13,len*.45),half=Math.min(6,tip*.48),hx=x2-ux*tip,hy=y2-uy*tip;
+    const line='M'+x1+' '+y1+' L'+x2+' '+y2;
+    arrow.querySelector('.vwb-opacity-arrow-shadow').setAttribute('d',line);
+    arrow.querySelector('.vwb-opacity-arrow-line').setAttribute('d',line);
+    arrow.querySelector('.vwb-opacity-arrow-head').setAttribute('d','M'+x2+' '+y2+' L'+(hx-uy*half)+' '+(hy+ux*half)+' L'+(hx+uy*half)+' '+(hy-ux*half)+' Z');
+    arrow.dataset.side=Math.abs(x1-p.left)<1?'left':Math.abs(x1-p.right)<1?'right':Math.abs(y1-p.top)<1?'top':'bottom';
   }
   let opacityPreviewKeys=[],opacityPreviewRaf=0;
   function paintOpacityPreview(){
@@ -1525,7 +1528,7 @@
       const showArrow=show&&opacityPreviewKeys.length===1;
       arrow.classList.toggle('show',showArrow);
       if(show){frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';frame.style.borderRadius=cs.borderRadius;}
-      if(showArrow)positionOpacityArrow(arrow,r);
+      if(showArrow)positionOpacityArrow(arrow,r,key);
     }
     if(opacityPreviewKeys.length&&opacityPanel.classList.contains('open'))opacityPreviewRaf=requestAnimationFrame(paintOpacityPreview);
   }
@@ -1664,6 +1667,47 @@
     for(const node of [root,zoomDock,urlDock])node.addEventListener('transitionend',queueOpacityOwners);
     queueOpacityOwners();
   }
+  // A native checkbox retains keyboard/label accessibility, while pointer
+  // capture lets the thumb travel in either direction without committing early.
+  let hoverSwitchDrag=null,hoverSwitchSuppressClick=false,hoverSwitchClickTimer=0;
+  function paintHoverSwitch(progress){
+    const p=Math.max(0,Math.min(1,progress));hoverSwitchDrag.progress=p;
+    opacityHoverToggle.classList.add('vwb-hover-switch-drag');
+    opacityHoverToggle.style.setProperty('--vwb-hover-thumb-x',(p*14)+'px');
+    opacityHoverToggle.style.setProperty('--vwb-hover-switch-bg','rgb('+Math.round(52+4*p)+','+Math.round(62+48*p)+','+Math.round(76+95*p)+')');
+    opacityHoverToggle.style.setProperty('--vwb-hover-switch-border','rgb('+Math.round(97+21*p)+','+Math.round(112+69*p)+','+Math.round(137+118*p)+')');
+  }
+  opacityHoverToggle.addEventListener('pointerdown',e=>{
+    if(e.button!==0||hoverSwitchDrag)return;
+    hoverSwitchDrag={id:e.pointerId,x:e.clientX,initial:opacityHoverToggle.checked,progress:opacityHoverToggle.checked?1:0,moved:false};
+    try{opacityHoverToggle.setPointerCapture(e.pointerId);}catch(_){}
+  });
+  opacityHoverToggle.addEventListener('pointermove',e=>{
+    const d=hoverSwitchDrag;if(!d||d.id!==e.pointerId)return;
+    if(!d.moved&&Math.abs(e.clientX-d.x)<2)return;
+    d.moved=true;const r=opacityHoverToggle.getBoundingClientRect();
+    paintHoverSwitch((e.clientX-r.left-9)/Math.max(1,r.width-18));
+  });
+  function finishHoverSwitch(e,cancel=false){
+    const d=hoverSwitchDrag;if(!d||e&&e.pointerId!==d.id)return;
+    hoverSwitchDrag=null;
+    const next=cancel?d.initial:d.moved?d.progress>=.5:!d.initial;
+    if(d.moved){
+      // Commit only on release; suppress the native click generated by this
+      // pointer sequence so it cannot invert the just-committed checkbox.
+      hoverSwitchSuppressClick=true;clearTimeout(hoverSwitchClickTimer);
+      hoverSwitchClickTimer=setTimeout(()=>{hoverSwitchSuppressClick=false;},0);
+      if(!cancel&&opacityHoverToggle.checked!==next){opacityHoverToggle.checked=next;opacityHoverToggle.dispatchEvent(new Event('change',{bubbles:true}));}
+    }
+    opacityHoverToggle.classList.remove('vwb-hover-switch-drag');
+    opacityHoverToggle.style.removeProperty('--vwb-hover-thumb-x');opacityHoverToggle.style.removeProperty('--vwb-hover-switch-bg');opacityHoverToggle.style.removeProperty('--vwb-hover-switch-border');
+    try{if(opacityHoverToggle.hasPointerCapture(d.id))opacityHoverToggle.releasePointerCapture(d.id);}catch(_){}
+  }
+  opacityHoverToggle.addEventListener('pointerup',e=>finishHoverSwitch(e));
+  opacityHoverToggle.addEventListener('pointercancel',e=>finishHoverSwitch(e,true));
+  opacityHoverToggle.addEventListener('lostpointercapture',e=>finishHoverSwitch(e,true));
+  window.addEventListener('blur',()=>finishHoverSwitch(null,true));
+  opacityHoverToggle.addEventListener('click',e=>{if(hoverSwitchSuppressClick){e.preventDefault();e.stopImmediatePropagation();hoverSwitchSuppressClick=false;}},true);
   opacityHoverToggle.addEventListener('change',()=>{
     opacityHoverEnabled=opacityHoverToggle.checked;
     try{localStorage.setItem(HOVER_OPACITY_KEY,opacityHoverEnabled?'1':'0');}catch(_){}
@@ -1904,7 +1948,17 @@
   window.addEventListener('resize',positionOpacityPanel,{passive:true});
   if(window.visualViewport){window.visualViewport.addEventListener('resize',positionOpacityPanel,{passive:true});window.visualViewport.addEventListener('scroll',positionOpacityPanel,{passive:true});}
   try{const observer=new ResizeObserver(positionOpacityPanel);observer.observe(root);observer.observe(opacityPanel);}catch(_){}
-  const opacityDockObserver=new MutationObserver(()=>{if(opacityPanel.classList.contains('open'))syncOpacityTargetOrder();});for(const dock of [urlDock,zoomDock])opacityDockObserver.observe(dock,{attributes:true,attributeFilter:['style','class']});
+  let opacityDockGeometry='',opacityDockPositionRaf=0;
+  const opacityDockObserver=new MutationObserver(()=>{
+    if(!opacityPanel.classList.contains('open'))return;
+    syncOpacityTargetOrder();
+    // Ignore opacity-only mutations and transient drag/FLIP geometry.
+    const geometry=[urlDock,zoomDock].map(d=>[dockVertical.get(d),d.style.left,d.style.right,d.style.top,d.style.getPropertyValue('--vwb-url-preferred'),d.style.getPropertyValue('--vwb-url-available'),d.classList.contains('compact')].join('|')).join(';');
+    if(geometry===opacityDockGeometry)return;opacityDockGeometry=geometry;
+    if(opacityDockPositionRaf)cancelAnimationFrame(opacityDockPositionRaf);
+    const settle=()=>{opacityDockPositionRaf=0;if(!opacityPanel.classList.contains('open'))return;if(dockMove||dockSwapMotion||[urlDock,zoomDock].some(d=>d.getAnimations().some(a=>a.playState==='running'&&a.effect?.getKeyframes().some(k=>k.translate||k.width||k.top||k.left||k.right)))){opacityDockPositionRaf=requestAnimationFrame(settle);return;}positionOpacityPanel();};
+    opacityDockPositionRaf=requestAnimationFrame(settle);
+  });for(const dock of [urlDock,zoomDock])opacityDockObserver.observe(dock,{attributes:true,attributeFilter:['style','class']});
   setUiOpacity(uiOpacityPercent,false);
   if(CONFIG.showHints===false)root.classList.add('hide-hints');
   const GLOBAL_UI_STATE=(CONFIG.globalUiState&&typeof CONFIG.globalUiState==='object')?CONFIG.globalUiState:{};
