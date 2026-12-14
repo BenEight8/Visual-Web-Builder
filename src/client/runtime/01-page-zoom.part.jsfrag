@@ -1532,12 +1532,23 @@
   function showOpacityPreview(keys){
     opacityPreviewKeys=keys;if(opacityPreviewRaf)cancelAnimationFrame(opacityPreviewRaf);paintOpacityPreview();
   }
-  function previewActiveOpacity(){showOpacityPreview(opacityProfile.mode==='common'?['panel','url','zoom']:[opacityTarget]);}
+  // Layout animations can generate pointerenter under a stationary mouse.
+  // After changing mode, require a real pointer displacement before highlighting.
+  let opacityPreviewBlockedAt=null;
+  function allowOpacityPreview(e){
+    if(!opacityPreviewBlockedAt)return true;
+    if(e.type==='pointermove'&&(Math.abs(e.clientX-opacityPreviewBlockedAt.x)>1||Math.abs(e.clientY-opacityPreviewBlockedAt.y)>1)){opacityPreviewBlockedAt=null;return true;}
+    return false;
+  }
+  function previewActiveOpacity(e){if(allowOpacityPreview(e))showOpacityPreview(opacityProfile.mode==='common'?['panel','url','zoom']:[opacityTarget]);}
   for(const button of opacityTargetButtons){
-    button.addEventListener('pointerenter',()=>showOpacityPreview([button.dataset.opacityTarget]));
+    const preview=e=>{if(allowOpacityPreview(e)&&opacityProfile.mode==='separate')showOpacityPreview([button.dataset.opacityTarget]);};
+    button.addEventListener('pointerenter',preview);
+    button.addEventListener('pointermove',preview);
     button.addEventListener('pointerleave',()=>showOpacityPreview([]));
   }
   opacityTrack.addEventListener('pointerenter',previewActiveOpacity);
+  opacityTrack.addEventListener('pointermove',previewActiveOpacity);
   opacityTrack.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
   opacityPanel.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
   window.addEventListener('blur',()=>showOpacityPreview([]));
@@ -1809,8 +1820,9 @@
     const labels={panel:'VWB',url:'URL',zoom:'Zoom'};
     for(const button of opacityTargetButtons){const key=button.dataset.opacityTarget;const active=key===opacityTarget;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.textContent=labels[key]+' '+opacityProfile[key]+' %';}
   }
-  for(const button of opacityModeButtons)button.addEventListener('click',()=>{
+  for(const button of opacityModeButtons)button.addEventListener('click',e=>{
     const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
+    opacityPreviewBlockedAt={x:e.clientX,y:e.clientY};
     if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
     showOpacityPreview([]);opacityProfile.mode=mode;saveOpacityProfile();beginOpacityJump();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
   });
@@ -1818,7 +1830,7 @@
     if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;beginOpacityJump();setUiOpacity(activeOpacityValue(),false);showOpacityPreview([opacityTarget]);
   });
   function closeOpacityPanel(restoreFocus){
-    opacityPanel.classList.remove('open');showOpacityPreview([]);
+    opacityPanel.classList.remove('open');opacityPreviewBlockedAt=null;showOpacityPreview([]);
     opacityToggle.setAttribute('aria-expanded','false');
     if(restoreFocus)opacityToggle.focus({preventScroll:true});
     // Le focus rendu par la croix ne vaut PAS survol. Rejouer le tooltip
