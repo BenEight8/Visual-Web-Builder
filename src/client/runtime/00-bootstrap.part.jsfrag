@@ -770,6 +770,8 @@ function clientScript(config = {}) {
 
   const root = document.createElement('div');
   root.id='__vwb_root';
+  // Set the persisted alpha before insertion, not after the first layout.
+  try{const saved=localStorage.getItem('__vwb_ui_opacity_v1');if(saved!==null&&Number.isFinite(Number(saved)))root.style.opacity=String(Math.max(10,Math.min(100,Math.round(Number(saved))))/100);}catch(_){}
   // Empêcher toute frame montrant le panneau avant restauration de son état masqué.
   if(SAVED_PANEL_HIDDEN)root.style.display='none';
   root.innerHTML = '<div id="__vwb_shell">'+

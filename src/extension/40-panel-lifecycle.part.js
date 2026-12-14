@@ -917,6 +917,10 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(!fromCurrent&&!fromPending)return;
     // Reply before any chrome is revealed, including preloaded replacement frames.
     if((d.__vwbHost==='dm-boot-request'||d.__vwbHost==='ready'&&d.dmBootPending===true)&&e.origin===new URL(initialUrl).origin&&validDockToken(d.dockToken)){syncPreviewDmBoot(fromPending?pendingFrame:f,d.dockToken);if(d.__vwbHost==='dm-boot-request')return;}
+    if(d.__vwbHost==='opacity-boot-request'&&validDockToken(d.dockToken)){
+      const frame=fromPending?pendingFrame:f;
+      try{frame.contentWindow.postMessage({__vwbHostCommand:'opacity-boot-state',dockToken:d.dockToken,point:pointerOutsideFrame?null:opacityHoverPoint},'*');}catch(_){}return;
+    }
     if(fromPending){
       if(d.__vwbHost==='page-title'&&typeof d.title==='string'){if(pendingAddressNavigation&&Number(d.httpStatus)>=400){const status=Number(d.httpStatus);cancelSeamlessReload(false);try{f.contentWindow.postMessage({__vwbHostCommand:'address-http-error',status},'*');}catch(_){}return;}pendingTitle=d.title;pendingPageUrl=validPageUrl(d.url);return;}
       if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}

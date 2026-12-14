@@ -2385,3 +2385,12 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 :host(.__vwb_favorite_grabbing) #__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort .__vwb_favorite_grip{cursor:grabbing!important}
 #__vwb_fields label.__vwb_favorite_item .__vwb_favorite_sort .__vwb_favorite_grip:active{cursor:grabbing!important}
 #__vwb_fields label.__vwb_favorite_item .__vwb_favorite_move svg{width:13px!important;height:13px!important;display:block!important;margin:auto!important;pointer-events:none!important;transform-origin:center!important}
+
+/* DEV.8: prevent the first rendered frame from using a transient alpha. */
+:host(.__vwb_booting) #__vwb_root,:host(.__vwb_booting) #__vwb_root *{visibility:hidden!important;pointer-events:none!important;transition:none!important}
+:host(.__vwb_opacity_restoring) :is(#__vwb_root,#__vwb_zoom_dock,#__vwb_url_dock),:host(.__vwb_opacity_restoring) #__vwb_url_dock:not(.compact){transition:none!important}
+/* Responsive single-line breadcrumbs: use more space when available, never
+   let a long selector spill out of its button or increase the line height. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb{box-sizing:border-box!important;max-width:min(360px,100%)!important;min-width:0!important;overflow:hidden!important;white-space:nowrap!important;align-items:center!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb.current{max-width:min(480px,100%)!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb .__vwb_crumb_tag{display:block!important;flex:0 1 auto!important;min-width:0!important;max-width:100%!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;line-height:1.2!important;}

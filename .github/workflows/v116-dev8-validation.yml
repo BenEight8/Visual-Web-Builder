@@ -2,7 +2,7 @@ name: VWB 1.1.6 DEV.8 - Build and validate (no publication)
 on:
   push:
     branches: [feature/vwb-116-dev8]
-    paths: ['.github/workflows/v116-dev8-validation.yml','src/extension/update-manager.js','src/extension/update-popup.js','src/server/requests/05-php-preview.part.js','tests/**']
+    paths: ['.github/workflows/v116-dev8-validation.yml','src/extension/update-manager.js','src/extension/update-popup.js','src/server/requests/05-php-preview.part.js','src/client/**','src/extension/40-panel-lifecycle.part.js','tests/**']
 permissions:
   contents: write
 jobs:
@@ -40,6 +40,8 @@ jobs:
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev5-favorites-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev6-favorites-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev7-php-diagnostic-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev49-opacity-reload-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-crumb-smoke.py
       - name: Commit only the verified generated files
         run: |
           git config user.name "github-actions[bot]"

@@ -494,12 +494,12 @@
     // Éviter de montrer les anciennes positions ou une largeur développée.
     positionZoomDock();
     requestAnimationFrame(function(){positionZoomDock();requestAnimationFrame(function(){
-      positionZoomDock();vwbUiHost.classList.remove('__vwb_booting');
-      // Deux cycles de rendu supplémentaires pour éviter le swap de l'iframe
-      // pendant que Chromium applique encore les géométries du Shadow DOM.
-      requestAnimationFrame(function(){requestAnimationFrame(function(){
-        positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();
-      });});
+      positionZoomDock();finishOpacityBoot(function(){
+        // Two additional frames keep the iframe swap after final geometry.
+        requestAnimationFrame(function(){requestAnimationFrame(function(){
+          positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();
+        });});
+      });
     });});
   },50);
   if(!NATIVE_DM)startPreviewLiveUpdates();
