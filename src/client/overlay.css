@@ -2467,3 +2467,5 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 
 /* Geometry restoration is not a user gesture: suppress only transient dock layout transitions. */
 :host(.__vwb_dock_geometry_quiet) #__vwb_zoom_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock:not(.compact){transition:none!important;}
+
+#__vwb_root #__vwb_environment[data-kind=css]{background:#263b64!important;color:#b9d5ff!important;border-color:#587bb3!important;}

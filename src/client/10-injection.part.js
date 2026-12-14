@@ -7,7 +7,7 @@ function injectBuilder(input, runtimeConfig = {}, session = null) {
     sourceSyncToken, previewPreferences: session?.preferences || {},
     previewHostHandshake: !!session, detachedAtBoot: !!session?.detached,
     // Le jeton n'est jamais inclus dans les snapshots de sites externes.
-    __vwbRequestToken: runtimeConfig.externalReadOnly ? '' : activePreviewRequestToken };
+    __vwbRequestToken: runtimeConfig.externalReadOnly&&!runtimeConfig.cssPreview ? '' : activePreviewRequestToken };
   const inject = `\n<style id="__vwb_overlay_styles">${overlayCss()}</style>\n<script id="__vwb_overlay_script" data-vwb-source-signature="${clientConfig.sourceSignature}" data-vwb-source-sync="${sourceSyncToken||''}"${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>${clientScript(clientConfig)}</script>\n`;
   let output = annotated.html;
   // Native JS dialogs are suppressed in cross-origin Chromium iframes. Install

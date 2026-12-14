@@ -84,7 +84,7 @@ function clientScript(config = {}) {
   function selectionHasPreviewText(){return selectionTargets().some(isPreviewText);}
   function phpDockerOffline(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDockerOffline:!!CONFIG.phpDockerOffline);}
   function phpDiagnosticPage(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDiagnostic:!!CONFIG.phpDiagnostic);}
-  function phpStaticEditLocked(){return phpDiagnosticPage()||phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
+  function phpStaticEditLocked(){return !!CONFIG.cssPreview||phpDiagnosticPage()||phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
   let INSPECT_ONLY = !phpStaticEditLocked() && ((!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0'));
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
@@ -100,7 +100,7 @@ function clientScript(config = {}) {
   let SAVED_PANEL_HIDDEN=false;
   try{SAVED_PANEL_HIDDEN=(localStorage.getItem('__vwb_panel_hidden_v1')||sessionStorage.getItem('__vwb_panel_hidden_v1'))==='1';}catch(_){try{SAVED_PANEL_HIDDEN=sessionStorage.getItem('__vwb_panel_hidden_v1')==='1';}catch(__){}}
   const STATE = {
-    selected:null, selection:[], selector:'', nodeId:'', edit:EXTERNAL_READONLY?false:SAVED_EDIT_MODE!=='0', lastVersion:PHP_PREVIEW&&Number.isFinite(CONFIG.phpRenderedVersion)?CONFIG.phpRenderedVersion:null, dragging:false, resizing:false,
+    selected:null, selection:[], selector:'', nodeId:'', edit:EXTERNAL_READONLY?false:SAVED_EDIT_MODE!=='0', lastVersion:CONFIG.cssPreview&&Number.isFinite(CONFIG.cssRenderedVersion)?CONFIG.cssRenderedVersion:PHP_PREVIEW&&Number.isFinite(CONFIG.phpRenderedVersion)?CONFIG.phpRenderedVersion:null, dragging:false, resizing:false,
     sx:0, sy:0, startLeft:0, startTop:0, startWidth:0, startHeight:0, startPosition:'static', beforeRect:null,
     altHeld:false, shiftHeld:false, hoveredSelected:false, resizeCorner:'', suppressNextClick:false, gestureX:0, gestureY:0, liveHoverTarget:null,
     emptyReason:'', tab:SAVED_TAB, pseudo:SAVED_PSEUDO, media:SAVED_MEDIA, hidden:SAVED_PANEL_HIDDEN,

@@ -674,13 +674,19 @@
   function updateEditUi(){
     const env=root.querySelector('#__vwb_environment');
     if(env){
-      env.textContent=PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
+      env.textContent=CONFIG.cssPreview?'CSS':PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=CONFIG.cssPreview?'css':PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
       const server=phpDockerOffline()?'Docker indisponible · aperçu statique':CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
-      const tip=PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
+      const tip=CONFIG.cssPreview?'CSS Preview · exemples générés, lecture seule.':PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
       env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
+    if(CONFIG.cssPreview){
+      STATE.edit=false;INSPECT_ONLY=false;
+      editToggle.disabled=false;editToggle.classList.add('vwb-edit-locked');editToggle.setAttribute('aria-disabled','true');editToggle.setAttribute('aria-pressed','false');editToggle.classList.remove('active');editToggle.textContent='Édition OFF';editToggle.title='CSS Preview · HTML fictif, édition indisponible.';
+      root.classList.add('__vwb_external_readonly','__vwb_edit_off');document.documentElement.classList.remove('__vwb_edit_on');syncSharedDrawerHeight();
+      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='CSS Preview · exemples générés';return;
+    }
     if(PHP_PREVIEW){
       const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}
       document.documentElement.classList.toggle('__vwb_edit_on',INSPECT_ONLY);

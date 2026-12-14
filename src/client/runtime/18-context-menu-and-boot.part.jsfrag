@@ -363,6 +363,7 @@
     }catch(e){return false;}
   }
   async function applyLiveWorkspaceChange(change,version){
+    if(CONFIG.cssPreview){if(backgroundRefreshInProgress){try{window.parent.postMessage({__vwbHost:'manual-reload-pending',restoreKeyboardFocus:false},'*');}catch(_){}}else reloadVwbPage();return true;}
     if(!change)return false;
     if(PHP_PREVIEW){if(!change.saved)return true;if(change.kind!=='style'){try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}if(backgroundRefreshInProgress){try{window.parent.postMessage({__vwbHost:'manual-reload-pending',restoreKeyboardFocus:false},'*');}catch(_){}}else reloadVwbPage();return true;}}
     if(change.kind==='style'){const refreshed=await refreshAllExternalSheets(version);if(refreshed!==false)notice.textContent='✓ Styles mis à jour en direct';return true;}
@@ -408,7 +409,7 @@
   let vwbLiveUpdatesStopped=false;
   let phpPollingFailures=0;
   async function pollFallback(){
-    if((EXTERNAL_READONLY&&!PHP_PREVIEW)||vwbLiveUpdatesStopped||!vwbPollingFallback)return;
+    if((EXTERNAL_READONLY&&!PHP_PREVIEW&&!CONFIG.cssPreview)||vwbLiveUpdatesStopped||!vwbPollingFallback)return;
     try{
       const r=await fetch(location.origin+'/__vwb/version',{cache:'no-store'});
       if(r.ok){phpPollingFailures=0;await processPreviewVersion(await r.json());}
@@ -418,7 +419,7 @@
     if(vwbPollingFallback&&!vwbLiveUpdatesStopped)setTimeout(pollFallback,5000);
   }
   function startPreviewLiveUpdates(){
-    if(EXTERNAL_READONLY&&!PHP_PREVIEW)return;
+    if(EXTERNAL_READONLY&&!PHP_PREVIEW&&!CONFIG.cssPreview)return;
     if(typeof EventSource!=='function'){vwbPollingFallback=true;void pollFallback();return;}
     let connected=false;
     let stream;
