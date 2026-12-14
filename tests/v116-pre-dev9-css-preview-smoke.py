@@ -18,7 +18,8 @@ try:
   assert page.evaluate('!window.injected')
   rule=lambda selector:grid.locator('article').filter(has=page.locator('.css-preview-selector',has_text=selector)).first
   stage=grid.locator('article').nth(1).locator('.css-preview-stage')
-  assert stage.evaluate("e=>getComputedStyle(e.shadowRoot.querySelector('.dummy')).backgroundColor")=='rgb(37, 99, 235)'
+  color=stage.evaluate("e=>{const d=e.shadowRoot.querySelector('.dummy'),c=getComputedStyle(d);return [c.backgroundColor,d.style.cssText,c.getPropertyValue('--accent')];}")
+  assert color[0]=='rgb(37, 99, 235)',color
   assert grid.locator('article').nth(2).locator('.css-preview-stage').evaluate("e=>getComputedStyle(e.shadowRoot.querySelector('.dummy')).backgroundColor")=='rgb(30, 64, 175)'
   assert rule('.layout').locator('.css-preview-stage').evaluate("e=>e.shadowRoot.querySelectorAll('.child').length")==3
   assert rule('.badge::before').locator('.css-preview-stage').evaluate("e=>getComputedStyle(e.shadowRoot.querySelector('.dummy'),'::before').content")=='"Test"'

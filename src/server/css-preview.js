@@ -42,7 +42,8 @@ function cssPreviewClient(source){
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const declarations=(target,style)=>{
     if(!style)return;
-    for(const name of Array.from(style)){const value=style.getPropertyValue(name);target.setProperty(name,value,style.getPropertyPriority(name));}
+    // Preserve shorthands containing var(), whose individual longhands can be empty in CSSOM.
+    target.cssText=target.cssText+';'+style.cssText;
   };
   const neutral=s=>s.replace(/::(?:before|after|first-letter|first-line|marker|placeholder)\b/g,'').replace(/:(?:hover|focus-visible|focus-within|focus|active|visited|link|disabled|checked|enabled|target)\b/g,'').trim();
   const pickTag=selector=>{
