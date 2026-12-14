@@ -13,8 +13,8 @@ try:
   errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.goto(url)
   grid=page.locator('#css-preview-rules')
-  assert grid.locator('article').count()==8
-  assert page.locator('#css-preview-summary').inner_text().startswith('8 règles')
+  assert grid.locator('article').count()==11
+  assert page.locator('#css-preview-summary').inner_text().startswith('11 règles')
   assert page.evaluate('!window.injected')
   rule=lambda selector:grid.locator('article').filter(has=page.locator('.css-preview-selector',has_text=selector)).first
   stage=grid.locator('article').nth(1).locator('.css-preview-stage')
@@ -51,6 +51,7 @@ try:
   assert page.locator('#css-preview-usage .css-usage-trigger').inner_text()=='3 fichiers repérés'
   chip.hover();page.wait_for_timeout(220)
   pop=grid.locator('article').nth(1).locator('.css-usage-popover')
+  assert pop.locator('.css-usage-title').inner_text()=='3 fichiers · 5 occurrences'
   assert pop.locator('.css-usage-file').count()==3
   assert pop.locator('.css-usage-file').filter(has_text='other.html').inner_text().endswith('2 ×')
   assert pop.locator('.css-usage-file').filter(has_text='page.php').inner_text().endswith('2 ×')
@@ -75,12 +76,26 @@ try:
   assert page.evaluate("cssNav.some(x=>x.fileId&&x.line===2)")
   page.mouse.click(10,10);page.wait_for_timeout(250)
   assert chip.get_attribute('aria-expanded')=='false'
+  # Chromium canonicalizes the explicit universal pseudo-elements and nth formula.
+  assert grid.locator('article').nth(8).locator('.css-preview-source').inner_text()=='Ligne 11'
+  assert grid.locator('article').nth(9).locator('.css-preview-source').inner_text()=='Ligne 12'
+  assert grid.locator('article').nth(10).locator('.css-preview-source').inner_text()=='Ligne 14'
+  search=page.locator('#css-preview-search')
+  search.fill('.button')
+  assert grid.locator('article').count()==2
+  assert all('.button' in v for v in grid.locator('.css-preview-selector').all_text_contents())
+  search.fill('nth-child')
+  assert grid.locator('article').count()==1
+  search.fill('not-a-real-rule')
+  assert grid.locator('article').count()==0 and grid.locator('.css-preview-empty').is_visible()
+  search.fill('')
+  assert grid.locator('article').count()==11
   base=url.rsplit('/',1)[0]
   assert page.request.get(base+'/other.html').status==403
   assert page.request.post(base+'/__vwb/undo',data={}).status==403
   server.stdin.write('save\n');server.stdin.flush();assert server.stdout.readline().strip()=='saved'
   page.reload()
-  assert grid.locator('article').count()==9
+  assert grid.locator('article').count()==12
   assert not errors,errors
   b.close()
  print('PASS CSS preview render, isolated rules, source line, edit lock and protected routes',flush=True)

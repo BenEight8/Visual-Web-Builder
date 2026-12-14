@@ -229,7 +229,7 @@
       function canActivateDomResult(){if(phpStaticEditLocked())return false;return NATIVE_DM?!!nativeState?.edit:STATE.edit||INSPECT_ONLY;}
       btn.addEventListener('pointerdown',function(e){if(!canActivateDomResult())e.preventDefault();});
       btn.addEventListener('click',function(e){
-        if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();return;}
+        if(!canActivateDomResult()){e.preventDefault();e.stopPropagation();const i=Array.from(domSearchResults.querySelectorAll('button[role="option"]')).indexOf(btn);if(i>=0)setDomSearchActive(i,false,true);return;}
         if(!document.contains(el))return;
         if(NATIVE_DM){const id=nativeTreeMeta.get(el)?.id;if(id&&nativeSend('select-node',{target:id})){nativePreviewId=0;btn.blur();domSearchInput.blur();domSearchPanel.classList.remove('open');}return;}
         const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dom');else commitNavigationPreviewScroll('dom');

@@ -344,6 +344,51 @@
   document.addEventListener('keydown',function(e){if(STATE.lassoActive&&e.key==='Shift'&&!e.repeat){STATE.lassoAllLevels=true;scheduleLasso(STATE.lassoX,STATE.lassoY);}},true);
   document.addEventListener('keyup',function(e){if(STATE.lassoActive&&e.key==='Shift'){STATE.lassoAllLevels=false;scheduleLasso(STATE.lassoX,STATE.lassoY);}},true);
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&STATE.lassoActive){e.preventDefault();e.stopImmediatePropagation();cancelLasso();}},true);
+  // A non-interactive URL hint in read mode only. Do not intercept navigation.
+  const linkHoverTip=document.createElement('div');linkHoverTip.id='__vwb_link_hover_tip';linkHoverTip.setAttribute('aria-hidden','true');vwbUiMount.appendChild(linkHoverTip);
+  let linkHoverAnchor=null,linkHoverTimer=0,linkHoverPoint=null,linkHoverFrame=0;
+  function hideLinkHoverTip(){clearTimeout(linkHoverTimer);linkHoverTimer=0;if(linkHoverFrame)cancelAnimationFrame(linkHoverFrame);linkHoverFrame=0;linkHoverAnchor=null;linkHoverPoint=null;linkHoverTip.classList.remove('show');}
+  function linkHoverAllowed(){return !NATIVE_DM&&!STATE.edit&&!INSPECT_ONLY&&!document.hidden&&!STATE.dragging&&!STATE.resizing&&!STATE.textEditing;}
+  function linkHoverLabel(a){
+    const raw=(a.getAttribute('href')||'').trim();if(!raw||raw==='#')return '';
+    try{
+      const u=new URL(a.href,document.baseURI);
+      if(u.protocol==='javascript:')return 'Exécuter une action';
+      if(u.protocol==='mailto:')return 'Écrire à '+u.pathname;
+      if(u.protocol==='tel:')return 'Appeler '+u.pathname;
+      if(!['http:','https:','file:'].includes(u.protocol))return '';
+      let destination=u.origin===location.origin?u.pathname+u.search+u.hash:u.protocol==='file:'?u.pathname:u.host+u.pathname+u.search+u.hash;
+      if(raw.startsWith('#'))destination=raw;
+      if(destination.length>150)destination=destination.slice(0,147)+'…';
+      return (a.hasAttribute('download')?'Télécharger · ':'Ouvrir · ')+destination;
+    }catch(_){return '';}
+  }
+  function positionLinkHoverTip(){
+    if(!linkHoverAnchor||!linkHoverPoint||!linkHoverAllowed()||!linkHoverAnchor.isConnected){hideLinkHoverTip();return;}
+    const v=opacityViewport(),gap=10,p=linkHoverPoint;
+    linkHoverTip.style.setProperty('max-width',Math.max(0,Math.min(360,v.right-v.left-16))+'px','important');
+    const t=linkHoverTip.getBoundingClientRect(),r=linkHoverAnchor.getBoundingClientRect(),w=t.width,h=t.height;
+    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+    const left=clamp(p.x+14,v.left+8,v.right-w-8),top=clamp(p.y+14,v.top+8,v.bottom-h-8);
+    const candidates=[[left,r.bottom+gap],[left,r.top-h-gap],[r.right+gap,top],[r.left-w-gap,top]];
+    const fits=([x,y])=>x>=v.left+8&&y>=v.top+8&&x+w<=v.right-8&&y+h<=v.bottom-8&&!(x<p.x+8&&x+w>p.x-8&&y<p.y+8&&y+h>p.y-8);
+    const chosen=candidates.find(fits);if(!chosen){linkHoverTip.classList.remove('show');return;}
+    linkHoverTip.style.left=Math.round(chosen[0])+'px';linkHoverTip.style.top=Math.round(chosen[1])+'px';linkHoverTip.classList.add('show');
+  }
+  document.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'||!linkHoverAllowed()||e.buttons){hideLinkHoverTip();return;}
+    const target=vwbEventTarget(e),a=target?.closest?.('a[href],area[href]');
+    if(!a||isBuilder(a)||CONFIG.cssPreview){hideLinkHoverTip();return;}
+    const label=linkHoverLabel(a);if(!label){hideLinkHoverTip();return;}
+    const changed=a!==linkHoverAnchor;linkHoverPoint={x:e.clientX,y:e.clientY};
+    if(changed){clearTimeout(linkHoverTimer);linkHoverTip.classList.remove('show');linkHoverAnchor=a;linkHoverTip.textContent=label;linkHoverTimer=setTimeout(()=>{linkHoverTimer=0;positionLinkHoverTip();},100);}
+    else if(!linkHoverTimer&&!linkHoverFrame)linkHoverFrame=requestAnimationFrame(()=>{linkHoverFrame=0;positionLinkHoverTip();});
+  },true);
+  document.addEventListener('pointerdown',hideLinkHoverTip,true);
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)hideLinkHoverTip();},true);
+  document.addEventListener('scroll',hideLinkHoverTip,true);document.addEventListener('visibilitychange',hideLinkHoverTip);
+  window.addEventListener('blur',hideLinkHoverTip);window.addEventListener('resize',hideLinkHoverTip);
+  new MutationObserver(()=>{if(!linkHoverAllowed())hideLinkHoverTip();}).observe(root,{attributes:true,attributeFilter:['class']});
   // Ordinary local links: wait until site handlers have run (including inline
   // onclick/confirm), then keep the old iframe and its docks until the new one
   // is ready. Forms, downloads, hashes and explicitly targeted links stay native.
