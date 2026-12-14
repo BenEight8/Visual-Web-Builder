@@ -279,7 +279,7 @@ function register(vscode,context,options={}){
  async function action(target,instance,actionName){
   if(disposed||target!==panel||!popupInstance||instance!==popupInstance)return;
   if(actionName==='close'){closePopup();return;}
-  if(!target.active||!target.visible)return;
+  if(!target.active||!target.visible){if(target.visible)sendPopup(target);return;}
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
   if(actionName==='reset-token'&&resetPrevious&&state.phase==='reset'){resetPrevious=null;await context.secrets.delete(SECRET);selected=null;staged=null;authToken=null;releaseRows=[];sameChannel=null;publicTransition=null;devTransition=null;choice='auto';lastSuccess=0;nextSlowCheck=Date.now()+ANONYMOUS_INTERVAL;set({phase:'auth',available:false,version:null,transition:false,publicVersion:null,devVersion:null,notes:'',notesCount:0,notesCatalog:'[]',message:'Jeton supprimé. Connectez le dépôt privé si nécessaire.'});return;}
   if(actionName==='check'&&!installing&&!pendingVersion&&!authBusy){await check(true);return;}
@@ -296,8 +296,13 @@ function register(vscode,context,options={}){
    }
    choice=next;set(selectionPatch(releaseRows));return;
   }
-  if(actionName==='download'){const requested=selected;if(checkTask)await checkTask;if(disposed||target!==panel||instance!==popupInstance||!target.active||!target.visible)return;if(!selected||!requested||selected.version!==requested.version||selected.asset.id!==requested.asset.id||selected.asset.digest!==requested.asset.digest){sendPopup(target);return;}await prepare();return;}
-  if(actionName==='install'){await install();return;}
+  if(actionName==='download'){
+   const requested=selected;if(checkTask)await checkTask;
+   if(disposed||target!==panel||instance!==popupInstance)return;
+   if(!target.active||!target.visible||!selected||!requested||selected.version!==requested.version||selected.asset.id!==requested.asset.id||selected.asset.digest!==requested.asset.digest){sendPopup(target);return;}
+   await prepare();if(!disposed&&target===panel&&instance===popupInstance)sendPopup(target);return;
+  }
+  if(actionName==='install'){await install();if(!disposed&&target===panel&&instance===popupInstance)sendPopup(target);return;}
   if(actionName==='reload'&&pendingVersion&&!installing)await vscode.commands.executeCommand('workbench.action.reloadWindow');
  }
  const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious||devConfirmation)return;open(undefined,undefined,false);if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
