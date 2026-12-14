@@ -39,6 +39,7 @@ jobs:
           fi
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev5-favorites-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev6-favorites-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev7-php-diagnostic-smoke.py
       - name: Commit only the verified generated files
         run: |
           git config user.name "github-actions[bot]"
