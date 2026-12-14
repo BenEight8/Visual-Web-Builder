@@ -23,7 +23,7 @@ try:
   assert grid.locator('article').nth(2).locator('.css-preview-stage').evaluate("e=>getComputedStyle(e.shadowRoot.querySelector('.dummy')).backgroundColor")=='rgb(30, 64, 175)'
   assert rule('.layout').locator('.css-preview-stage').evaluate("e=>e.shadowRoot.querySelectorAll('.child').length")==3
   assert rule('.badge::before').locator('.css-preview-stage').evaluate("e=>getComputedStyle(e.shadowRoot.querySelector('.dummy'),'::before').content")=='"Test"'
-  assert grid.locator('article').nth(1).locator('button').inner_text()=='Ligne 3'
+  assert grid.locator('article').nth(1).locator('.css-preview-source').inner_text()=='Ligne 3'
   ui=page.locator('vwb-isolated-root')
   ui.locator('#__vwb_toggle').wait_for()
   assert ui.locator('#__vwb_environment').inner_text()=='CSS'
