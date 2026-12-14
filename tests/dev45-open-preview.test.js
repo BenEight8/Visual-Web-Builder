@@ -24,7 +24,9 @@ vm.createContext(sandbox);vm.runInContext(code+'\nthis.open=openPreview;this.res
  group.activeTab=tab(b);window.activeTextEditor=editor(a);window.state.focused=true;
  assert.equal(sandbox.resolve().fsPath,b.fsPath);
  assert.equal(sandbox.resolve(a).fsPath,a.fsPath);
- group.activeTab=tab(css);assert.equal(sandbox.resolve(),null);await sandbox.open();assert.equal(calls.length,1);assert.equal(errors.length,0);
+ group.activeTab=tab(css);assert.equal(sandbox.resolve().fsPath,css.fsPath);
+ const cssOpening=sandbox.open();assert.equal(calls.length,2);const cssSession={id:'css',entryHtml:css.fsPath,panel:{visible:true,active:true,viewColumn:1},disposed:false};complete(cssSession);assert.equal(await cssOpening,cssSession);
+ group.activeTab=tab(uri('script.js'));assert.equal(sandbox.resolve(),null);await sandbox.open();assert.equal(calls.length,2);assert.equal(errors.length,0);
  group.activeTab=undefined;group.tabs=[];window.activeTextEditor=undefined;sessions.clear();window.state.focused=false;
  await sandbox.open();assert.equal(errors.length,0);
  window.state.focused=true;await sandbox.open();assert.equal(errors.length,1);
