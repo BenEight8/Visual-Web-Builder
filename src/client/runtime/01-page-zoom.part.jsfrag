@@ -1497,49 +1497,24 @@
     arrow.innerHTML='<svg fill="none" xmlns="http://www.w3.org/2000/svg"><path class="vwb-opacity-arrow-shadow"/><path class="vwb-opacity-arrow-line"/><path class="vwb-opacity-arrow-head"/></svg>';
     vwbUiMount.insertBefore(frame,opacityPanel);vwbUiMount.insertBefore(arrow,opacityPanel);opacityPreviewFrames.set(key,{element,frame,arrow});
   }
-  // Choose a clear, straight connector outside both rectangles. Preserve the
-  // hovered button's horizontal position instead of always aiming at the
-  // target centre, and use an exposed side for offset targets nearby.
-  function opacityArrowEndpoints(p,source,target,viewport){
-    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),n));
-    const sx=source.left+source.width/2,sy=source.top+source.height/2;
-    const tx=target.left+target.width/2,ty=target.top+target.height/2;
-    const pcx=p.left+p.width/2;
-    const pm=Math.min(17,p.width/4,p.height/4),tm=Math.min(16,target.width/4,target.height/4);
-    const px=x=>clamp(x,p.left+pm,p.right-pm),py=y=>clamp(y,p.top+pm,p.bottom-pm);
-    const qx=x=>clamp(x,target.left+tm,target.right-tm),qy=y=>clamp(y,target.top+tm,target.bottom-tm);
-    const below=target.top>=p.bottom,above=target.bottom<=p.top;
-    if(below||above){
-      const edge=below?p.bottom:p.top,far=below?target.top:target.bottom;
-      // A clearly offset, protruding target can be indicated from the
-      // exposed side without drawing a line over the opacity controls.
-      if(tx<pcx-p.width*.12&&target.left<p.left-24&&p.left>viewport.left+6){
-        return {x1:p.left,y1:py(edge),x2:qx(Math.min(p.left-16,target.right-tm)),y2:far,side:'left'};
-      }
-      if(tx>pcx+p.width*.12&&target.right>p.right+24&&p.right<viewport.right-6){
-        return {x1:p.right,y1:py(edge),x2:qx(Math.max(p.right+16,target.left+tm)),y2:far,side:'right'};
-      }
-      const x=px(sx);
-      return {x1:x,y1:edge,x2:qx(x),y2:far,side:below?'bottom':'top'};
-    }
-    if(target.right<=p.left)return {x1:p.left,y1:py(sy),x2:target.right,y2:qy(sy),side:'left'};
-    if(target.left>=p.right)return {x1:p.right,y1:py(sy),x2:target.left,y2:qy(sy),side:'right'};
-    // Overlap is possible in a tiny viewport; do not draw through controls.
-    return null;
-  }
   function positionOpacityArrow(arrow,target,key){
     const p=opacityPanel.getBoundingClientRect();
     const source=(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key)?.getBoundingClientRect())||p;
-    const points=opacityArrowEndpoints(p,source,target,opacityViewport());
-    if(!points||Math.hypot(points.x2-points.x1,points.y2-points.y1)<1){arrow.classList.remove('show');return;}
-    const {x1,y1,x2,y2,side}=points;
+    const sx=source.left+source.width/2,sy=source.top+source.height/2,tx=target.left+target.width/2,ty=target.top+target.height/2;
+    const dx=tx-sx,dy=ty-sy;
+    if(Math.hypot(dx,dy)<1){arrow.classList.remove('show');return;}
+    // Intersect the actual ray with the popup perimeter and target perimeter.
+    const exit=Math.min(dx>0?(p.right-sx)/dx:dx<0?(p.left-sx)/dx:Infinity,dy>0?(p.bottom-sy)/dy:dy<0?(p.top-sy)/dy:Infinity);
+    const enter=1-Math.min(dx?target.width/2/Math.abs(dx):Infinity,dy?target.height/2/Math.abs(dy):Infinity);
+    if(exit>=enter){arrow.classList.remove('show');return;}
+    const x1=sx+dx*exit,y1=sy+dy*exit,x2=sx+dx*enter,y2=sy+dy*enter;
     const len=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/len,uy=(y2-y1)/len;
     const tip=Math.min(13,len*.45),half=Math.min(6,tip*.48),hx=x2-ux*tip,hy=y2-uy*tip;
     const line='M'+x1+' '+y1+' L'+x2+' '+y2;
     arrow.querySelector('.vwb-opacity-arrow-shadow').setAttribute('d',line);
     arrow.querySelector('.vwb-opacity-arrow-line').setAttribute('d',line);
     arrow.querySelector('.vwb-opacity-arrow-head').setAttribute('d','M'+x2+' '+y2+' L'+(hx-uy*half)+' '+(hy+ux*half)+' L'+(hx+uy*half)+' '+(hy-ux*half)+' Z');
-    arrow.dataset.side=side;
+    arrow.dataset.side=Math.abs(x1-p.left)<1?'left':Math.abs(x1-p.right)<1?'right':Math.abs(y1-p.top)<1?'top':'bottom';
   }
   let opacityPreviewKeys=[],opacityPreviewRaf=0;
   function paintOpacityPreview(){
@@ -1810,7 +1785,7 @@
     if(opacityReducedMotion()){
       if(opacityDisplayRaf)cancelAnimationFrame(opacityDisplayRaf);
       opacityDisplayRaf=0;
-      renderOpacityNumber(next);return;
+      resetOpacityDisplay(next);return;
     }
     if(!opacityDisplayRaf&&opacityDisplayValue!==opacityDisplayTarget){
       opacityDisplayRaf=requestAnimationFrame(stepOpacityDisplay);
@@ -1836,9 +1811,8 @@
     const toolbar=opacityToggle.closest('#__vwb_top');
     const base=toolbar?toolbar.getBoundingClientRect():r;
     const vv=opacityViewport(),gap=12,width=opacityPanel.offsetWidth||282;
-    const height=opacityPanel.offsetHeight||150;
-    const reserve=Math.max(0,38-opacityTargetSlide.offsetHeight);
-    const h=height+reserve;
+    // Reserve the fixed expanded row independently of its animated height.
+    const h=Math.max(150,opacityPanel.offsetHeight-opacityTargetSlide.offsetHeight+38);
     const preferredX=opacityClamp(r.left+r.width/2-width/2,vv.left,vv.right-width);
     const preferredY=opacityClamp(base.top-h-gap,vv.top,vv.bottom-h);
     const docks=[urlDock,zoomDock].filter(el=>{const c=getComputedStyle(el);return c.display!=='none'&&c.visibility!=='hidden';}).map(el=>el.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
@@ -1872,7 +1846,10 @@
     scheduleOpacityAvatar();
     opacityRange.setAttribute('aria-valuenow',String(uiOpacityPercent));
     opacityRange.setAttribute('aria-valuetext',uiOpacityPercent+' %');
-    if(contextSwitch)resetOpacityDisplay(uiOpacityPercent);else animateOpacityValue(uiOpacityPercent);
+    // Clear only the interrupted roll, then animate from the displayed value
+    // to the newly selected opacity; never skip the new animation.
+    if(contextSwitch&&opacityDisplayReady)resetOpacityDisplay(opacityDisplayValue);
+    animateOpacityValue(uiOpacityPercent);
     opacityToggle.setAttribute('title',opacityProfile.mode==='common'?'Opacité des interfaces : '+opacityProfile.common+' %':'Opacité · VWB '+opacityProfile.panel+' % · URL '+opacityProfile.url+' % · Zoom '+opacityProfile.zoom+' %');
     opacityRange.setAttribute('aria-label','Opacité '+(opacityProfile.mode==='common'?'de toutes les interfaces':({panel:'du panneau VWB',url:'de la barre URL',zoom:'de la barre Zoom'})[opacityTarget]));
     syncOpacityControls();
@@ -1895,7 +1872,7 @@
     const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
     opacityPreviewBlockedAt={x:e.clientX,y:e.clientY};
     if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
-    showOpacityPreview([]);opacityProfile.mode=mode;saveOpacityProfile();beginOpacityJump();setUiOpacity(activeOpacityValue(),false,true);positionOpacityPanel();
+    showOpacityPreview([]);opacityProfile.mode=mode;saveOpacityProfile();beginOpacityJump();setUiOpacity(activeOpacityValue(),false,true);
   });
   for(const button of opacityTargetButtons)button.addEventListener('click',()=>{
     if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;beginOpacityJump();setUiOpacity(activeOpacityValue(),false,true);showOpacityPreview([opacityTarget]);
@@ -1974,7 +1951,9 @@
   document.addEventListener('pointerdown',function(e){if(opacityPanel.classList.contains('open')&&!vwbEventInside(e,opacityPanel)&&!vwbEventInside(e,opacityToggle))closeOpacityPanel(false);},true);
   window.addEventListener('resize',positionOpacityPanel,{passive:true});
   if(window.visualViewport){window.visualViewport.addEventListener('resize',positionOpacityPanel,{passive:true});window.visualViewport.addEventListener('scroll',positionOpacityPanel,{passive:true});}
-  try{const observer=new ResizeObserver(positionOpacityPanel);observer.observe(root);observer.observe(opacityPanel);}catch(_){}
+  // The target row has a reserved footprint: its slide must not feed back
+  // into popup placement on every ResizeObserver notification.
+  try{const observer=new ResizeObserver(positionOpacityPanel);observer.observe(root);}catch(_){}
   let opacityDockGeometry='',opacityDockPositionRaf=0;
   const opacityDockObserver=new MutationObserver(()=>{
     if(!opacityPanel.classList.contains('open'))return;
