@@ -2460,3 +2460,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag{background:var(--vwb-hover-switch-bg)!important;border-color:var(--vwb-hover-switch-border)!important;transition:none!important;cursor:grabbing!important;}
 #__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag::after{transform:translateX(var(--vwb-hover-thumb-x))!important;transition:none!important;}
 @media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}
+
+/* PRE-DEV.8: isolate stable number glyphs from the odometer's rolling state. */
+#__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-digit-still{transform:none!important;animation:none!important;transition:none!important;top:0!important;line-height:21px!important;}
+#__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-percent-sign{height:21px!important;line-height:21px!important;align-self:center!important;}

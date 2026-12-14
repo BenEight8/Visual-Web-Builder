@@ -7,7 +7,7 @@ cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.8'}
 script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
 marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
 assert marker in script
-script=script.replace(marker,marker+"window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};window.testUrlWidth=n=>{resizeUrlBy(n);return {bottom:urlPreferredWidth,top:urlTopPreferredWidth,limit:urlResizeLimit()};};",1)
+script=script.replace(marker,marker+"window.testArrow=(p,s,t,v)=>opacityArrowEndpoints(p,s,t,v);window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};window.testUrlWidth=n=>{resizeUrlBy(n);return {bottom:urlPreferredWidth,top:urlTopPreferredWidth,limit:urlResizeLimit()};};",1)
 with sync_playwright() as p:
  b=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -28,6 +28,11 @@ with sync_playwright() as p:
  ui.locator('[data-opacity-mode=separate]').click();page.wait_for_timeout(350)
  assert slide.get_attribute('aria-hidden')=='false'
  assert slide.evaluate("e=>e.getBoundingClientRect().height")>20
+ # Same-offset case as the screenshot: use the exposed left edge rather
+ # than pointing at the middle of the bottom edge.
+ cases=page.evaluate("""()=>{const rect=(x,y,w,h)=>({left:x,top:y,right:x+w,bottom:y+h,width:w,height:h});const p=rect(93,18,337,301),s=rect(312,132,95,32),v=rect(0,0,500,500);return [testArrow(p,s,rect(27,332,349,52),v),testArrow(p,s,rect(100,332,300,52),v)];}""")
+ assert cases[0]['side']=='left' and cases[0]['x1']==93,cases
+ assert cases[1]['side']=='bottom' and cases[1]['x1']>320,cases
  order=lambda:ui.locator('[data-opacity-target]').evaluate_all("els=>els.map(e=>e.dataset.opacityTarget)")
  assert order()==['url','panel','zoom']
  url=ui.locator('[data-opacity-target=url]');url.hover();page.wait_for_timeout(220)
@@ -96,6 +101,19 @@ with sync_playwright() as p:
  assert slide.get_attribute('aria-hidden')=='true'
  assert slide.evaluate("e=>e.getBoundingClientRect().height")<2
  assert ui.locator('.vwb-opacity-target-frame.show').count()==0
+ # Change values and immediately alternate modes while a roll may still be active.
+ mode=ui.locator('[data-opacity-mode=separate]');common=ui.locator('[data-opacity-mode=common]')
+ slider=ui.locator('#__vwb_opacity_range')
+ mode.click()
+ slider.evaluate("(e)=>{e.value=10;e.dispatchEvent(new Event('input',{bubbles:true}));}")
+ for _ in range(3):
+  common.click()
+  mode.click()
+  value=ui.locator('#__vwb_opacity_value')
+  assert value.inner_text().strip().replace(' ','').replace('\u00a0','')=='10%'
+  assert value.locator('.vwb-opacity-digit-roll').count()==0
+  tops=value.locator('.vwb-opacity-digit-still').evaluate_all("els=>els.map(e=>e.getBoundingClientRect().top)")
+  assert max(tops)-min(tops)<.5,tops
  assert not errors,errors
  b.close()
  print('PASS animated opacity mode, target preview, switch and swapped docks',flush=True)
