@@ -3121,14 +3121,46 @@ function dockerDocumentRootPath(value){
  if(!root.startsWith('/')||/[\r\n\0\\]/.test(root)||root.split('/').includes('..'))return '';
  return path.posix.normalize(root).replace(/\/+$/,'')||'/';
 }
-async function dockerDocumentRoot(run,id,dir){
+// Apache's global root may differ from the default virtual host serving the published port.
+async function dockerVirtualHostRoot(run,id,dir,command,port){
+ if(!Number.isInteger(port)||port<1||port>65535)return '';
+ try{
+  const dump=String(await run(['exec',id,command,'-S'],dir));
+  const lines=dump.split(/\r?\n/), candidates=[];
+  const endpoint=new RegExp('^\\s*(?:\\*|_default_):'+port+'\\s+(.*)$','i');
+  for(let i=0;i<lines.length;i++){
+   const m=lines[i].match(endpoint);if(!m)continue;
+   let declaration=m[1];
+   if(/^is a NameVirtualHost\b/i.test(declaration)){
+    const next=lines[i+1]?.match(/^\s+default server\s+(.+)$/i);
+    if(!next)return '';declaration=next[1];
+   }
+   const loc=declaration.match(/\((\/etc\/[A-Za-z0-9_./-]+\.conf):(\d+)\)\s*$/);
+   if(!loc||loc[1].split('/').includes('..'))return '';
+   if(!/^\/etc\/(?:apache2\/(?:sites-enabled|sites-available|conf-enabled|conf\.d)|httpd\/(?:conf|conf\.d))\//.test(loc[1]))return '';
+   candidates.push({file:loc[1],line:Number(loc[2])});
+  }
+  if(candidates.length!==1)return '';
+  const c=candidates[0];
+  const config=String(await run(['exec',id,'cat',c.file],dir));
+  const block=config.split(/\r?\n/).slice(c.line-1);
+  if(!/^\s*<VirtualHost\b[^>]*>/i.test(block[0]||''))return '';
+  const end=block.findIndex(l=>/^\s*<\/VirtualHost\s*>/i.test(l));
+  if(end<0)return '';
+  const directives=block.slice(1,end).filter(l=>/^\s*DocumentRoot\b/i.test(l));
+  if(directives.length!==1)return '';
+  const root=directives[0].match(/^\s*DocumentRoot\s+(?:"([^"]+)"|'([^']+)'|([^\s#]+))\s*(?:#.*)?$/i);
+  return root?dockerDocumentRootPath(root[1]||root[2]||root[3]):'';
+ }catch(_){return '';}
+}
+async function dockerDocumentRoot(run,id,dir,port){
  // Read only the single relevant variable, never dump the container environment.
  try{const root=dockerDocumentRootPath(await run(['exec',id,'printenv','WEB_DOCUMENT_ROOT'],dir));if(root)return {root,kind:'environment'};}catch(_){}
  // Alpine and Debian ship different Apache control command names.
  for(const command of ['apache2ctl','apachectl','httpd']){
   try{const dump=await run(['exec',id,command,'-t','-D','DUMP_RUN_CFG'],dir);
    const root=dockerDocumentRootPath((String(dump).match(/Main DocumentRoot:\s*"([^"\r\n]+)"/)||[])[1]);
-   if(root)return {root,kind:'apache-main'};
+   if(root){const virtualRoot=await dockerVirtualHostRoot(run,id,dir,command,port);return virtualRoot?{root:virtualRoot,kind:'apache-vhost'}:{root,kind:'apache-main'};}
   }catch(_){}
  }
  return null;
@@ -3163,7 +3195,8 @@ async function existingPhpBackend(session,run=dockerCommand){
    if(isInside(workspace,source)&&(isInside(source,entry)||projectFallback&&isInside(source,projectFallback.root)))mounts.push({source,destination});
   }
   if(!mounts.length)continue;
-  const detected=configured?null:await dockerDocumentRoot(run,String(row.ID),dir);
+  const targetPorts=[...new Set(ports.map(p=>Number(p.TargetPort)))];
+  const detected=configured?null:await dockerDocumentRoot(run,String(row.ID),dir,targetPorts.length===1?targetPorts[0]:null);
   for(const {source,destination} of mounts){
    // Retain a public directory already inferred locally if probing Apache fails.
    let webRoot=configured?inferred:(isInside(source,inferred)?inferred:source);
@@ -3177,7 +3210,7 @@ async function existingPhpBackend(session,run=dockerCommand){
       if(!isInside(source,mapped)||!fs.statSync(mapped).isDirectory())continue;
       webRoot=mapped;
      }catch(_){continue;}
-    }else if(detected.kind==='environment'){
+    }else if(detected.kind==='environment'||detected.kind==='apache-vhost'){
      // An explicit root in the container that cannot be mapped is not a guessable mount.
      continue;
     }
