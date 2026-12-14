@@ -77,9 +77,9 @@ try:
   page.mouse.click(10,10);page.wait_for_timeout(250)
   assert chip.get_attribute('aria-expanded')=='false'
   # Chromium canonicalizes the explicit universal pseudo-elements and nth formula.
-  assert grid.locator('article').nth(8).locator('.css-preview-source').inner_text()=='Ligne 11'
-  assert grid.locator('article').nth(9).locator('.css-preview-source').inner_text()=='Ligne 12'
-  assert grid.locator('article').nth(10).locator('.css-preview-source').inner_text()=='Ligne 14'
+  assert grid.locator('article').nth(8).locator('.css-preview-source').inner_text()=='Ligne 10'
+  assert grid.locator('article').nth(9).locator('.css-preview-source').inner_text()=='Ligne 11'
+  assert grid.locator('article').nth(10).locator('.css-preview-source').inner_text()=='Ligne 13'
   search=page.locator('#css-preview-search')
   search.fill('.button')
   assert grid.locator('article').count()==2

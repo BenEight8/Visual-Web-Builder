@@ -28,7 +28,7 @@ with sync_playwright() as p:
    page.evaluate('testEditMode()');anchor.hover();page.wait_for_timeout(200);assert 'show' not in (tip.get_attribute('class') or '')
    page.evaluate('testReadMode()')
   ui.locator('#__vwb_dom_search').click();page.wait_for_timeout(300)
-  input=ui.locator('#__vwb_dom_search_input')
+  input=ui.locator('#__vwb_dom_search_panel input')
   input.fill('#target')
   row=ui.locator('#__vwb_dom_search_results button[role=option]').filter(has_text='#target').last
   row.wait_for()
