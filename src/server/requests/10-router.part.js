@@ -82,6 +82,18 @@ async function handleRequest(req, res, session) {
     }
 
     const requestUrl = new URL(req.url, `http://127.0.0.1:${serverPort ?? 0}`);
+    if(session?.cssPreview){
+      if(['GET','HEAD'].includes(req.method)&&requestUrl.pathname==='/__vwb-css-preview'){
+        const source=await readPossiblyOpenDocument(session.entryHtml);
+        if(source===undefined)return send(res,404,'text/plain; charset=utf-8','Fichier CSS introuvable.');
+        const {renderCssPreview}=require(path.join(__dirname,'..','src/server/css-preview.js'));
+        const html=renderCssPreview(String(source),path.basename(session.entryHtml));
+        res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
+        return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{cssPreview:true,externalReadOnly:true,cssRenderedVersion:session.changeVersion,localFileUrl:require('node:url').pathToFileURL(session.entryHtml).href}));
+      }
+      const allowed=['/__vwb/version','/__vwb/ui-state','/__vwb/history'];
+      if(!allowed.includes(requestUrl.pathname)||req.method==='POST'&&requestUrl.pathname!=='/__vwb/ui-state')return sendJson(res,403,{ok:false,error:'CSS Preview : aperçu en lecture seule.'});
+    }
     if(session?.phpMode){
       if(session.phpDockerOffline&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Docker indisponible : édition et inspection suspendues.'});
       if(session.phpInternalSource&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Aperçu statique PHP interne : aucune modification ni source HTML générée.'});

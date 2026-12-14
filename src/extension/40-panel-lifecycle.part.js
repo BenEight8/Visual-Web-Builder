@@ -1,5 +1,5 @@
 function restorableEntry(file){
-  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php)$/i.test(file)?path.resolve(file):'';
+  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php|css)$/i.test(file)?path.resolve(file):'';
 }
 function restorableFile(file){try{return !!file&&fs.statSync(file).isFile();}catch(_){return false;}}
 // Even the temporary/error view retains the source identity across another reload.
@@ -96,7 +96,7 @@ function revealExistingPreview(session,notify=true){
   }catch(_){}
   return session;
 }
-function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php)$/i.test(uri.fsPath);}
+function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php|css)$/i.test(uri.fsPath);}
 function previewCommandOpenUris(){
   const uris=[...(vscode.window.visibleTextEditors||[]).map(e=>e.document?.uri)];
   for(const g of vscode.window.tabGroups?.all||[])for(const tab of g.tabs||[])uris.push(tab.input?.uri);
@@ -135,9 +135,9 @@ async function openPreview(explicit) {
     // No false error while VS Code is inactive, or another valid tab exists.
     if(vscode.window.state?.focused===false)return;
     if(previewCommandOpenUris().length||previewCommandByFile.size||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
-      vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML ou PHP à prévisualiser.',2500);return;
+      vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML, PHP ou CSS à prévisualiser.',2500);return;
     }
-    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML ou PHP.');return;
+    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML, PHP ou CSS.');return;
   }
   lastPreviewCommandUri=uri;
   const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
@@ -155,7 +155,7 @@ async function openPreview(explicit) {
   try{return await opening;}finally{if(previewCommandByFile.get(key)===opening)previewCommandByFile.delete(key);}
 }
 async function openPreviewForUri(uri,placement=null){
-  if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
+  if(!uri||uri.scheme!=='file'||!/\.(?:html?|php|css)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP/CSS local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
   if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement)revealExistingPreview(restored);return restored;}}
@@ -170,7 +170,7 @@ async function openPreviewForUri(uri,placement=null){
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
     const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
     try{
-      if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
+      if(!session.phpMode&&!session.cssPreview&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);
       if(session.disposed)throw new Error('Aperçu fermé pendant son ouverture.');
       const previewUrl=`http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
@@ -1005,6 +1005,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});
     }
+    if(d.__vwbHost==='css-preview-source'&&e.origin===new URL(initialUrl).origin){if(Number.isSafeInteger(d.line)&&d.line>0&&d.line<=1000000)vscode.postMessage({command:'css-preview-source',line:d.line});return;}
     if(d.__vwbHost==='ready'){
       syncSourceToken(e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null);
       if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},e.origin);}catch(_){}}
@@ -1181,6 +1182,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if (uri) { try { await vscode.workspace.fs.writeFile(uri, Buffer.from(message.payload.slice(0, 3000000), 'utf8')); }
       catch(error) { vscode.window.showErrorMessage('Export VWB impossible : '+String(error?.message||error)); } }
       return;
+    }
+    if(message.command==='css-preview-source'&&session.cssPreview&&session.panel===panel&&panel.visible&&Number.isSafeInteger(message.line)&&message.line>0){
+      const document=await vscode.workspace.openTextDocument(session.entryHtml);
+      const editor=await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:false});
+      const line=Math.min(document.lineCount-1,message.line-1),position=new vscode.Position(line,0);
+      editor.selection=new vscode.Selection(position,position);editor.revealRange(new vscode.Range(position,position),vscode.TextEditorRevealType.InCenterIfOutsideViewport);return;
     }
     if (message.command !== 'openSource') return;
     try {

@@ -116,6 +116,7 @@ function phpInternalPreviewHtml(session){
 }
 
 function previewEntryUrlPath(session){
+  if(session.cssPreview)return '/__vwb-css-preview';
   if(session.phpInternalSource)return '/__vwb-php-source-preview';
   const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
   const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;

@@ -374,7 +374,7 @@
     if(NATIVE_DM){nativeSend('reload');return;}
     // Édition ON ou OFF : conserver l'ancien aperçu (et ses deux docks)
     // jusqu'à ce que le nouvel iframe soit entièrement construit et positionné.
-    if(!EXTERNAL_READONLY||PHP_PREVIEW){
+    if(!EXTERNAL_READONLY||PHP_PREVIEW||CONFIG.cssPreview){
       if(backgroundRefreshInProgress)return;
       backgroundRefreshInProgress=true;
       setVwbLoading(true,'Actualisation discrète',10,'quiet');

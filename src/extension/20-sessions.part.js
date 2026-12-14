@@ -8,7 +8,7 @@ function createPreviewSession(entryPath, workspaceRoot) {
     clipboardWriteConsent: false,
     entryHtml: entryPath,
     preferences: readPreviewPreferences({entryHtml:entryPath}),
-    phpMode, phpBackend:null,
+    phpMode, cssPreview:/\.css$/i.test(entryPath), phpBackend:null,
     phpCookiePrefix: phpMode ? `__Secure-vwb-${crypto.randomBytes(16).toString('hex')}-` : null,
     phpCookieKey: phpMode ? crypto.randomBytes(32) : null,
     rootDir: workspaceRoot,
@@ -89,6 +89,7 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
     if (!session || session.disposed || !session.rootDir || !filePath) continue;
     const resolved = path.resolve(filePath);
     const kind=classifyWorkspaceChange(resolved);
+    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml))continue;
     if(phpOnly && !session.phpMode)continue;
     if(session.phpMode && !saved)continue;
     if(!session.phpMode && kind==='php')continue;
