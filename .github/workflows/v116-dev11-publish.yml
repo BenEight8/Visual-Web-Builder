@@ -1,0 +1,55 @@
+name: VWB 1.1.6 DEV.11 - Publish validated VSIX
+on:
+  push:
+    branches: [feature/vwb-116-dev11]
+    paths: ['.github/workflows/v116-dev11-publish.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: be45236168264b3cbd4ac8805f38fb54db1d518a
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm exact validated commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = 'be45236168264b3cbd4ac8805f38fb54db1d518a'
+
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49318129571" --jq '.conclusion')" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49318129571" --jq '.head_sha')" = 'be45236168264b3cbd4ac8805f38fb54db1d518a'
+          test "$(node -p "require('./package.json').version")" = '1.1.6-dev.11'
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- tools/parts.json dist/extension.bundle.js
+      - name: Package exact verified DEV source
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --baseContentUrl "https://github.com/$GITHUB_REPOSITORY/blob/be45236168264b3cbd4ac8805f38fb54db1d518a/" --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/be45236168264b3cbd4ac8805f38fb54db1d518a/" --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.11.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.6-dev.11.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.6-dev.11' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/server/css-preview.js','src/server/css-preview-usage.js','src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - name: Publish new DEV prerelease without overwriting existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.1.6-dev.11 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.6-dev.11 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.11.vsix" --target "be45236168264b3cbd4ac8805f38fb54db1d518a" --prerelease --latest=false --title "VWB 1.1.6-dev.11" --notes-file docs/release-notes/VWB-1.1.6-dev.11-NOTES.md
