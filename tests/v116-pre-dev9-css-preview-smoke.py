@@ -41,19 +41,34 @@ try:
   props=grid.locator('article').nth(1).locator('.css-preview-properties')
   propbtn=props.locator('.css-props-toggle')
   slide=props.locator('.css-props-slide')
-  propbtn.click();page.wait_for_timeout(280)
+  rect=propbtn.bounding_box();page.mouse.click(rect['x']+rect['width']-3,rect['y']+rect['height']/2);page.wait_for_timeout(280)
   assert propbtn.get_attribute('aria-expanded')=='true' and slide.evaluate("e=>e.offsetHeight")>10
   assert slide.evaluate("e=>getComputedStyle(e).transitionProperty").find('grid-template-rows')>=0
   propbtn.click();page.wait_for_timeout(280)
   assert slide.evaluate("e=>e.offsetHeight")<=1 and propbtn.get_attribute('aria-expanded')=='false'
   chip=grid.locator('article').nth(1).locator('.css-usage-trigger')
-  assert chip.inner_text()=='.button · 3 ×',chip.inner_text()
-  assert page.locator('#css-preview-usage .css-usage-trigger').inner_text()=='2 fichiers repérés'
+  assert chip.inner_text()=='5 ×',chip.inner_text()
+  assert page.locator('#css-preview-usage .css-usage-trigger').inner_text()=='3 fichiers repérés'
   chip.hover();page.wait_for_timeout(220)
   pop=grid.locator('article').nth(1).locator('.css-usage-popover')
-  assert pop.locator('.css-usage-file').count()==2
+  assert pop.locator('.css-usage-file').count()==3
   assert pop.locator('.css-usage-file').filter(has_text='other.html').inner_text().endswith('2 ×')
-  assert pop.locator('.css-usage-file').filter(has_text='page.php').inner_text().endswith('1 ×')
+  assert pop.locator('.css-usage-file').filter(has_text='page.php').inner_text().endswith('2 ×')
+  assert pop.locator('.css-usage-file').filter(has_text='fragment.php').inner_text().endswith('1 ×')
+  assert pop.locator('.css-usage-file').filter(has_text='unrelated.html').count()==0
+  identity=grid.locator('article').nth(1).locator('.css-preview-identity')
+  assert identity.locator('.css-usage-trigger').count()==1
+  selector=identity.locator('.css-preview-selector').bounding_box();counter=chip.bounding_box()
+  assert counter['x']>selector['x'] and abs(counter['y']-selector['y'])<8
+  # The disappearing popup stays above neighbouring cards throughout fade-out.
+  page.mouse.move(10,10);page.wait_for_timeout(155)
+  assert chip.get_attribute('aria-expanded')=='false'
+  wrap=identity.locator('.css-usage-wrap')
+  assert 'closing' in (wrap.get_attribute('class') or '')
+  assert pop.evaluate("e=>getComputedStyle(e).visibility")=='visible'
+  page.wait_for_timeout(230)
+  assert pop.evaluate("e=>getComputedStyle(e).visibility")=='hidden'
+  chip.hover();page.wait_for_timeout(220)
   page.evaluate("window.cssNav=[];window.addEventListener('message',e=>{if(e.data?.__vwbHost==='css-preview-source')window.cssNav.push(e.data)})")
   pop.locator('.css-usage-file').filter(has_text='page.php').click()
   page.wait_for_timeout(100)
