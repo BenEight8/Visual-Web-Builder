@@ -140,3 +140,10 @@ test('unchanged background checks do not rebuild open update popup',async()=>{
  assert.equal(p.msgs.filter(x=>x.command==='vwb-update-popup').length,before);
  }finally{h.service.dispose();}
 });
+
+test('inactive but visible popup is resynchronised and can retry download without reopening',async()=>{
+ const h=harness('github_pat_test'),p=mockPanel();try{h.service.watch(p,'classic');await h.service.check(false);h.service.open(p);const id=p.msgs.at(-1).instance;const before=p.msgs.length;
+ p.active=false;await h.service.action(p,id,'download');assert.equal(h.service.getState().phase,'available');assert.equal(p.msgs.length,before+1);assert.equal(p.msgs.at(-1).instance,id);assert.equal(p.msgs.at(-1).state.phase,'available');
+ p.active=true;await h.service.action(p,id,'download');assert.equal(h.service.getState().phase,'ready');assert.equal(h.installed,0);
+ }finally{h.service.dispose();}
+});
