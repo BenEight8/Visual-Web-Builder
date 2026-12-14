@@ -255,7 +255,7 @@ function activate(context) {
         // rafraîchir la Webview même dans les 1,4 s suivant une édition VWB.
         const ext = path.extname(document.uri.fsPath).toLowerCase();
         const isScript=['.js','.mjs','.cjs','.ts','.tsx','.jsx'].includes(ext);
-        if(isScript)queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
+        if(isScript||ext==='.css'&&[...previewSessions.values()].some(s=>s.cssPreview&&!s.disposed&&previewFileKey(s.entryHtml)===previewFileKey(document.uri.fsPath)))queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
         else if([...previewSessions.values()].some(s=>s.phpMode&&!s.disposed))queueWorkspaceDocumentChange(document.uri.fsPath,false,true,true);
       }
     }),
@@ -317,7 +317,7 @@ function createPreviewSession(entryPath, workspaceRoot) {
     clipboardWriteConsent: false,
     entryHtml: entryPath,
     preferences: readPreviewPreferences({entryHtml:entryPath}),
-    phpMode, phpBackend:null,
+    phpMode, cssPreview:/\.css$/i.test(entryPath), phpBackend:null,
     phpCookiePrefix: phpMode ? `__Secure-vwb-${crypto.randomBytes(16).toString('hex')}-` : null,
     phpCookieKey: phpMode ? crypto.randomBytes(32) : null,
     rootDir: workspaceRoot,
@@ -398,6 +398,7 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
     if (!session || session.disposed || !session.rootDir || !filePath) continue;
     const resolved = path.resolve(filePath);
     const kind=classifyWorkspaceChange(resolved);
+    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml))continue;
     if(phpOnly && !session.phpMode)continue;
     if(session.phpMode && !saved)continue;
     if(!session.phpMode && kind==='php')continue;
@@ -675,7 +676,7 @@ function openSettingsPanel(context) {
 // Webview hôte via acquireVsCodeApi().setState(). Les URLs HTTP/ports sont
 // éphémères : seul le fichier source (et son dossier) doit être conservé.
 function restorableEntry(file){
-  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php)$/i.test(file)?path.resolve(file):'';
+  return typeof file==='string'&&file.length<=4096&&path.isAbsolute(file)&&/\.(?:html?|php|css)$/i.test(file)?path.resolve(file):'';
 }
 function restorableFile(file){try{return !!file&&fs.statSync(file).isFile();}catch(_){return false;}}
 // Even the temporary/error view retains the source identity across another reload.
@@ -772,7 +773,7 @@ function revealExistingPreview(session,notify=true){
   }catch(_){}
   return session;
 }
-function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php)$/i.test(uri.fsPath);}
+function isPreviewCommandUri(uri){return uri?.scheme==='file'&&typeof uri.fsPath==='string'&&/\.(?:html?|php|css)$/i.test(uri.fsPath);}
 function previewCommandOpenUris(){
   const uris=[...(vscode.window.visibleTextEditors||[]).map(e=>e.document?.uri)];
   for(const g of vscode.window.tabGroups?.all||[])for(const tab of g.tabs||[])uris.push(tab.input?.uri);
@@ -811,9 +812,9 @@ async function openPreview(explicit) {
     // No false error while VS Code is inactive, or another valid tab exists.
     if(vscode.window.state?.focused===false)return;
     if(previewCommandOpenUris().length||previewCommandByFile.size||[...previewSessions.values()].some(s=>!s.disposed&&s.panel)){
-      vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML ou PHP à prévisualiser.',2500);return;
+      vscode.window.setStatusBarMessage('VWB · sélectionne le fichier HTML, PHP ou CSS à prévisualiser.',2500);return;
     }
-    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML ou PHP.');return;
+    vscode.window.showErrorMessage('Ouvrez d’abord un fichier HTML, PHP ou CSS.');return;
   }
   lastPreviewCommandUri=uri;
   const key=previewFileKey(uri.fsPath),pending=previewCommandByFile.get(key);
@@ -831,7 +832,7 @@ async function openPreview(explicit) {
   try{return await opening;}finally{if(previewCommandByFile.get(key)===opening)previewCommandByFile.delete(key);}
 }
 async function openPreviewForUri(uri,placement=null){
-  if(!uri||uri.scheme!=='file'||!/\.(?:html?|php)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP local requis.');
+  if(!uri||uri.scheme!=='file'||!/\.(?:html?|php|css)$/i.test(uri.fsPath))throw new Error('Fichier HTML/PHP/CSS local requis.');
   const entryPath=uri.fsPath,key=previewFileKey(entryPath);
   const openingInProgress=previewOpeningByFile.get(key);
   if(openingInProgress){const restored=await openingInProgress;if(restored&&!restored.disposed){if(!placement)revealExistingPreview(restored);return restored;}}
@@ -846,7 +847,7 @@ async function openPreviewForUri(uri,placement=null){
     const workspaceRoot=vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath??path.dirname(entryPath);
     const session=createPreviewSession(entryPath,workspaceRoot);previewSessions.set(session.id,session);
     try{
-      if(!session.phpMode&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
+      if(!session.phpMode&&!session.cssPreview&&vscode.workspace.isTrusted===true)await runInPreviewSession(session,async()=>{await migrateLegacyGeneratedCss();});
       await startPreviewServer(session);
       if(session.disposed)throw new Error('Aperçu fermé pendant son ouverture.');
       const previewUrl=`http://127.0.0.1:${session.serverPort}${previewEntryUrlPath(session)}`;
@@ -1681,6 +1682,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(d.__vwbHost==='native-devtools'){
       vscode.postMessage({command:'openNativeDevTools'});
     }
+    if(d.__vwbHost==='css-preview-source'&&e.origin===new URL(initialUrl).origin){if(Number.isSafeInteger(d.line)&&d.line>0&&d.line<=1000000)vscode.postMessage({command:'css-preview-source',line:d.line});return;}
     if(d.__vwbHost==='ready'){
       syncSourceToken(e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null);
       if(e.origin===new URL(initialUrl).origin){if(!updateStatusRequested){updateStatusRequested=true;vscode.postMessage({command:'vwb-update-watch'});}if(updatePopupOpen)try{f.contentWindow.postMessage({__vwbUpdatePopupOpen:true,open:true},e.origin);}catch(_){}if(updateAvailable!==null)try{f.contentWindow.postMessage({__vwbUpdateStatus:true,available:updateAvailable,stage:updateStage},e.origin);}catch(_){}}
@@ -1857,6 +1859,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if (uri) { try { await vscode.workspace.fs.writeFile(uri, Buffer.from(message.payload.slice(0, 3000000), 'utf8')); }
       catch(error) { vscode.window.showErrorMessage('Export VWB impossible : '+String(error?.message||error)); } }
       return;
+    }
+    if(message.command==='css-preview-source'&&session.cssPreview&&session.panel===panel&&panel.visible&&Number.isSafeInteger(message.line)&&message.line>0){
+      const document=await vscode.workspace.openTextDocument(session.entryHtml);
+      const editor=await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:false});
+      const line=Math.min(document.lineCount-1,message.line-1),position=new vscode.Position(line,0);
+      editor.selection=new vscode.Selection(position,position);editor.revealRange(new vscode.Range(position,position),vscode.TextEditorRevealType.InCenterIfOutsideViewport);return;
     }
     if (message.command !== 'openSource') return;
     try {
@@ -3098,6 +3106,7 @@ function phpInternalPreviewHtml(session){
 }
 
 function previewEntryUrlPath(session){
+  if(session.cssPreview)return '/__vwb-css-preview';
   if(session.phpInternalSource)return '/__vwb-php-source-preview';
   const root=session.phpMode?session.phpDocumentRoot:session.rootDir;
   const file=session.phpMode?fs.realpathSync(session.entryHtml):session.entryHtml;
@@ -4198,6 +4207,18 @@ async function handleRequest(req, res, session) {
     }
 
     const requestUrl = new URL(req.url, `http://127.0.0.1:${serverPort ?? 0}`);
+    if(session?.cssPreview){
+      if(['GET','HEAD'].includes(req.method)&&requestUrl.pathname==='/__vwb-css-preview'){
+        const source=await readPossiblyOpenDocument(session.entryHtml);
+        if(source===undefined)return send(res,404,'text/plain; charset=utf-8','Fichier CSS introuvable.');
+        const {renderCssPreview}=require(path.join(__dirname,'..','src/server/css-preview.js'));
+        const html=renderCssPreview(String(source),path.basename(session.entryHtml));
+        res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
+        return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{cssPreview:true,externalReadOnly:true,cssRenderedVersion:session.changeVersion,localFileUrl:require('node:url').pathToFileURL(session.entryHtml).href}));
+      }
+      const allowed=['/__vwb/version','/__vwb/ui-state','/__vwb/history'];
+      if(!allowed.includes(requestUrl.pathname)||req.method==='POST'&&requestUrl.pathname!=='/__vwb/ui-state')return sendJson(res,403,{ok:false,error:'CSS Preview : aperçu en lecture seule.'});
+    }
     if(session?.phpMode){
       if(session.phpDockerOffline&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal','/__vwb/undo','/__vwb/redo','/__vwb/reveal-last','/__vwb/reveal-history'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Docker indisponible : édition et inspection suspendues.'});
       if(session.phpInternalSource&&req.method==='POST'&&['/__vwb/php-css-source','/__vwb/php-css-apply','/__vwb/php-css-reveal','/__vwb/php-markup-reveal'].includes(requestUrl.pathname))return sendJson(res,403,{ok:false,error:'Aperçu statique PHP interne : aucune modification ni source HTML générée.'});
@@ -6831,7 +6852,7 @@ function injectBuilder(input, runtimeConfig = {}, session = null) {
     sourceSyncToken, previewPreferences: session?.preferences || {},
     previewHostHandshake: !!session, detachedAtBoot: !!session?.detached,
     // Le jeton n'est jamais inclus dans les snapshots de sites externes.
-    __vwbRequestToken: runtimeConfig.externalReadOnly ? '' : activePreviewRequestToken };
+    __vwbRequestToken: runtimeConfig.externalReadOnly&&!runtimeConfig.cssPreview ? '' : activePreviewRequestToken };
   const inject = `\n<style id="__vwb_overlay_styles">${overlayCss()}</style>\n<script id="__vwb_overlay_script" data-vwb-source-signature="${clientConfig.sourceSignature}" data-vwb-source-sync="${sourceSyncToken||''}"${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>${clientScript(clientConfig)}</script>\n`;
   let output = annotated.html;
   // Native JS dialogs are suppressed in cross-origin Chromium iframes. Install
@@ -6972,7 +6993,7 @@ function clientScript(config = {}) {
   function selectionHasPreviewText(){return selectionTargets().some(isPreviewText);}
   function phpDockerOffline(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDockerOffline:!!CONFIG.phpDockerOffline);}
   function phpDiagnosticPage(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDiagnostic:!!CONFIG.phpDiagnostic);}
-  function phpStaticEditLocked(){return phpDiagnosticPage()||phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
+  function phpStaticEditLocked(){return !!CONFIG.cssPreview||phpDiagnosticPage()||phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
   let INSPECT_ONLY = !phpStaticEditLocked() && ((!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0'));
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');
@@ -6988,7 +7009,7 @@ function clientScript(config = {}) {
   let SAVED_PANEL_HIDDEN=false;
   try{SAVED_PANEL_HIDDEN=(localStorage.getItem('__vwb_panel_hidden_v1')||sessionStorage.getItem('__vwb_panel_hidden_v1'))==='1';}catch(_){try{SAVED_PANEL_HIDDEN=sessionStorage.getItem('__vwb_panel_hidden_v1')==='1';}catch(__){}}
   const STATE = {
-    selected:null, selection:[], selector:'', nodeId:'', edit:EXTERNAL_READONLY?false:SAVED_EDIT_MODE!=='0', lastVersion:PHP_PREVIEW&&Number.isFinite(CONFIG.phpRenderedVersion)?CONFIG.phpRenderedVersion:null, dragging:false, resizing:false,
+    selected:null, selection:[], selector:'', nodeId:'', edit:EXTERNAL_READONLY?false:SAVED_EDIT_MODE!=='0', lastVersion:CONFIG.cssPreview&&Number.isFinite(CONFIG.cssRenderedVersion)?CONFIG.cssRenderedVersion:PHP_PREVIEW&&Number.isFinite(CONFIG.phpRenderedVersion)?CONFIG.phpRenderedVersion:null, dragging:false, resizing:false,
     sx:0, sy:0, startLeft:0, startTop:0, startWidth:0, startHeight:0, startPosition:'static', beforeRect:null,
     altHeld:false, shiftHeld:false, hoveredSelected:false, resizeCorner:'', suppressNextClick:false, gestureX:0, gestureY:0, liveHoverTarget:null,
     emptyReason:'', tab:SAVED_TAB, pseudo:SAVED_PSEUDO, media:SAVED_MEDIA, hidden:SAVED_PANEL_HIDDEN,
@@ -8245,7 +8266,7 @@ function clientScript(config = {}) {
   const addressSuggestions=document.createElement('div');addressSuggestions.id='__vwb_address_suggestions';addressSuggestions.setAttribute('role','listbox');addressSuggestions.hidden=true;vwbUiMount.appendChild(addressSuggestions);
   function closeAddressSuggestions(){urlInput.setAttribute('aria-expanded','false');addressSuggestions.hidden=true;addressSuggestionIndex=-1;addressSuggestionItems=[];urlInput.removeAttribute('aria-activedescendant');}
   function endAddressEdit(){urlEditing=false;urlInput.readOnly=true;urlInput.value=currentPreviewAddress();urlInput.scrollLeft=0;syncUrlDisplay();urlDock.classList.remove('vwb-address-editing');closeAddressSuggestions();hideActionTooltip();}
-  function startAddressEdit(){if(NATIVE_DM&&!nativeState?.available)return;if(effectiveUrlCompact()||addressBusy)return;hideActionTooltip();urlEditing=true;urlInput.readOnly=false;urlDock.classList.add('vwb-address-editing');urlInput.focus({preventScroll:true});urlInput.select();if(!NATIVE_DM&&addressPages===null&&(!EXTERNAL_READONLY||PHP_PREVIEW)){addressPages=[];postJson('/__vwb/navigation-pages',{}).then(r=>{if(r?.ok&&Array.isArray(r.pages)){addressPages=r.pages;if(urlEditing)renderAddressSuggestions();}});}}
+  function startAddressEdit(){if(CONFIG.cssPreview)return;if(NATIVE_DM&&!nativeState?.available)return;if(effectiveUrlCompact()||addressBusy)return;hideActionTooltip();urlEditing=true;urlInput.readOnly=false;urlDock.classList.add('vwb-address-editing');urlInput.focus({preventScroll:true});urlInput.select();if(!NATIVE_DM&&addressPages===null&&(!EXTERNAL_READONLY||PHP_PREVIEW)){addressPages=[];postJson('/__vwb/navigation-pages',{}).then(r=>{if(r?.ok&&Array.isArray(r.pages)){addressPages=r.pages;if(urlEditing)renderAddressSuggestions();}});}}
   function renderAddressSuggestions(){
     if(!urlEditing){closeAddressSuggestions();return;}
     const q=urlInput.value.trim().toLowerCase();const candidates=[];
@@ -10132,7 +10153,7 @@ function clientScript(config = {}) {
     if(NATIVE_DM){nativeSend('reload');return;}
     // Édition ON ou OFF : conserver l'ancien aperçu (et ses deux docks)
     // jusqu'à ce que le nouvel iframe soit entièrement construit et positionné.
-    if(!EXTERNAL_READONLY||PHP_PREVIEW){
+    if(!EXTERNAL_READONLY||PHP_PREVIEW||CONFIG.cssPreview){
       if(backgroundRefreshInProgress)return;
       backgroundRefreshInProgress=true;
       setVwbLoading(true,'Actualisation discrète',10,'quiet');
@@ -10870,13 +10891,19 @@ function clientScript(config = {}) {
   function updateEditUi(){
     const env=root.querySelector('#__vwb_environment');
     if(env){
-      env.textContent=PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
+      env.textContent=CONFIG.cssPreview?'CSS':PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=CONFIG.cssPreview?'css':PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
       const server=phpDockerOffline()?'Docker indisponible · aperçu statique':CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
-      const tip=PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
+      const tip=CONFIG.cssPreview?'CSS Preview · exemples générés, lecture seule.':PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
       env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
+    if(CONFIG.cssPreview){
+      STATE.edit=false;INSPECT_ONLY=false;
+      editToggle.disabled=false;editToggle.classList.add('vwb-edit-locked');editToggle.setAttribute('aria-disabled','true');editToggle.setAttribute('aria-pressed','false');editToggle.classList.remove('active');editToggle.textContent='Édition OFF';editToggle.title='CSS Preview · HTML fictif, édition indisponible.';
+      root.classList.add('__vwb_external_readonly','__vwb_edit_off');document.documentElement.classList.remove('__vwb_edit_on');syncSharedDrawerHeight();
+      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='CSS Preview · exemples générés';return;
+    }
     if(PHP_PREVIEW){
       const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}
       document.documentElement.classList.toggle('__vwb_edit_on',INSPECT_ONLY);
@@ -16965,6 +16992,7 @@ function clientScript(config = {}) {
     }catch(e){return false;}
   }
   async function applyLiveWorkspaceChange(change,version){
+    if(CONFIG.cssPreview){if(backgroundRefreshInProgress){try{window.parent.postMessage({__vwbHost:'manual-reload-pending',restoreKeyboardFocus:false},'*');}catch(_){}}else reloadVwbPage();return true;}
     if(!change)return false;
     if(PHP_PREVIEW){if(!change.saved)return true;if(change.kind!=='style'){try{sessionStorage.removeItem('__vwb_sel_node');sessionStorage.removeItem('__vwb_sel_nodes');}catch(_){}if(backgroundRefreshInProgress){try{window.parent.postMessage({__vwbHost:'manual-reload-pending',restoreKeyboardFocus:false},'*');}catch(_){}}else reloadVwbPage();return true;}}
     if(change.kind==='style'){const refreshed=await refreshAllExternalSheets(version);if(refreshed!==false)notice.textContent='✓ Styles mis à jour en direct';return true;}
@@ -17010,7 +17038,7 @@ function clientScript(config = {}) {
   let vwbLiveUpdatesStopped=false;
   let phpPollingFailures=0;
   async function pollFallback(){
-    if((EXTERNAL_READONLY&&!PHP_PREVIEW)||vwbLiveUpdatesStopped||!vwbPollingFallback)return;
+    if((EXTERNAL_READONLY&&!PHP_PREVIEW&&!CONFIG.cssPreview)||vwbLiveUpdatesStopped||!vwbPollingFallback)return;
     try{
       const r=await fetch(location.origin+'/__vwb/version',{cache:'no-store'});
       if(r.ok){phpPollingFailures=0;await processPreviewVersion(await r.json());}
@@ -17020,7 +17048,7 @@ function clientScript(config = {}) {
     if(vwbPollingFallback&&!vwbLiveUpdatesStopped)setTimeout(pollFallback,5000);
   }
   function startPreviewLiveUpdates(){
-    if(EXTERNAL_READONLY&&!PHP_PREVIEW)return;
+    if(EXTERNAL_READONLY&&!PHP_PREVIEW&&!CONFIG.cssPreview)return;
     if(typeof EventSource!=='function'){vwbPollingFallback=true;void pollFallback();return;}
     let connected=false;
     let stream;
