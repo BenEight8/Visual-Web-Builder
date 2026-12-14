@@ -2402,3 +2402,68 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button.active{background:#304968!important;border-color:#76aef7!important;color:#f0f6ff!important;}
 #__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button:focus-visible{outline:2px solid #87bbff!important;outline-offset:1px!important;}
 :host(.__vwb_booting) #__vwb_opacity_avatar{visibility:hidden!important;}
+
+/* PRE-DEV.8: opacity mode slide, lightweight interactive target preview. */
+#__vwb_opacity_panel .vwb-opacity-mode{position:relative!important;isolation:isolate!important;padding:2px!important;gap:4px!important;border-radius:8px!important;background:#151c27!important;border:1px solid #3d4c61!important;}
+#__vwb_opacity_panel .vwb-opacity-mode::before{content:'';position:absolute;z-index:0;top:2px;bottom:2px;left:2px;width:calc((100% - 8px)/2);box-sizing:border-box;border:1px solid #76aef7;border-radius:6px;background:#304968;pointer-events:none;transition:transform .24s cubic-bezier(.22,.8,.25,1);}
+#__vwb_opacity_panel .vwb-opacity-mode.separate::before{transform:translateX(calc(100% + 4px));}
+#__vwb_opacity_panel .vwb-opacity-mode>button,#__vwb_opacity_panel .vwb-opacity-mode>button.active{position:relative!important;z-index:1!important;border-color:transparent!important;background:transparent!important;}
+#__vwb_opacity_panel .vwb-opacity-target-slide{display:grid!important;grid-template-rows:0fr;opacity:0;transform:translateY(-5px);pointer-events:none;transition:grid-template-rows .24s cubic-bezier(.22,.8,.25,1),opacity .18s ease,transform .24s cubic-bezier(.22,.8,.25,1);}
+#__vwb_opacity_panel .vwb-opacity-target-slide.expanded{grid-template-rows:1fr;opacity:1;transform:translateY(0);pointer-events:auto;}
+#__vwb_opacity_panel .vwb-opacity-target-slide>.vwb-opacity-target{min-height:0!important;overflow:hidden!important;margin:0!important;padding:0 1px!important;}
+#__vwb_opacity_panel .vwb-opacity-target-slide>.vwb-opacity-target::after{content:'';display:block;width:0;height:38px;flex:none;}
+#__vwb_opacity_panel .vwb-opacity-target-slide:not(.expanded)>.vwb-opacity-target{visibility:hidden!important;}
+#__vwb_opacity_panel .vwb-opacity-target-slide.expanded>.vwb-opacity-target{visibility:visible!important;}
+#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button{transition:background .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease!important;}
+#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button:hover{border-color:#85baff!important;background:rgba(95,154,229,.15)!important;color:#f3f8ff!important;box-shadow:inset 0 0 0 1px #85baff33!important;}
+#__vwb_opacity_panel .vwb-opacity-target>button.active:hover{background:#38577b!important;}
+#__vwb_opacity_panel .vwb-opacity-track{outline:1px solid transparent!important;outline-offset:4px!important;transition:outline-color .18s ease,box-shadow .18s ease!important;}
+#__vwb_opacity_panel .vwb-opacity-track:hover,#__vwb_opacity_panel .vwb-opacity-track:focus-within,#__vwb_opacity_panel .vwb-opacity-track.dragging{outline-color:#80b8ff!important;box-shadow:0 0 0 3px #72adff20!important;}
+#__vwb_opacity_panel .vwb-opacity-track:hover .vwb-opacity-thumb{box-shadow:0 0 0 3px #93c4ff55,0 1px 5px #0004!important;}
+#__vwb_opacity_panel .vwb-opacity-marks button{border:1px solid transparent!important;transition:color .15s ease,background .15s ease,border-color .15s ease!important;}
+#__vwb_opacity_panel .vwb-opacity-marks button:hover{border-color:#80b8ff!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover{transition:background .18s ease,border-color .18s ease,box-shadow .18s ease!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover:hover,#__vwb_opacity_panel .vwb-opacity-hover-option:hover #__vwb_opacity_hover{border-color:#8ec4ff!important;box-shadow:0 0 0 2px #75b3ff30!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover::after{transition:transform .18s cubic-bezier(.22,.8,.25,1),background .18s ease,width .18s ease;}
+#__vwb_opacity_panel #__vwb_opacity_hover:active::after,#__vwb_opacity_panel .vwb-opacity-hover-option:active #__vwb_opacity_hover::after{transform:translateX(7px);background:#e2eeff;}
+.vwb-opacity-target-frame{position:fixed!important;z-index:2147483647!important;box-sizing:border-box!important;pointer-events:none!important;opacity:0;border:1px solid #8cc4ff!important;box-shadow:0 0 0 2px #8cc4ff60!important;transition:opacity .15s ease!important;}
+.vwb-opacity-target-frame.show{opacity:1!important;}
+@media(prefers-reduced-motion:reduce){#__vwb_opacity_panel .vwb-opacity-mode::before,#__vwb_opacity_panel .vwb-opacity-target-slide,#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button,#__vwb_opacity_panel .vwb-opacity-track,#__vwb_opacity_panel #__vwb_opacity_hover,#__vwb_opacity_panel #__vwb_opacity_hover::after,.vwb-opacity-target-frame{transition:none!important;}}
+
+/* Raw builds: the disabled update action remains a hit target only for the forbidden cursor. */
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled,
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled:is(:hover,:active,:focus-visible){
+  cursor:not-allowed!important;pointer-events:auto!important;border-color:var(--vwb-border)!important;background:var(--vwb-bg2)!important;color:var(--vwb-muted)!important;opacity:.5!important;box-shadow:none!important;outline:none!important;transform:none!important;transition:none!important;animation:none!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled *{cursor:not-allowed!important;pointer-events:none!important;transition:none!important;animation:none!important;}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled::after{display:none!important;}
+/* Keep the sliding contents visible during collapse, but never clickable. */
+#__vwb_opacity_panel .vwb-opacity-target-slide:not(.expanded)>.vwb-opacity-target{visibility:visible!important;}
+
+/* PRE-DEV.8: directional target indicator independent of popup hover. */
+.vwb-opacity-target-frame{box-shadow:0 0 0 1px #8cc4ff80!important;}
+.vwb-opacity-target-arrow{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;display:grid!important;place-items:center!important;width:22px!important;height:22px!important;box-sizing:border-box!important;border:1px solid #8cc4ff!important;border-radius:6px!important;background:#1a293c!important;color:#a8d3ff!important;opacity:0!important;transform:translate(-50%,-50%) scale(.8)!important;transition:opacity .15s ease,transform .15s ease!important;}
+.vwb-opacity-target-arrow.show{opacity:1!important;transform:translate(-50%,-50%) scale(1)!important;}
+.vwb-opacity-target-arrow svg{width:17px!important;height:17px!important;transform:rotate(var(--vwb-opacity-arrow-angle,0deg));}
+#__vwb_opacity_panel.open{transition:opacity .16s ease,transform .2s cubic-bezier(.16,.82,.28,1),visibility .2s,top .2s cubic-bezier(.22,.8,.25,1),left .2s cubic-bezier(.22,.8,.25,1)!important;}
+@media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}
+
+/* PRE-DEV.8: full-length pointer-free connector and more visible rounded target. */
+.vwb-opacity-target-frame{border:3px solid #8cc4ff!important;box-shadow:0 0 0 1px #24466a,0 0 8px #8cc4ff88!important;}
+.vwb-opacity-target-arrow,.vwb-opacity-target-arrow.show{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;border:0!important;border-radius:0!important;background:transparent!important;display:block!important;transform:none!important;pointer-events:none!important;transition:opacity .15s ease!important;}
+.vwb-opacity-target-arrow svg{width:100%!important;height:100%!important;transform:none!important;overflow:visible!important;pointer-events:none!important;}
+.vwb-opacity-arrow-shadow{stroke:#172b42;stroke-width:4.5;stroke-linecap:round;opacity:.8;}
+.vwb-opacity-arrow-line{stroke:#8cc4ff;stroke-width:2.5;stroke-linecap:round;}
+.vwb-opacity-arrow-head{fill:#8cc4ff;stroke:#25466b;stroke-width:.7;stroke-linejoin:round;}
+#__vwb_opacity_panel.open{transition:opacity .16s ease,transform .2s cubic-bezier(.16,.82,.28,1),visibility .2s!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover{touch-action:none!important;user-select:none!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag{background:var(--vwb-hover-switch-bg)!important;border-color:var(--vwb-hover-switch-border)!important;transition:none!important;cursor:grabbing!important;}
+#__vwb_opacity_panel #__vwb_opacity_hover.vwb-hover-switch-drag::after{transform:translateX(var(--vwb-hover-thumb-x))!important;transition:none!important;}
+@media(prefers-reduced-motion:reduce){.vwb-opacity-target-arrow,#__vwb_opacity_panel.open{transition:none!important;}}
+
+/* PRE-DEV.8: isolate stable number glyphs from the odometer's rolling state. */
+#__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-digit-still{transform:none!important;animation:none!important;transition:none!important;top:0!important;line-height:21px!important;}
+#__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-percent-sign{height:21px!important;line-height:21px!important;align-self:center!important;}
+
+/* Geometry restoration is not a user gesture: suppress only transient dock layout transitions. */
+:host(.__vwb_dock_geometry_quiet) #__vwb_zoom_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock:not(.compact){transition:none!important;}

@@ -29,6 +29,21 @@ jobs:
         run: |
           if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
           node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify raw builds cannot open or query Update Center
+        run: |
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          const {register,channelFor}=require('./src/extension/update-manager');
+          (async()=>{for(const version of ['1.1.6-pre-dev.8','1.1.6-pre-public.1']){
+            let calls=0,messages=0,popups=0;
+            const vscode={commands:{registerCommand:()=>({dispose(){}})},env:{},window:{setStatusBarMessage(){messages++}}};
+            const ctx={extension:{packageJSON:{version}},subscriptions:[],secrets:{get:async()=>null}};
+            const svc=register(vscode,ctx,{listReleases:async()=>{calls++;return[];}});
+            const panel={active:true,visible:true,onDidDispose(){},webview:{postMessage(d){if(d.open)popups++;}}};
+            svc.watch(panel,'classic');svc.open(panel);await svc.check(true);
+            assert.equal(channelFor(version),null);assert.equal(calls,0);assert.equal(popups,0);assert.equal(messages,1);svc.dispose();
+          }})().catch(e=>{console.error(e);process.exit(1)});
+          JS
       - name: Browser regressions
         run: |
           python3 -m venv "$RUNNER_TEMP/vwb-browser"
@@ -43,6 +58,7 @@ jobs:
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev49-opacity-reload-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-crumb-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-profile-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev8-opacity-ui-smoke.py
       - name: Commit only the verified generated files
         run: |
           git config user.name "github-actions[bot]"

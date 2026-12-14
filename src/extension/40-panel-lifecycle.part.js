@@ -485,6 +485,8 @@ body{display:block!important;min-width:0!important;max-width:none!important}
 <div id="vwb-connection-status" role="status" aria-live="polite">VWB · extension déconnectée. Si l’aperçu ne revient pas, recharge la fenêtre VS Code.</div>
 <script nonce="${nonce}">(()=>{
   let f=document.getElementById('vwb-frame');
+  let previewHostVisible=!document.hidden;
+  function relayPreviewVisibility(frame,visible){try{frame?.contentWindow.postMessage({__vwbHostCommand:'preview-visibility',visible:!!visible},'*');}catch(_){}}
   let pendingFrame=null,pendingLoaded=false,pendingReady=false,pendingTimer=null,swapTimer=null,pendingScroll=null,pendingTitle=null,pendingPageUrl=null;
   // Le focus d'une iframe détruite ne suit pas automatiquement son remplacement.
   let pendingKeyboardFocus=false,keyboardReloadFromHost=false,pendingAddressNavigation=false;
@@ -742,6 +744,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       retiredFrameSource=retiredWindow;retiredFrameUntil=Date.now()+1200;
       next.id='vwb-frame';next.style.zIndex='0';
       f=next;pendingFrame=null;pendingLoaded=false;pendingReady=false;pendingScroll=null;pendingAddressNavigation=false;
+      relayPreviewVisibility(f,previewHostVisible&&!document.hidden);
       if(dmChannel){try{next.contentWindow.postMessage({__vwbHostCommand:'dm-control',enabled:true,channel:dmChannel,mirror:dmMirrorMode,native:dmNativeMode,viewportNarrow:dmViewportNarrow,refresh:true},new URL(initialUrl).origin);}catch(_){}}
       opacityHoverPoint=handoffOpacityPoint;
       if(handoffOpacityPoint){try{next.contentWindow.postMessage({__vwbHostCommand:'restore-opacity-hover',point:handoffOpacityPoint},'*');}catch(_){}}
@@ -888,6 +891,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(e.data?.command==='native-hover-exit'){if(hoverWatchActive&&e.data.id===hoverWatchId)clearChildHover();return;}
+    if(e.data?.command==='preview-visibility'){if(!isTrustedHostMessage(e)||typeof e.data.visible!=='boolean')return;previewHostVisible=e.data.visible;relayPreviewVisibility(f,previewHostVisible&&!document.hidden);if(pendingFrame)relayPreviewVisibility(pendingFrame,false);return;}
     if(e.data?.command==='clear-page-hover'){clearChildHover();return;}
     if(e.data?.command==='safePreviewReload'){
       queueKeyboardReload(false);return;
@@ -919,11 +923,12 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if((d.__vwbHost==='dm-boot-request'||d.__vwbHost==='ready'&&d.dmBootPending===true)&&e.origin===new URL(initialUrl).origin&&validDockToken(d.dockToken)){syncPreviewDmBoot(fromPending?pendingFrame:f,d.dockToken);if(d.__vwbHost==='dm-boot-request')return;}
     if(d.__vwbHost==='opacity-boot-request'&&validDockToken(d.dockToken)){
       const frame=fromPending?pendingFrame:f;
+      relayPreviewVisibility(frame,!fromPending&&previewHostVisible&&!document.hidden);
       try{frame.contentWindow.postMessage({__vwbHostCommand:'opacity-boot-state',dockToken:d.dockToken,point:pointerOutsideFrame?null:opacityHoverPoint},'*');}catch(_){}return;
     }
     if(fromPending){
       if(d.__vwbHost==='page-title'&&typeof d.title==='string'){if(pendingAddressNavigation&&Number(d.httpStatus)>=400){const status=Number(d.httpStatus);cancelSeamlessReload(false);try{f.contentWindow.postMessage({__vwbHostCommand:'address-http-error',status},'*');}catch(_){}return;}pendingTitle=d.title;pendingPageUrl=validPageUrl(d.url);return;}
-      if(d.__vwbHost==='ready'){pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
+      if(d.__vwbHost==='ready'){relayPreviewVisibility(pendingFrame,false);pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
     if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
@@ -1187,6 +1192,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   });
 
   panel.onDidChangeViewState(event => {
+    void panel.webview.postMessage({command:'preview-visibility',visible:event.webviewPanel.visible});
     if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();}
     else {if(!event.webviewPanel.visible)dmLaunch.cancel();nativeHoverMonitor.dispose();void panel.webview.postMessage({command:'clear-page-hover'});}
   });

@@ -143,6 +143,7 @@ const CHECK_INTERVAL=20*1000;
 const ANONYMOUS_INTERVAL=120*1000;
 function register(vscode,context,options={}){
  const current=context.extension.packageJSON.version,channel=channelFor(current),channelLabel=channel==='dev'?'DEV':'Public';
+ const rawBuild=/(?:^|-)pre-(?:dev|public)(?:[.-]|$)/i.test(current);
  const list=options.listReleases||listReleases,fetchAsset=options.download||download;
  let panel=null,checkTask=null,installing=false,pendingVersion=null,selected=null,authToken=null,disposed=false,lastSuccess=0,authBusy=false,resetPrevious=null,popupInstance=null,popupAnchor=null,staged=null,nextSlowCheck=0,retryAt=0;
  let releaseRows=[],sameChannel=null,publicTransition=null,devTransition=null,choice='auto',devConfirmation=null;
@@ -265,6 +266,7 @@ function register(vscode,context,options={}){
  }
  function open(target,anchor,toggle=true){
   if(disposed)return;
+  if(rawBuild){vscode.window.setStatusBarMessage?.('VWB · Update Center désactivé sur les versions PRE-DEV et PRE-PUBLIC.',4000);return;}
   const explicit=!!target;
   if(!target)target=[...watchers.keys()].find(p=>p.active&&p.visible);
   if(!target||!watchers.has(target)||!target.visible){if(!explicit)vscode.window.setStatusBarMessage?.('VWB · Ouvrez un aperçu pour afficher Update Center.',3500);return;}
@@ -277,7 +279,7 @@ function register(vscode,context,options={}){
   else if(!pendingVersion&&!installing&&!checkTask&&(!lastSuccess||Date.now()-lastSuccess>CHECK_INTERVAL))void check(true);
  }
  async function action(target,instance,actionName){
-  if(disposed||target!==panel||!popupInstance||instance!==popupInstance)return;
+  if(rawBuild||disposed||target!==panel||!popupInstance||instance!==popupInstance)return;
   if(actionName==='close'){closePopup();return;}
   if(!target.active||!target.visible){if(target.visible)sendPopup(target);return;}
   if(actionName==='cancel-reset'&&resetPrevious){const before=resetPrevious;resetPrevious=null;set(before);return;}
@@ -307,7 +309,7 @@ function register(vscode,context,options={}){
  }
  const reset=async()=>{if(channel!=='dev'||installing||authBusy||pendingVersion||resetPrevious||devConfirmation)return;open(undefined,undefined,false);if(checkTask)await checkTask;if(!panel||disposed||installing||authBusy||pendingVersion)return;resetPrevious={...state};set({phase:'reset',message:'Supprimer le jeton GitHub de VWB ? Tu pourras reconnecter le dépôt privé à tout moment.'});};
  const subscriptions=[vscode.commands.registerCommand('visualWebBuilderDev.checkUpdates',open),vscode.commands.registerCommand('visualWebBuilderDev.watchUpdateStatus',watch),vscode.commands.registerCommand('visualWebBuilderDev.updatePopupAction',action),vscode.commands.registerCommand('visualWebBuilderDev.resetUpdateToken',reset)];
- const timer=options.disableTimer?null:setInterval(()=>void check(false),CHECK_INTERVAL);timer?.unref?.();
+ const timer=options.disableTimer||rawBuild?null:setInterval(()=>void check(false),CHECK_INTERVAL);timer?.unref?.();
  const service={check,watch,open,action,getState:()=>({...state}),dispose(){if(panel)closePopup();disposed=true;staged=null;if(timer)clearInterval(timer);watchers.clear();}};
  context.subscriptions.push(...subscriptions,service);
  if(!options.disableTimer&&!vscode.env.remoteName&&channel)void check(false);
