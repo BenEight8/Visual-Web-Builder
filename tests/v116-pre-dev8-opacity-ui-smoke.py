@@ -7,7 +7,7 @@ cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.8'}
 script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
 marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
 assert marker in script
-script=script.replace(marker,marker+"window.testSwap=()=>{saveDockVertical(urlDock,'top-right');saveDockVertical(zoomDock,'top-left');positionZoomDock();};",1)
+script=script.replace(marker,marker+"window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};",1)
 with sync_playwright() as p:
  b=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -18,11 +18,11 @@ with sync_playwright() as p:
  page.wait_for_timeout(500)
  update=ui.locator('#__vwb_update')
  assert update.is_disabled()
- assert update.get_attribute('data-vwb-action-tip') is None and update.get_attribute('title') is None
+ assert 'PRE-DEV et PRE-PUBLIC' in update.get_attribute('data-vwb-action-tip') and update.get_attribute('title') is None
  snapshot="e=>{const c=getComputedStyle(e);return [c.cursor,c.color,c.backgroundColor,c.borderColor,c.opacity,c.transform]}"
  before=update.evaluate(snapshot);update.hover();page.wait_for_timeout(350)
  assert before==update.evaluate(snapshot) and before[0]=='not-allowed',before
- assert 'show' not in (ui.locator('#__vwb_action_tip').get_attribute('class') or '')
+ tip=ui.locator('#__vwb_action_tip');assert 'show' in (tip.get_attribute('class') or '') and 'PRE-DEV et PRE-PUBLIC' in tip.inner_text()
  ui.locator('#__vwb_opacity_toggle').click()
  slide=ui.locator('.vwb-opacity-target-slide');assert slide.get_attribute('aria-hidden')=='true'
  ui.locator('[data-opacity-mode=separate]').click();page.wait_for_timeout(350)
@@ -34,7 +34,15 @@ with sync_playwright() as p:
  assert ui.locator('.vwb-opacity-target-frame.show').count()==1
  frame=ui.locator('.vwb-opacity-target-frame.show').bounding_box();dock=ui.locator('#__vwb_url_dock').bounding_box()
  assert abs(frame['x']-dock['x'])<2 and abs(frame['width']-dock['width'])<2
- page.evaluate('testSwap()');page.wait_for_timeout(450)
+ # Cover all legal slot combinations, including one upper bar only.
+ for u,z,left in [('bottom','top-left','zoom'),('bottom','top-right','url'),('top-left','bottom','url'),('top-right','bottom','zoom'),('top-left','top-right','url'),('top-right','top-left','zoom'),('bottom','bottom','url')]:
+  page.evaluate('slots=>testSlots(...slots)',[u,z])
+  page.wait_for_timeout(150)
+  assert order()==[left,'panel','zoom' if left=='url' else 'url'],(u,z,order())
+ # Verify the latest position is also respected after reopening.
+ ui.locator('#__vwb_opacity_toggle').click()
+ page.evaluate("testSlots('bottom','top-left')")
+ ui.locator('#__vwb_opacity_toggle').click();page.wait_for_timeout(350)
  assert order()==['zoom','panel','url']
  toggle=ui.locator('#__vwb_opacity_hover');toggle.hover();page.mouse.down();page.wait_for_timeout(230)
  transform=toggle.evaluate("e=>getComputedStyle(e,'::after').transform")

@@ -113,7 +113,7 @@
     return Math.min(max,side==='top'?inset:Math.max(7,innerHeight-inset-height));
   }
   function dockPanelRect(){return root.isConnected&&root.style.display!=='none'&&!STATE.hidden?root.getBoundingClientRect():null;}
-  function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}}
+  function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}queueMicrotask(syncOpacityTargetOrder);}
   function animateDockFrom(dock,before){
     dockLayoutMotions.get(dock)?.cancel();const after=dock.getBoundingClientRect();const dx=before.left-after.left,dy=before.top-after.top;
     if(Math.abs(dx)+Math.abs(dy)<1||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
@@ -1481,9 +1481,15 @@
   let opacityTargetOrder='';
   function syncOpacityTargetOrder(){
     const u=dockVertical.get(urlDock),z=dockVertical.get(zoomDock);
-    // Keep VWB centered; explicit top slots take precedence over transient FLIP geometry.
-    const reversed=u==='top-right'||z==='top-left';
-    const order=reversed?['zoom','panel','url']:['url','panel','zoom'];
+    // A dock in an explicit upper corner owns that side even when the
+    // other remains attached below. VWB always stays in the middle.
+    // Default to the usual URL-left / Zoom-right ordering if both are below.
+    let left='url';
+    if(u==='top-left')left='url';
+    else if(u==='top-right')left='zoom';
+    else if(z==='top-left')left='zoom';
+    else if(z==='top-right')left='url';
+    const order=[left,'panel',left==='url'?'zoom':'url'];
     if(opacityTargetOrder===order.join(','))return;
     opacityTargetOrder=order.join(',');
     for(const key of order)opacityTargetGroup.appendChild(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key));

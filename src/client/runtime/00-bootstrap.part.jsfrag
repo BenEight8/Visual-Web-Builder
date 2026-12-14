@@ -796,7 +796,7 @@ function clientScript(config = {}) {
   vwbUiMount.appendChild(root);
   const updateStatusButton=root.querySelector('#__vwb_update');
   const rawUpdateBuild=/(?:^|-)pre-(?:dev|public)(?:[.-]|$)/i.test(String(CONFIG.extensionVersion||''));
-  if(rawUpdateBuild){const reason='Update Center indisponible sur les versions PRE-DEV et PRE-PUBLIC';updateStatusButton.disabled=true;updateStatusButton.setAttribute('aria-disabled','true');updateStatusButton.classList.add('vwb-update-raw-disabled');updateStatusButton.removeAttribute('data-vwb-action-tip');updateStatusButton.removeAttribute('title');updateStatusButton.setAttribute('aria-label',reason);}
+  if(rawUpdateBuild){const reason='Update Center indisponible sur les versions PRE-DEV et PRE-PUBLIC';updateStatusButton.disabled=true;updateStatusButton.setAttribute('aria-disabled','true');updateStatusButton.classList.add('vwb-update-raw-disabled');updateStatusButton.setAttribute('data-vwb-action-tip',reason);updateStatusButton.removeAttribute('title');updateStatusButton.setAttribute('aria-label',reason);}
   const settingsButton=root.querySelector('#__vwb_settings');let settingsPopupOpen=false;
   window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.__vwbSettingsPopupOpen!==true||typeof e.data.open!=='boolean')return;settingsPopupOpen=e.data.open;settingsButton.setAttribute('aria-expanded',String(settingsPopupOpen));});
   function dismissSettingsPopup(){if(!settingsPopupOpen)return;settingsPopupOpen=false;settingsButton.setAttribute('aria-expanded','false');if(NATIVE_DM)window.parent.postMessage({__vwbNativeSettingsDismiss:true},'*');else if(window.parent!==window)window.parent.postMessage({__vwbHost:'settings-dismiss'},'*');}
