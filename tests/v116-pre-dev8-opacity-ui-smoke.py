@@ -38,7 +38,7 @@ with sync_playwright() as p:
  assert order()==['zoom','panel','url']
  toggle=ui.locator('#__vwb_opacity_hover');toggle.hover();page.mouse.down();page.wait_for_timeout(230)
  transform=toggle.evaluate("e=>getComputedStyle(e,'::after').transform")
- assert '7,' in transform or transform=='matrix(1, 0, 0, 1, 7, 0)',transform
+ assert transform.startswith('matrix(') and abs(float(transform[7:-1].split(',')[4])-7)<.3,transform
  page.mouse.up();page.wait_for_timeout(230);assert toggle.is_checked()
  ui.locator('[data-opacity-mode=common]').click();page.wait_for_timeout(350)
  assert slide.get_attribute('aria-hidden')=='true'
