@@ -7,7 +7,7 @@ cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.8'}
 script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
 marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
 assert marker in script
-script=script.replace(marker,marker+"window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};window.testUrlWidth=n=>{resizeUrlBy(n);return {bottom:urlPreferredWidth,top:urlTopPreferredWidth,limit:urlResizeLimit()};};",1)
+script=script.replace(marker,marker+"window.testDockVisible=v=>setDockPreviewVisibility(v);window.testDockPosition=()=>positionZoomDock();window.testDockMotion=(d,x,auto)=>{const el=d==='url'?urlDock:zoomDock,r=el.getBoundingClientRect();return !!animateDockFrom(el,{left:r.left+x,top:r.top,right:r.right+x,bottom:r.bottom,width:r.width,height:r.height},auto);};window.testSlots=(u,z)=>{saveDockVertical(urlDock,u);saveDockVertical(zoomDock,z);positionZoomDock();};window.testUrlWidth=n=>{resizeUrlBy(n);return {bottom:urlPreferredWidth,top:urlTopPreferredWidth,limit:urlResizeLimit()};};",1)
 with sync_playwright() as p:
  b=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -126,6 +126,24 @@ with sync_playwright() as p:
  assert samples
  page.wait_for_timeout(400)
  assert value.locator('.vwb-opacity-digit-roll').count()==0
+ # Simulate a hidden preview that is refreshed at transient viewport sizes.
+ # The automatic FLIP must not play when it is revealed again.
+ popup.evaluate("e=>e.classList.remove('open')")
+ page.wait_for_timeout(450)
+ page.evaluate("testDockVisible(false)")
+ page.set_viewport_size({'width':60,'height':60});page.wait_for_timeout(80)
+ page.set_viewport_size({'width':620,'height':360});page.wait_for_timeout(80)
+ page.set_viewport_size({'width':1500,'height':1000});page.evaluate("testDockVisible(true)")
+ for _ in range(12):
+  assert not ui.locator('#__vwb_url_dock').evaluate("e=>e.getAnimations().some(a=>a.__vwbAutomatic&&a.playState==='running')")
+  assert not ui.locator('#__vwb_zoom_dock').evaluate("e=>e.getAnimations().some(a=>a.__vwbAutomatic&&a.playState==='running')")
+  page.wait_for_timeout(35)
+ # Threshold applies only to automatic motion; normal drag/drop still animates.
+ assert not page.evaluate("testDockMotion('url',5,true)")
+ assert page.evaluate("testDockMotion('url',5,false)")
+ page.wait_for_timeout(320)
+ assert page.evaluate("testDockMotion('url',30,true)")
+ page.wait_for_timeout(300)
  assert not errors,errors
  b.close()
  print('PASS animated opacity mode, target preview, switch and swapped docks',flush=True)

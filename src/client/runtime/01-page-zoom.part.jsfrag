@@ -114,10 +114,12 @@
   }
   function dockPanelRect(){return root.isConnected&&root.style.display!=='none'&&!STATE.hidden?root.getBoundingClientRect():null;}
   function saveDockVertical(dock,side){dockVertical.set(dock,side);try{localStorage.setItem(dockVerticalKey(dock),side);}catch(_){}queueMicrotask(syncOpacityTargetOrder);}
-  function animateDockFrom(dock,before){
+  function animateDockFrom(dock,before,automatic=false){
     dockLayoutMotions.get(dock)?.cancel();const after=dock.getBoundingClientRect();const dx=before.left-after.left,dy=before.top-after.top;
-    if(Math.abs(dx)+Math.abs(dy)<1||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
-    const motion=dock.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],{duration:280,easing:'cubic-bezier(.22,.8,.25,1)'});dockLayoutMotions.set(dock,motion);
+    if(![dx,dy,before.width,before.height,after.width,after.height].every(Number.isFinite)||Math.hypot(dx,dy)<(automatic?DOCK_AUTO_MIN_DISTANCE:1)||matchMedia('(prefers-reduced-motion: reduce)').matches||vwbUiHost.classList.contains('__vwb_booting'))return;
+    if(automatic&&(dockLayoutQuiet()||before.width<20||before.height<10||after.width<20||after.height<10||before.right<0||before.bottom<0||before.left>innerWidth||before.top>innerHeight))return;
+    const motion=dock.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],{duration:automatic?240:280,easing:'cubic-bezier(.22,.8,.25,1)'});motion.__vwbAutomatic=automatic;dockLayoutMotions.set(dock,motion);
+    return motion;
   }
   // DEV.14: identical rectangular hit testing for free and occupied slots.
   // The pointer only moves the bar; the bar itself determines the drop.
@@ -434,6 +436,39 @@
   // DEV.20 : suivre le pointeur sans inertie pendant le redimensionnement
   // manuel du panneau, mais animer les changements de mode et de largeur.
   let dockMeasuredViewport=-1,dockMeasuredUsable=-1,dockSnapTimer=0;
+  // Automatic layout animation requires a trustworthy, settled source rect.
+  // Hidden webviews and their preloaded iframes can briefly report zero or
+  // tiny dimensions. They must never seed a visible FLIP animation.
+  let dockPreviewVisible=true,dockLayoutQuietUntil=performance.now()+240;
+  let dockGeometrySample=null,dockGeometryStableSince=0,dockAutoMotionAt=-Infinity;
+  const DOCK_LAYOUT_SETTLE_MS=160,DOCK_LAYOUT_EPSILON=4,DOCK_AUTO_MIN_DISTANCE=12,DOCK_AUTO_COOLDOWN=320;
+  function dockLayoutQuiet(){return !dockPreviewVisible||document.hidden||performance.now()<dockLayoutQuietUntil||vwbUiHost.classList.contains('__vwb_booting');}
+  function quietDockLayout(ms=240){
+    dockLayoutQuietUntil=Math.max(dockLayoutQuietUntil,performance.now()+ms);
+    dockGeometrySample=null;dockGeometryStableSince=0;
+    for(const d of [zoomDock,urlDock]){
+      const motion=dockLayoutMotions.get(d);if(motion?.__vwbAutomatic)motion.cancel();
+      cancelDockSafetyAnimation(d);
+    }
+    vwbUiHost.classList.add('__vwb_dock_geometry_quiet');
+  }
+  function sampleDockLayout(rect,viewport){
+    const now=performance.now(),valid=viewport>=80&&innerHeight>=80&&(!rect||rect.width>=40&&rect.height>=1&&Number.isFinite(rect.left)&&Number.isFinite(rect.top));
+    if(!valid){quietDockLayout();return false;}
+    const current=[viewport,innerHeight,rect?.left??0,rect?.top??0,rect?.width??0,rect?.height??0];
+    const previous=dockGeometrySample;
+    const stable=previous&&now-dockGeometryStableSince>=DOCK_LAYOUT_SETTLE_MS;
+    const significant=previous&&current.some((v,i)=>Math.abs(v-previous[i])>DOCK_LAYOUT_EPSILON);
+    if(!previous||significant){dockGeometrySample=current;dockGeometryStableSince=now;}
+    if(dockLayoutQuiet())return false;
+    vwbUiHost.classList.remove('__vwb_dock_geometry_quiet');
+    return !!stable&&now-dockAutoMotionAt>=DOCK_AUTO_COOLDOWN;
+  }
+  function setDockPreviewVisibility(visible){
+    if(dockPreviewVisible===visible)return;
+    dockPreviewVisible=visible;quietDockLayout();
+    if(visible){queueDockGeometry();followZoomDock(420);}
+  }
   function clearResponsiveDockSnap(){
     clearTimeout(dockSnapTimer);dockSnapTimer=0;
     zoomDock.classList.remove('__vwb_layout_snap');urlDock.classList.remove('__vwb_layout_snap');
@@ -637,7 +672,7 @@
   // Quatre dispositions : alignées sur le panneau, côtés inférieurs libres,
   // empilées, ou compactes de sécurité. Conserver les préférences manuelles
   // et une hystérésis pour éviter les changements en boucle.
-  function updateDockResponsiveState(left,right){
+  function updateDockResponsiveState(left,right,animateAutomatic=false){
     const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
     const decision=(${vwbDockLayoutDecision.toString()})(viewport,left,right,zoomCompact,urlCompact,dockSafetyCompact,dockStacked,dockSide,dockLayoutInitialized);
     const {usable,side:nextSide,safety:nextSafety}=decision;
@@ -652,7 +687,7 @@
       urlDock.classList.toggle('compact',effectiveUrlCompact());
       zoomDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
       urlDock.classList.toggle('__vwb_auto_compact',dockSafetyCompact);
-      if(animate){animateDockSafety(zoomDock,nextSafety);animateDockSafety(urlDock,nextSafety);}
+      if(animate&&animateAutomatic){animateDockSafety(zoomDock,nextSafety);animateDockSafety(urlDock,nextSafety);}else if(animate){cancelDockSafetyAnimation(zoomDock);cancelDockSafetyAnimation(urlDock);}
     }
     // Le seuil côte à côte tient compte de l'état réellement désiré : une
     // barre compactée MANUELLEMENT libère de la place pour l'autre.
@@ -1077,8 +1112,11 @@
     const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
     const left=rect?Math.max(8,Math.round(rect.left)):12;
     const right=rect?Math.max(8,Math.round(viewport-rect.right)):12;
-    const previousRects=dockLayoutInitialized?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
-    const layout=updateDockResponsiveState(left,right);
+    // Do not overwrite remembered geometry with a collapsed hidden iframe.
+    if(viewport<80||innerHeight<80||visible&&(!rect||rect.width<40||rect.height<1)){quietDockLayout();return;}
+    const animateAutomatic=sampleDockLayout(rect,viewport);
+    const previousRects=dockLayoutInitialized&&animateAutomatic?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
+    const layout=updateDockResponsiveState(left,right,animateAutomatic);
     if(rect){
       // Reserve the fixed top lanes and any attached rows ABOVE the panel,
       // not the lower side lanes. This is a geometric budget, independent
@@ -1124,9 +1162,11 @@
     // CSS width transitions handle both manual and automatic compact states.
     const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
     if((!NATIVE_DM&&layout.changedPlacement||dmSlide)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      let animated=false;
       [zoomDock,urlDock].forEach((dock,i)=>{
-        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>1))animateDockFrom(dock,previousRects[i]);
+        if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>=DOCK_AUTO_MIN_DISTANCE))animated=!!animateDockFrom(dock,previousRects[i],true)||animated;
       });
+      if(animated)dockAutoMotionAt=performance.now();
     }
     syncPageZoomStyles();
   }
@@ -1176,6 +1216,12 @@
     zoomResizeObserver.observe(root);
   }
   addEventListener('resize',queueDockGeometry,{passive:true});
+  document.addEventListener('visibilitychange',()=>{quietDockLayout();if(!document.hidden){queueDockGeometry();followZoomDock(420);}});
+  window.addEventListener('pageshow',()=>{quietDockLayout();queueDockGeometry();followZoomDock(420);});
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent||e.data?.__vwbHostCommand!=='preview-visibility'||typeof e.data.visible!=='boolean')return;
+    setDockPreviewVisibility(e.data.visible);
+  });
   if(window.visualViewport)window.visualViewport.addEventListener('resize',queueDockGeometry,{passive:true});
   root.querySelector('#__vwb_resize_handle').addEventListener('pointerdown',function(){followZoomDock(1600);},true);
   root.querySelector('#__vwb_resize_handle').addEventListener('pointermove',function(){if(STATE.menuResizing)followZoomDock(300);},true);

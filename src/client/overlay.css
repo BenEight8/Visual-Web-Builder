@@ -2464,3 +2464,6 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 /* PRE-DEV.8: isolate stable number glyphs from the odometer's rolling state. */
 #__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-digit-still{transform:none!important;animation:none!important;transition:none!important;top:0!important;line-height:21px!important;}
 #__vwb_opacity_panel #__vwb_opacity_value .vwb-opacity-percent-sign{height:21px!important;line-height:21px!important;align-self:center!important;}
+
+/* Geometry restoration is not a user gesture: suppress only transient dock layout transitions. */
+:host(.__vwb_dock_geometry_quiet) #__vwb_zoom_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock:not(.compact){transition:none!important;}
