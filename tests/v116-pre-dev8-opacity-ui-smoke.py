@@ -110,7 +110,8 @@ with sync_playwright() as p:
   common.click()
   mode.click()
   value=ui.locator('#__vwb_opacity_value')
-  assert value.inner_text().strip().replace(' ','').replace('\u00a0','')=='10%'
+  assert slider.input_value()=='10'
+  assert re.sub(r'\s+','',value.text_content())=='10%',repr(value.text_content())
   assert value.locator('.vwb-opacity-digit-roll').count()==0
   tops=value.locator('.vwb-opacity-digit-still').evaluate_all("els=>els.map(e=>e.getBoundingClientRect().top)")
   assert max(tops)-min(tops)<.5,tops
