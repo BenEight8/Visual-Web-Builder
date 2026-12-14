@@ -1,0 +1,41 @@
+"""PRE-DEV.8: slide, hover frame, switch press and dock-aware target order."""
+from pathlib import Path
+import json,re
+from playwright.sync_api import sync_playwright
+runtime=(Path(__file__).parent/'stable_runtime.generated.js').read_text()
+cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.8'}
+script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',runtime,count=1)
+marker='setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);'
+assert marker in script
+script=script.replace(marker,marker+"window.testSwap=()=>{saveDockVertical(urlDock,'top-right');saveDockVertical(zoomDock,'top-left');positionZoomDock();};",1)
+with sync_playwright() as p:
+ b=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+ page=b.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ page.set_content('<html><body><main>Test</main></body></html>')
+ page.evaluate("""()=>{let m=new Map([['__vwb_ui_opacity_v1','40']]);const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};}""")
+ page.add_script_tag(content=script)
+ ui=page.locator('vwb-isolated-root');ui.locator('#__vwb_root').wait_for()
+ page.wait_for_timeout(500);ui.locator('#__vwb_opacity_toggle').click()
+ slide=ui.locator('.vwb-opacity-target-slide');assert slide.get_attribute('aria-hidden')=='true'
+ ui.locator('[data-opacity-mode=separate]').click();page.wait_for_timeout(350)
+ assert slide.get_attribute('aria-hidden')=='false'
+ assert slide.evaluate("e=>e.getBoundingClientRect().height")>20
+ order=lambda:ui.locator('[data-opacity-target]').evaluate_all("els=>els.map(e=>e.dataset.opacityTarget)")
+ assert order()==['url','panel','zoom']
+ url=ui.locator('[data-opacity-target=url]');url.hover();page.wait_for_timeout(220)
+ assert ui.locator('.vwb-opacity-target-frame.show').count()==1
+ frame=ui.locator('.vwb-opacity-target-frame.show').bounding_box();dock=ui.locator('#__vwb_url_dock').bounding_box()
+ assert abs(frame['x']-dock['x'])<2 and abs(frame['width']-dock['width'])<2
+ page.evaluate('testSwap()');page.wait_for_timeout(450)
+ assert order()==['zoom','panel','url']
+ toggle=ui.locator('#__vwb_opacity_hover');toggle.hover();page.mouse.down();page.wait_for_timeout(230)
+ transform=toggle.evaluate("e=>getComputedStyle(e,'::after').transform")
+ assert '7,' in transform or transform=='matrix(1, 0, 0, 1, 7, 0)',transform
+ page.mouse.up();page.wait_for_timeout(230);assert toggle.is_checked()
+ ui.locator('[data-opacity-mode=common]').click();page.wait_for_timeout(350)
+ assert slide.get_attribute('aria-hidden')=='true'
+ assert slide.evaluate("e=>e.getBoundingClientRect().height")<2
+ assert ui.locator('.vwb-opacity-target-frame.show').count()==0
+ assert not errors,errors
+ b.close()
+ print('PASS animated opacity mode, target preview, switch and swapped docks',flush=True)

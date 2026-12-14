@@ -2,7 +2,7 @@ name: VWB 1.1.6 PRE-DEV.8 - Manual VSIX only
 on:
   push:
     branches: [feature/vwb-116-pre-dev8]
-    paths: ['.github/workflows/v116-pre-dev8-package.yml']
+    paths: ['.github/workflows/v116-pre-dev8-package.yml','src/client/**','tests/v116-pre-dev8-opacity-ui-smoke.py']
 permissions:
   contents: read
 jobs:
@@ -40,6 +40,14 @@ jobs:
             assert.equal(channelFor(version),null);assert.equal(calls,0);assert.equal(popups,0);assert.equal(messages,1);svc.dispose();
           }})().catch(e=>{console.error(e);process.exit(1)});
           JS
+      - name: Chromium opacity interaction check
+        run: |
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-profile-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev8-opacity-ui-smoke.py
       - name: Package manual VSIX
         run: |
           mkdir -p "$RUNNER_TEMP/vwb"

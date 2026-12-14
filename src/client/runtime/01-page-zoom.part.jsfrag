@@ -1374,7 +1374,7 @@
   opacityPanel.setAttribute('role','group');
   opacityPanel.setAttribute('aria-label','Opacité des interfaces VWB');
   opacityPanel.innerHTML='<div class="vwb-opacity-head"><strong>Opacité des interfaces</strong><strong id="__vwb_opacity_value" aria-hidden="true">100 %</strong></div>'+
-    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target" role="group" aria-label="Interface à régler" hidden><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="zoom">Zoom</button></div>'+
+    '<div class="vwb-opacity-mode" role="group" aria-label="Mode de réglage"><button type="button" data-opacity-mode="common">Ensemble</button><button type="button" data-opacity-mode="separate">Séparément</button></div><div class="vwb-opacity-target-slide" aria-hidden="true" inert><div class="vwb-opacity-target" role="group" aria-label="Interface à régler"><button type="button" data-opacity-target="url">URL</button><button type="button" data-opacity-target="panel">VWB</button><button type="button" data-opacity-target="zoom">Zoom</button></div></div>'+
     '<input id="__vwb_opacity_range" type="range" min="10" max="100" step="1" value="100" aria-label="Opacité de VWB, réglable de 10 à 100 % par pas de 1 %">'+
     '<div class="vwb-opacity-marks" aria-hidden="true">'+
       '<button type="button" class="edge-start" data-value="10" style="left:0%" aria-label="Régler l’opacité à 10 %">10</button>'+
@@ -1476,6 +1476,46 @@
   const opacityModeButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-mode]'));
   const opacityTargetButtons=Array.from(opacityPanel.querySelectorAll('[data-opacity-target]'));
   const opacityTargetGroup=opacityPanel.querySelector('.vwb-opacity-target');
+  const opacityTargetSlide=opacityPanel.querySelector('.vwb-opacity-target-slide');
+  const opacityModeGroup=opacityPanel.querySelector('.vwb-opacity-mode');
+  let opacityTargetOrder='';
+  function syncOpacityTargetOrder(){
+    const u=dockVertical.get(urlDock),z=dockVertical.get(zoomDock);
+    // Keep VWB centered; explicit top slots take precedence over transient FLIP geometry.
+    const reversed=u==='top-right'||z==='top-left';
+    const order=reversed?['zoom','panel','url']:['url','panel','zoom'];
+    if(opacityTargetOrder===order.join(','))return;
+    opacityTargetOrder=order.join(',');
+    for(const key of order)opacityTargetGroup.appendChild(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key));
+  }
+  const opacityPreviewFrames=new Map();
+  for(const [key,element] of [['panel',root],['url',urlDock],['zoom',zoomDock]]){
+    const frame=document.createElement('div');frame.className='vwb-opacity-target-frame';frame.setAttribute('aria-hidden','true');
+    vwbUiMount.insertBefore(frame,opacityPanel);opacityPreviewFrames.set(key,{element,frame});
+  }
+  let opacityPreviewKeys=[],opacityPreviewRaf=0;
+  function paintOpacityPreview(){
+    opacityPreviewRaf=0;
+    for(const [key,{element,frame}] of opacityPreviewFrames){
+      const r=element.getBoundingClientRect(),cs=getComputedStyle(element);
+      const show=opacityPanel.classList.contains('open')&&opacityPreviewKeys.includes(key)&&r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none';
+      frame.classList.toggle('show',show);
+      if(show){frame.style.left=r.left+'px';frame.style.top=r.top+'px';frame.style.width=r.width+'px';frame.style.height=r.height+'px';frame.style.borderRadius=cs.borderRadius;}
+    }
+    if(opacityPreviewKeys.length&&opacityPanel.classList.contains('open'))opacityPreviewRaf=requestAnimationFrame(paintOpacityPreview);
+  }
+  function showOpacityPreview(keys){
+    opacityPreviewKeys=keys;if(opacityPreviewRaf)cancelAnimationFrame(opacityPreviewRaf);paintOpacityPreview();
+  }
+  function previewActiveOpacity(){showOpacityPreview(opacityProfile.mode==='common'?['panel','url','zoom']:[opacityTarget]);}
+  for(const button of opacityTargetButtons){
+    button.addEventListener('pointerenter',()=>showOpacityPreview([button.dataset.opacityTarget]));
+    button.addEventListener('pointerleave',()=>showOpacityPreview([]));
+  }
+  opacityTrack.addEventListener('pointerenter',previewActiveOpacity);
+  opacityTrack.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
+  opacityPanel.addEventListener('pointerleave',()=>{if(!opacityDragActive)showOpacityPreview([]);});
+  window.addEventListener('blur',()=>showOpacityPreview([]));
   function activeOpacityValue(){return opacityProfile.mode==='common'?opacityProfile.common:opacityProfile[opacityTarget];}
   let uiOpacityPercent=activeOpacityValue();
   const opacityHoverToggle=opacityPanel.querySelector('#__vwb_opacity_hover');
@@ -1682,6 +1722,7 @@
   function positionOpacityPanel(){
     scheduleOpacityAvatar();
     if(!opacityPanel.classList.contains('open'))return;
+    syncOpacityTargetOrder();
     const r=opacityToggle.getBoundingClientRect();
     const toolbar=opacityToggle.closest('#__vwb_top');
     const base=toolbar?toolbar.getBoundingClientRect():r;
@@ -1717,7 +1758,8 @@
     try{localStorage.setItem(OPACITY_PROFILE_KEY,JSON.stringify(opacityProfile));localStorage.setItem(UI_OPACITY_KEY,String(opacityProfile.common));}catch(_){}
   }
   function syncOpacityControls(){
-    const separate=opacityProfile.mode==='separate';opacityTargetGroup.hidden=!separate;
+    const separate=opacityProfile.mode==='separate';
+    opacityModeGroup.classList.toggle('separate',separate);opacityTargetSlide.classList.toggle('expanded',separate);opacityTargetSlide.inert=!separate;opacityTargetSlide.setAttribute('aria-hidden',String(!separate));syncOpacityTargetOrder();
     for(const button of opacityModeButtons){const active=button.dataset.opacityMode===opacityProfile.mode;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
     const labels={panel:'VWB',url:'URL',zoom:'Zoom'};
     for(const button of opacityTargetButtons){const key=button.dataset.opacityTarget;const active=key===opacityTarget;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.textContent=labels[key]+' '+opacityProfile[key]+' %';}
@@ -1725,13 +1767,13 @@
   for(const button of opacityModeButtons)button.addEventListener('click',()=>{
     const mode=button.dataset.opacityMode;if(mode===opacityProfile.mode)return;
     if(mode==='separate'&&!opacityProfile.initialized){for(const key of ['panel','url','zoom'])opacityProfile[key]=opacityProfile.common;opacityProfile.initialized=true;}
-    opacityProfile.mode=mode;saveOpacityProfile();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
+    showOpacityPreview([]);opacityProfile.mode=mode;saveOpacityProfile();beginOpacityJump();setUiOpacity(activeOpacityValue(),false);positionOpacityPanel();
   });
   for(const button of opacityTargetButtons)button.addEventListener('click',()=>{
-    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;setUiOpacity(activeOpacityValue(),false);
+    if(opacityProfile.mode!=='separate')return;opacityTarget=button.dataset.opacityTarget;beginOpacityJump();setUiOpacity(activeOpacityValue(),false);showOpacityPreview([opacityTarget]);
   });
   function closeOpacityPanel(restoreFocus){
-    opacityPanel.classList.remove('open');
+    opacityPanel.classList.remove('open');showOpacityPreview([]);
     opacityToggle.setAttribute('aria-expanded','false');
     if(restoreFocus)opacityToggle.focus({preventScroll:true});
     // Le focus rendu par la croix ne vaut PAS survol. Rejouer le tooltip
@@ -1770,7 +1812,7 @@
       opacityTrack.classList.remove('vwb-opacity-jump');setOpacityDragState(true);
     }
   });
-  function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);}
+  function finishOpacityPointer(){opacityStartX=null;setOpacityDragState(false);if(!opacityTrack.matches(':hover'))showOpacityPreview([]);}
   opacityRange.addEventListener('pointerup',finishOpacityPointer);
   opacityRange.addEventListener('pointercancel',finishOpacityPointer);
   window.addEventListener('pointerup',finishOpacityPointer);
@@ -1804,7 +1846,8 @@
   document.addEventListener('pointerdown',function(e){if(opacityPanel.classList.contains('open')&&!vwbEventInside(e,opacityPanel)&&!vwbEventInside(e,opacityToggle))closeOpacityPanel(false);},true);
   window.addEventListener('resize',positionOpacityPanel,{passive:true});
   if(window.visualViewport){window.visualViewport.addEventListener('resize',positionOpacityPanel,{passive:true});window.visualViewport.addEventListener('scroll',positionOpacityPanel,{passive:true});}
-  try{new ResizeObserver(positionOpacityPanel).observe(root);}catch(_){}
+  try{const observer=new ResizeObserver(positionOpacityPanel);observer.observe(root);observer.observe(opacityPanel);}catch(_){}
+  const opacityDockObserver=new MutationObserver(()=>{if(opacityPanel.classList.contains('open'))syncOpacityTargetOrder();});for(const dock of [urlDock,zoomDock])opacityDockObserver.observe(dock,{attributes:true,attributeFilter:['style','class']});
   setUiOpacity(uiOpacityPercent,false);
   if(CONFIG.showHints===false)root.classList.add('hide-hints');
   const GLOBAL_UI_STATE=(CONFIG.globalUiState&&typeof CONFIG.globalUiState==='object')?CONFIG.globalUiState:{};
