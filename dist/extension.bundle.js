@@ -14042,7 +14042,10 @@ function clientScript(config = {}) {
     capture.onclick=e=>{if(!e.isTrusted||!same())return;vwbComparison={target,snapshot:vwbSnapshot(target)};draw();};
     compare.onclick=e=>{if(e.isTrusted&&same())draw();};fields.appendChild(card);draw();
   }
+  var vwbFavoriteLayoutObserver=null,vwbFavoriteDragCancel=null;
   function renderFields(){
+    if(vwbFavoriteDragCancel)vwbFavoriteDragCancel();
+    if(vwbFavoriteLayoutObserver){vwbFavoriteLayoutObserver.disconnect();vwbFavoriteLayoutObserver=null;}
     ++phpRuleGeneration;
     if(!PHP_PREVIEW||!INSPECT_ONLY||STATE.phpSource?.target!==STATE.selected||!['HTML','Avancé','Modifs'].includes(STATE.tab)){STATE.phpSource=null;STATE.phpSourceReason='';}syncSourceButton();
     syncCssContextControls();
@@ -14090,6 +14093,23 @@ function clientScript(config = {}) {
     if(PHP_PREVIEW)void resolvePhpCssRule();
   }
 
+  // Use layout offsets rather than the transient FLIP animation transform.
+  function vwbFavoriteDirection(from,to){
+    const dx=to.offsetLeft+to.offsetWidth/2-from.offsetLeft-from.offsetWidth/2;
+    const dy=to.offsetTop-from.offsetTop;
+    const x=Math.abs(dx)<=Math.max(8,Math.min(from.offsetWidth,to.offsetWidth)*.1)?0:Math.sign(dx);
+    const y=Math.abs(dy)<=5?0:Math.sign(dy);
+    return ({'-1,-1':'nw','0,-1':'n','1,-1':'ne','-1,0':'w','1,0':'e','-1,1':'sw','0,1':'s','1,1':'se'})[x+','+y]||(dx<0?'w':'e');
+  }
+  function vwbFavoriteArrow(button,direction,title){
+    const angles={e:0,se:45,s:90,sw:135,w:180,nw:225,n:270,ne:315};
+    if(button.dataset.direction!==direction){
+      button.dataset.direction=direction;
+      button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
+      button.firstElementChild.style.transform='rotate('+angles[direction]+'deg)';
+    }
+    button.title=title;button.setAttribute('aria-label',title);
+  }
   function renderCssFavoriteFields(defs){
     if(!defs.length){
       const empty=document.createElement('div');
@@ -14098,7 +14118,20 @@ function clientScript(config = {}) {
       fields.appendChild(empty);return;
     }
     const filter=vwbToolNode('input','full __vwb_favorite_filter');filter.type='search';filter.placeholder='Filtrer les '+defs.length+' favoris CSS…';filter.setAttribute('aria-label','Filtrer les favoris CSS');fields.appendChild(filter);
-    filter.addEventListener('input',()=>{const q=filter.value.trim().toLowerCase();for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.toggle('__vwb_favorite_filtered',!!q&&!((row.dataset.favoriteRow||'')+' '+(row.querySelector('.__vwb_label_text')?.textContent||'')).toLowerCase().includes(q));});
+    const entries=[];
+    function updateDirections(){
+      const labels={e:'à droite',se:'en bas à droite',s:'en bas',sw:'en bas à gauche',w:'à gauche',nw:'en haut à gauche',n:'en haut',ne:'en haut à droite'};
+      for(let i=0;i<entries.length;i++){
+        const entry=entries[i];
+        for(const [button,target,fallback] of [[entry.up,entries[i-1],'n'],[entry.down,entries[i+1],'s']]){
+          const visible=!!target&&!target.lab.classList.contains('__vwb_favorite_filtered')&&!entry.lab.classList.contains('__vwb_favorite_filtered');
+          const direction=visible?vwbFavoriteDirection(entry.lab,target.lab):fallback;
+          button.disabled=!visible;
+          vwbFavoriteArrow(button,direction,visible?'Déplacer '+entry.prop+' '+labels[direction]+' · '+target.prop:target?'Favori adjacent masqué par le filtre':'Aucun favori dans cette direction');
+        }
+      }
+    }
+    filter.addEventListener('input',()=>{const q=filter.value.trim().toLowerCase();for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.toggle('__vwb_favorite_filtered',!!q&&!((row.dataset.favoriteRow||'')+' '+(row.querySelector('.__vwb_label_text')?.textContent||'')).toLowerCase().includes(q));updateDirections();});
     // Les poignées et les flèches ne modifient que l'ordre GLOBAL des raccourcis CSS.
     // Aucune valeur CSS, règle source, sélection ni priorité !important n'est copiée.
     defs.forEach(function(def,index){
@@ -14108,13 +14141,14 @@ function clientScript(config = {}) {
       const grip=document.createElement('button');grip.type='button';grip.className='__vwb_favorite_grip';
       grip.textContent='⠿';grip.title='Glisser pour réorganiser '+prop+' · flèches clavier pour déplacer';
       grip.setAttribute('aria-label','Réorganiser '+prop);grip.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown');
-      const up=document.createElement('button');up.type='button';up.className='__vwb_favorite_move';up.textContent='↑';
+      const up=document.createElement('button');up.type='button';up.className='__vwb_favorite_move';
       up.title='Monter '+prop;up.setAttribute('aria-label',up.title);up.disabled=index===0;
       up.onclick=function(e){e.preventDefault();e.stopPropagation();moveCssFavorite(prop,CSS_FAVORITES.indexOf(prop)-1);};
-      const down=document.createElement('button');down.type='button';down.className='__vwb_favorite_move';down.textContent='↓';
+      const down=document.createElement('button');down.type='button';down.className='__vwb_favorite_move';
       down.title='Descendre '+prop;down.setAttribute('aria-label',down.title);down.disabled=index===defs.length-1;
       down.onclick=function(e){e.preventDefault();e.stopPropagation();moveCssFavorite(prop,CSS_FAVORITES.indexOf(prop)+1);};
-      sort.appendChild(grip);sort.appendChild(up);sort.appendChild(down);lab.appendChild(sort);
+      sort.appendChild(up);sort.appendChild(grip);sort.appendChild(down);lab.appendChild(sort);
+      entries.push({prop,lab,up,down});
       grip.addEventListener('keydown',function(e){
         if(e.key==='ArrowUp'||e.key==='ArrowDown'){
           e.preventDefault();e.stopPropagation();const next=Math.max(0,Math.min(CSS_FAVORITES.length-1,CSS_FAVORITES.indexOf(prop)+(e.key==='ArrowUp'?-1:1)));
@@ -14126,13 +14160,17 @@ function clientScript(config = {}) {
       grip.addEventListener('pointerdown',function(e){
         if(e.button!==0||e.isPrimary===false)return;
         e.preventDefault();e.stopPropagation();
+        if(vwbFavoriteDragCancel)vwbFavoriteDragCancel();
         let hover=null,after=false,dragged=false,finished=false;
+        const pageRoot=document.documentElement;
+        pageRoot.classList.add('__vwb_favorite_grabbing');vwbUiHost.classList.add('__vwb_favorite_grabbing');
         const id=e.pointerId,startX=e.clientX,startY=e.clientY;
         let ghost=null,scrollFrame=0,lastPointer=null;
         const dropClass='__vwb_favorite_drop_target',beforeClass='__vwb_favorite_drop_before',afterClass='__vwb_favorite_drop_after';
         function clear(){
           for(const row of fields.querySelectorAll('label[data-favorite-row]'))row.classList.remove(dropClass,beforeClass,afterClass,'__vwb_favorite_dragging');
           if(scrollFrame)cancelAnimationFrame(scrollFrame);scrollFrame=0;lastPointer=null;ghost?.remove();ghost=null;
+          pageRoot.classList.remove('__vwb_favorite_grabbing');vwbUiHost.classList.remove('__vwb_favorite_grabbing');
         }
         function move(event){
           if(event.pointerId!==id||finished)return;
@@ -14149,7 +14187,7 @@ function clientScript(config = {}) {
           const dr=drawer.getBoundingClientRect();
           const inDrawer=x>=dr.left&&x<=dr.right&&y>=dr.top&&y<=dr.bottom;
           hover=inDrawer?(hit&&fields.contains(hit)&&hit!==lab?hit:rows.find(row=>{const r=row.getBoundingClientRect();return row!==lab&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})||null):null;
-          if(hover){const r=hover.getBoundingClientRect();const sameRow=rows.some(row=>row!==hover&&Math.abs(row.getBoundingClientRect().top-r.top)<5);after=sameRow?x>r.left+r.width/2:y>r.top+r.height/2;hover.classList.add(dropClass,after?afterClass:beforeClass);}
+          if(hover){const r=hover.getBoundingClientRect();after=x>=r.left+r.width/2;hover.classList.add(dropClass,after?afterClass:beforeClass);}
         }
         function autoScroll(){
           scrollFrame=0;
@@ -14165,19 +14203,25 @@ function clientScript(config = {}) {
         function done(event,cancel){
           if(finished||event.pointerId!==id)return;finished=true;
           grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',abort);grip.removeEventListener('lostpointercapture',abort);
-          window.removeEventListener('keydown',escape,true);clear();
+          window.removeEventListener('keydown',escape,true);window.removeEventListener('blur',cancelDrag);vwbFavoriteDragCancel=null;clear();
           try{grip.releasePointerCapture(id);}catch(_){}
           if(!cancel&&dragged&&hover){const from=CSS_FAVORITES.indexOf(prop),target=CSS_FAVORITES.indexOf(hover.dataset.favoriteRow);if(target>=0){const insertion=target+(after?1:0);moveCssFavorite(prop,insertion-(from<insertion?1:0));}}
         }
         function end(event){event.preventDefault();event.stopPropagation();done(event,false);}
         function abort(event){done(event,true);}
+        function cancelDrag(){done({pointerId:id},true);}
         function escape(event){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();done({pointerId:id},true);}}
         grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',abort);grip.addEventListener('lostpointercapture',abort);
-        window.addEventListener('keydown',escape,true);
-        try{grip.setPointerCapture(id);}catch(_){}
+        window.addEventListener('keydown',escape,true);window.addEventListener('blur',cancelDrag);vwbFavoriteDragCancel=cancelDrag;
+        try{grip.setPointerCapture(id);}catch(_){cancelDrag();}
       });
       fields.appendChild(lab);
     });
+    updateDirections();
+    if(typeof ResizeObserver==='function'){
+      vwbFavoriteLayoutObserver=new ResizeObserver(updateDirections);vwbFavoriteLayoutObserver.observe(fields);
+      for(const entry of entries)vwbFavoriteLayoutObserver.observe(entry.lab);
+    }
   }
 
   // DEV.38 — Le bandeau Flex/Grid reflète aussi les changements de display
