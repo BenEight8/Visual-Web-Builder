@@ -29,8 +29,37 @@ try:
   assert ui.locator('#__vwb_environment').inner_text()=='CSS'
   toggle=ui.locator('#__vwb_toggle')
   assert toggle.inner_text()=='Édition OFF' and toggle.get_attribute('aria-disabled')=='true'
+  assert ui.locator('#__vwb_source').inner_text()==''
+  assert ui.locator('#__vwb_search_toggle').is_disabled()
+  toggle.hover()
+  neutral=toggle.evaluate("e=>getComputedStyle(e).color")
   toggle.evaluate('e=>e.click()')
+  page.wait_for_timeout(350)
   assert toggle.inner_text()=='Édition OFF'
+  assert toggle.evaluate("e=>getComputedStyle(e,'::after').opacity")=='1'
+  assert toggle.evaluate("e=>getComputedStyle(e).color")==neutral
+  props=grid.locator('article').nth(1).locator('.css-preview-properties')
+  propbtn=props.locator('.css-props-toggle')
+  slide=props.locator('.css-props-slide')
+  propbtn.click();page.wait_for_timeout(280)
+  assert propbtn.get_attribute('aria-expanded')=='true' and slide.evaluate("e=>e.offsetHeight")>10
+  assert slide.evaluate("e=>getComputedStyle(e).transitionProperty").find('grid-template-rows')>=0
+  propbtn.click();page.wait_for_timeout(280)
+  assert slide.evaluate("e=>e.offsetHeight")<=1 and propbtn.get_attribute('aria-expanded')=='false'
+  chip=grid.locator('article').nth(1).locator('.css-usage-trigger')
+  assert chip.inner_text()=='.button · 3 ×',chip.inner_text()
+  assert page.locator('#css-preview-usage .css-usage-trigger').inner_text()=='2 fichiers repérés'
+  chip.hover();page.wait_for_timeout(220)
+  pop=grid.locator('article').nth(1).locator('.css-usage-popover')
+  assert pop.locator('.css-usage-file').count()==2
+  assert pop.locator('.css-usage-file').filter(has_text='other.html').inner_text().endswith('2 ×')
+  assert pop.locator('.css-usage-file').filter(has_text='page.php').inner_text().endswith('1 ×')
+  page.evaluate("window.cssNav=[];window.addEventListener('message',e=>{if(e.data?.__vwbHost==='css-preview-source')window.cssNav.push(e.data)})")
+  pop.locator('.css-usage-file').filter(has_text='page.php').click()
+  page.wait_for_timeout(100)
+  assert page.evaluate("cssNav.some(x=>x.fileId&&x.line===2)")
+  page.mouse.click(10,10);page.wait_for_timeout(250)
+  assert chip.get_attribute('aria-expanded')=='false'
   base=url.rsplit('/',1)[0]
   assert page.request.get(base+'/other.html').status==403
   assert page.request.post(base+'/__vwb/undo',data={}).status==403

@@ -2299,14 +2299,14 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_dom_search_panel #__vwb_dom_search_results{flex:1 1 auto!important;max-height:335px!important;min-height:0!important;padding-bottom:6px!important;box-sizing:border-box!important;}
 
 /* DEV.48 — Locked edit button uses the exact zoom denial overlay, without hover motion. */
-#__vwb_root.__vwb_php_preview #__vwb_toggle.vwb-edit-locked,
-#__vwb_root.__vwb_php_preview #__vwb_toggle.vwb-edit-locked:is(:hover,:active,:focus-visible){
+#__vwb_root:is(.__vwb_php_preview,.__vwb_css_preview) #__vwb_toggle.vwb-edit-locked,
+#__vwb_root:is(.__vwb_php_preview,.__vwb_css_preview) #__vwb_toggle.vwb-edit-locked:is(:hover,:active,:focus-visible){
   position:relative!important;overflow:visible!important;cursor:not-allowed!important;
   background:#252a31!important;color:#d5d9df!important;border-color:#656b75!important;
   box-shadow:none!important;transform:none!important;translate:none!important;scale:none!important;
   transition:none!important;animation:none!important;opacity:1!important;
 }
-#__vwb_root.__vwb_php_preview #__vwb_toggle.vwb-edit-locked::after{
+#__vwb_root:is(.__vwb_php_preview,.__vwb_css_preview) #__vwb_toggle.vwb-edit-locked::after{
   content:""!important;
   position:absolute!important;
   inset:-1px!important;
@@ -2319,8 +2319,8 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
   opacity:0!important;
   transition:opacity 300ms ease!important;
 }
-#__vwb_root.__vwb_php_preview #__vwb_toggle.vwb-edit-locked.vwb-zoom-reset-denied::after{opacity:1!important}
-@media(prefers-reduced-motion:reduce){#__vwb_root.__vwb_php_preview #__vwb_toggle.vwb-edit-locked::after{transition:none!important}}
+#__vwb_root:is(.__vwb_php_preview,.__vwb_css_preview) #__vwb_toggle.vwb-edit-locked.vwb-zoom-reset-denied::after{opacity:1!important}
+@media(prefers-reduced-motion:reduce){#__vwb_root:is(.__vwb_php_preview,.__vwb_css_preview) #__vwb_toggle.vwb-edit-locked::after{transition:none!important}}
 /* Same neutral button palette and padding as Sélectionner <body>. */
 #__vwb_root #__vwb_fields .__vwb_read_hero button#__vwb_docker_retry{
   color:var(--vwb-text);background:var(--vwb-bg2);border:1px solid var(--vwb-border);padding:6px 8px;border-radius:8px;
@@ -2469,3 +2469,5 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 :host(.__vwb_dock_geometry_quiet) #__vwb_zoom_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock,:host(.__vwb_dock_geometry_quiet) #__vwb_url_dock:not(.compact){transition:none!important;}
 
 #__vwb_root #__vwb_environment[data-kind=css]{background:#263b64!important;color:#b9d5ff!important;border-color:#587bb3!important;}
+
+#__vwb_root.__vwb_css_preview #__vwb_search_toggle:disabled{opacity:.42!important;cursor:not-allowed!important;filter:grayscale(1)!important;box-shadow:none!important;transform:none!important;}

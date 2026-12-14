@@ -1,0 +1,72 @@
+name: VWB 1.1.6 DEV.10 - Build and validate (no publication)
+on:
+  push:
+    branches: [feature/vwb-116-dev10]
+    paths: ['.github/workflows/v116-dev10-validation.yml','src/**','tests/**','package.json']
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Regenerate integrity manifest and exact bundle
+        run: |
+          node - <<'JS'
+          const fs=require('node:fs'),crypto=require('node:crypto');
+          const path='tools/parts.json',m=JSON.parse(fs.readFileSync(path,'utf8'));
+          m.baselineSha256=crypto.createHash('sha256').update(m.parts.map(p=>fs.readFileSync(p,'utf8')).join('')).digest('hex');
+          fs.writeFileSync(path,JSON.stringify(m,null,2)+'\n');
+          JS
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+      - name: Node regression tests
+        run: |
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify raw builds cannot open or query Update Center
+        run: |
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          const {register,channelFor}=require('./src/extension/update-manager');
+          (async()=>{for(const version of ['1.1.6-pre-dev.8','1.1.6-pre-public.1']){
+            let calls=0,messages=0,popups=0;
+            const vscode={commands:{registerCommand:()=>({dispose(){}})},env:{},window:{setStatusBarMessage(){messages++}}};
+            const ctx={extension:{packageJSON:{version}},subscriptions:[],secrets:{get:async()=>null}};
+            const svc=register(vscode,ctx,{listReleases:async()=>{calls++;return[];}});
+            const panel={active:true,visible:true,onDidDispose(){},webview:{postMessage(d){if(d.open)popups++;}}};
+            svc.watch(panel,'classic');svc.open(panel);await svc.check(true);
+            assert.equal(channelFor(version),null);assert.equal(calls,0);assert.equal(popups,0);assert.equal(messages,1);svc.dispose();
+          }})().catch(e=>{console.error(e);process.exit(1)});
+          JS
+      - name: Browser regressions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev5-favorites-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev6-favorites-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev7-php-diagnostic-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/dev49-opacity-reload-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-crumb-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev8-opacity-profile-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev8-opacity-ui-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev9-css-preview-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev10-zoom-tip-smoke.py
+      - name: Commit only the verified generated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/parts.json dist/extension.bundle.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Regenerate and validate VWB 1.1.6 DEV.10 bundle"
+            git push origin HEAD:feature/vwb-116-dev10
+          fi

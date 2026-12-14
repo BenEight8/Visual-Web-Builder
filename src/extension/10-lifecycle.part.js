@@ -210,7 +210,7 @@ function activate(context) {
         // rafraîchir la Webview même dans les 1,4 s suivant une édition VWB.
         const ext = path.extname(document.uri.fsPath).toLowerCase();
         const isScript=['.js','.mjs','.cjs','.ts','.tsx','.jsx'].includes(ext);
-        if(isScript||ext==='.css'&&[...previewSessions.values()].some(s=>s.cssPreview&&!s.disposed&&previewFileKey(s.entryHtml)===previewFileKey(document.uri.fsPath)))queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
+        if(isScript||[...previewSessions.values()].some(s=>s.cssPreview&&!s.disposed&&(ext==='.css'&&previewFileKey(s.entryHtml)===previewFileKey(document.uri.fsPath)||['.html','.htm','.php'].includes(ext))))queueWorkspaceDocumentChange(document.uri.fsPath,false,true);
         else if([...previewSessions.values()].some(s=>s.phpMode&&!s.disposed))queueWorkspaceDocumentChange(document.uri.fsPath,false,true,true);
       }
     }),

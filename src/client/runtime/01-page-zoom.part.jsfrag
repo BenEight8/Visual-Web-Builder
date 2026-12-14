@@ -1258,11 +1258,13 @@
     try{localStorage.setItem(ZOOM_COMPACT_KEY,zoomCompact?'1':'0');}catch(_){}
     syncZoomUi();followZoomDock(310);
     if(!isDockToggle&&retainedTip){
-      // Update in place; preserve the same visible bubble and original position.
+      // Update the visible bubble, then remeasure its new text even when pinned.
       const next=dockTipLabel(btn);
       if(actionTooltip.textContent!==next)actionTooltip.textContent=next;
       actionTipTarget=btn;
       actionTooltip.classList.add('show');
+      positionActionTooltip(btn,true);
+      requestAnimationFrame(()=>{if(actionTipTarget===btn&&actionTooltip.classList.contains('show'))positionActionTooltip(btn,true);});
     }
     if(isDockToggle)pinDockToggleTooltip(zoomDock,zoomDock.querySelector('[data-zoom="'+(effectiveZoomCompact()?'expand':'compact')+'"]'),retainedTip);
   });

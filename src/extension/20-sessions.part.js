@@ -89,10 +89,10 @@ function noteWorkspaceDocumentChange(filePath, clearHistory, saved, phpOnly = fa
     if (!session || session.disposed || !session.rootDir || !filePath) continue;
     const resolved = path.resolve(filePath);
     const kind=classifyWorkspaceChange(resolved);
-    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml))continue;
+    if(session.cssPreview&&resolved!==path.resolve(session.entryHtml)&&(!saved||!['html','php'].includes(kind)))continue;
     if(phpOnly && !session.phpMode)continue;
     if(session.phpMode && !saved)continue;
-    if(!session.phpMode && kind==='php')continue;
+    if(!session.phpMode&&!session.cssPreview && kind==='php')continue;
     if (!isInside(session.rootDir, resolved) && resolved !== path.resolve(session.entryHtml)) continue;
     session.changeVersion++;
     if(session.phpMode && saved && kind!=='style')session.phpPageRevision++;

@@ -87,7 +87,10 @@ async function handleRequest(req, res, session) {
         const source=await readPossiblyOpenDocument(session.entryHtml);
         if(source===undefined)return send(res,404,'text/plain; charset=utf-8','Fichier CSS introuvable.');
         const {renderCssPreview}=require(path.join(__dirname,'..','src/server/css-preview.js'));
-        const html=renderCssPreview(String(source),path.basename(session.entryHtml));
+        const {collectCssUsage}=require(path.join(__dirname,'..','src/server/css-preview-usage.js'));
+        const usage=await collectCssUsage(session.rootDir,session.entryHtml);
+        session.cssUsageFiles=usage.targets;
+        const html=renderCssPreview(String(source),path.basename(session.entryHtml),usage.data);
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
         return send(res,200,'text/html; charset=utf-8',req.method==='HEAD'?'':injectSessionBuilder(html,{cssPreview:true,externalReadOnly:true,cssRenderedVersion:session.changeVersion,localFileUrl:require('node:url').pathToFileURL(session.entryHtml).href}));
       }

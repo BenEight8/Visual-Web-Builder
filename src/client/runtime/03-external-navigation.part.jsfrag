@@ -682,10 +682,10 @@
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);
     if(CONFIG.cssPreview){
-      STATE.edit=false;INSPECT_ONLY=false;
+      root.classList.add('__vwb_css_preview');STATE.edit=false;INSPECT_ONLY=false;
       editToggle.disabled=false;editToggle.classList.add('vwb-edit-locked');editToggle.setAttribute('aria-disabled','true');editToggle.setAttribute('aria-pressed','false');editToggle.classList.remove('active');editToggle.textContent='Édition OFF';editToggle.title='CSS Preview · HTML fictif, édition indisponible.';
       root.classList.add('__vwb_external_readonly','__vwb_edit_off');document.documentElement.classList.remove('__vwb_edit_on');syncSharedDrawerHeight();
-      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='CSS Preview · exemples générés';return;
+      searchToggle.disabled=true;domSearchButton.disabled=true;undoBtn.disabled=true;redoBtn.disabled=true;syncSourceButton();syncCssContextControls();sourceLabel.textContent='';return;
     }
     if(PHP_PREVIEW){
       const locked=phpStaticEditLocked();if(locked){INSPECT_ONLY=false;STATE.edit=false;}

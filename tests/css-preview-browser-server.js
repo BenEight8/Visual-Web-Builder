@@ -8,7 +8,8 @@ const t=mod.exports.test;
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vwb-css-browser-')),entry=path.join(root,'style.css');
  const css='/* comment */\n:root{--accent:#2563eb}\n.button{background:var(--accent);color:white;padding:12px;border-radius:8px}\n.button:hover{background:#1e40af}\n.layout{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.badge::before{content:"Test"}\n@media (max-width:500px){.compact{color:red}}\n@keyframes pulse{from{opacity:.5}to{opacity:1}}\n*{font-weight:bold}\n/* </script><script>window.injected=true</script> */';
- fs.writeFileSync(entry,css);fs.writeFileSync(path.join(root,'other.html'),'<p>Protected</p>');
+ fs.writeFileSync(entry,css);fs.writeFileSync(path.join(root,'other.html'),'<link rel="stylesheet" href="style.css"><div class="button buttonish">A</div>\n<button class="button">B</button><!-- <div class="button">ignored</div> -->');
+ fs.writeFileSync(path.join(root,'page.php'),'<?php echo \'<div class="button">dynamic</div>\'; ?>\n<div class="button">C</div><div class="layout">D</div>');
  const session=t.createPreviewSession(entry,root);if(!session.cssPreview||!t.isPreviewCommandUri({scheme:'file',fsPath:entry}))throw Error('CSS not recognized');
  t.previewSessions.set(session.id,session);await t.startPreviewServer(session);
  let closed=false;async function close(){if(closed)return;closed=true;await t.closePreviewSession(session,true);fs.rmSync(root,{recursive:true,force:true});process.exit(0);}
