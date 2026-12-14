@@ -2429,3 +2429,13 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 .vwb-opacity-target-frame{position:fixed!important;z-index:2147483647!important;box-sizing:border-box!important;pointer-events:none!important;opacity:0;border:1px solid #8cc4ff!important;box-shadow:0 0 0 2px #8cc4ff60!important;transition:opacity .15s ease!important;}
 .vwb-opacity-target-frame.show{opacity:1!important;}
 @media(prefers-reduced-motion:reduce){#__vwb_opacity_panel .vwb-opacity-mode::before,#__vwb_opacity_panel .vwb-opacity-target-slide,#__vwb_opacity_panel :is(.vwb-opacity-mode,.vwb-opacity-target)>button,#__vwb_opacity_panel .vwb-opacity-track,#__vwb_opacity_panel #__vwb_opacity_hover,#__vwb_opacity_panel #__vwb_opacity_hover::after,.vwb-opacity-target-frame{transition:none!important;}}
+
+/* Raw builds: the disabled update action remains a hit target only for the forbidden cursor. */
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled,
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled:is(:hover,:active,:focus-visible){
+  cursor:not-allowed!important;pointer-events:auto!important;border-color:var(--vwb-border)!important;background:var(--vwb-bg2)!important;color:var(--vwb-muted)!important;opacity:.5!important;box-shadow:none!important;outline:none!important;transform:none!important;transition:none!important;animation:none!important;
+}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled *{cursor:not-allowed!important;pointer-events:none!important;transition:none!important;animation:none!important;}
+#__vwb_root #__vwb_brand button#__vwb_update.vwb-update-raw-disabled::after{display:none!important;}
+/* Keep the sliding contents visible during collapse, but never clickable. */
+#__vwb_opacity_panel .vwb-opacity-target-slide:not(.expanded)>.vwb-opacity-target{visibility:visible!important;}

@@ -15,7 +15,15 @@ with sync_playwright() as p:
  page.evaluate("""()=>{let m=new Map([['__vwb_ui_opacity_v1','40']]);const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};}""")
  page.add_script_tag(content=script)
  ui=page.locator('vwb-isolated-root');ui.locator('#__vwb_root').wait_for()
- page.wait_for_timeout(500);ui.locator('#__vwb_opacity_toggle').click()
+ page.wait_for_timeout(500)
+ update=ui.locator('#__vwb_update')
+ assert update.is_disabled()
+ assert update.get_attribute('data-vwb-action-tip') is None and update.get_attribute('title') is None
+ snapshot="e=>{const c=getComputedStyle(e);return [c.cursor,c.color,c.backgroundColor,c.borderColor,c.opacity,c.transform]}"
+ before=update.evaluate(snapshot);update.hover();page.wait_for_timeout(350)
+ assert before==update.evaluate(snapshot) and before[0]=='not-allowed',before
+ assert 'show' not in (ui.locator('#__vwb_action_tip').get_attribute('class') or '')
+ ui.locator('#__vwb_opacity_toggle').click()
  slide=ui.locator('.vwb-opacity-target-slide');assert slide.get_attribute('aria-hidden')=='true'
  ui.locator('[data-opacity-mode=separate]').click();page.wait_for_timeout(350)
  assert slide.get_attribute('aria-hidden')=='false'
