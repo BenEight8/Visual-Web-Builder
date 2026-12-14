@@ -423,10 +423,15 @@ function retryDockerOffline(session){
     finally{session.phpDockerRetry=null;}
   })();
 }
+// Only pages constructed by VWB get this branding and the diagnostic edit lock.
+function vwbPhpDiagnosticPage(title,message,detail='',preformatted=false){
+  const logo='<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="4.1" width="17.2" height="15.8" rx="2.6"/><path d="M3.5 8.5h16.9" opacity=".5"/><path d="m9 11-2.4 2.1L9 15.2m6-4.2 2.4 2.1m0 0-2.4 2.1"/><path d="M2.8 5.8V3.5h2.4M18.8 3.5h2.4v2.3M2.8 18.2v2.3h2.4M18.8 20.5h2.4v-2.3" stroke-width="1.4" opacity=".65"/></svg>';
+  return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VWB · '+escapeHtml(title)+'</title><style>body{margin:0;background:#f7f8fa;color:#263240;font:15px/1.6 system-ui,sans-serif}#vwb-diagnostic{max-width:760px;margin:32px auto;padding:0 24px}#vwb-diagnostic header{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;color:#354b65}#vwb-diagnostic section{margin-top:20px;padding:22px;border:1px solid #d5dce5;border-radius:12px;background:#fff}#vwb-diagnostic h1{font-size:21px;margin:0 0 10px}#vwb-diagnostic p{margin:8px 0}#vwb-diagnostic pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;background:#edf1f6;padding:12px;border-radius:6px}#vwb-diagnostic small{display:block;color:#607185;margin-top:12px}@media(prefers-color-scheme:dark){body{background:#171c23;color:#dce7f3}#vwb-diagnostic header{color:#a7c7ec}#vwb-diagnostic section{background:#202832;border-color:#394656}#vwb-diagnostic pre{background:#151c25}#vwb-diagnostic small{color:#a0b0c1}}</style></head><body><main id="vwb-diagnostic"><header>'+logo+'<span>Visual Web Builder</span></header><section><h1>'+escapeHtml(title)+'</h1>'+(message?'<p>'+escapeHtml(message)+'</p>':'')+(detail?(preformatted?'<pre>'+escapeHtml(detail)+'</pre>':'<p>'+escapeHtml(detail)+'</p>'):'')+'<small>Message généré par VWB · Édition indisponible sur cette page.</small></section></main></body></html>';
+}
 function serveDockerOffline(req,res,session,requestUrl){
   if(!['GET','HEAD'].includes(req.method))return send(res,503,'text/plain; charset=utf-8','Docker indisponible : les envois au serveur PHP sont suspendus.');
-  const render=(html,status=200)=>send(res,status,'text/html; charset=utf-8',req.method==='HEAD'?'':injectBuilder(html,{phpPreview:true,phpDocker:true,phpDockerOffline:true,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0},session));
-  const unavailable=()=>render('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Docker indisponible</title></head><body style="font:16px system-ui;padding:20px"><h1>Docker indisponible</h1><p>Le rendu dynamique PHP nécessite Docker. Aucun HTML statique exploitable pour cette page.</p><p>Démarre Docker et les services du projet, puis recharge l’aperçu VWB.</p></body></html>');
+  const render=(html,status=200,diagnostic=false)=>send(res,status,'text/html; charset=utf-8',req.method==='HEAD'?'':injectBuilder(html,{phpPreview:true,phpDocker:true,phpDockerOffline:true,phpDiagnostic:diagnostic,phpRenderedVersion:session.changeVersion,phpPageRevision:session.phpPageRevision||0},session));
+  const unavailable=()=>render(vwbPhpDiagnosticPage('Docker indisponible','Le rendu dynamique PHP nécessite Docker. Aucun HTML statique exploitable pour cette page.','Démarre Docker et les services du projet, puis recharge l’aperçu VWB.'),200,true);
   let resource;
   try{resource=offlineFile(session.phpDocumentRoot,session.entryHtml,requestUrl.pathname);}catch(_){}
   const doc=req.headers['sec-fetch-mode']==='navigate'||req.headers['sec-fetch-dest']==='iframe'||/\.(?:php|html?)$/i.test(requestUrl.pathname)||requestUrl.pathname==='/';
@@ -476,7 +481,7 @@ async function servePhpPreview(req,res,session,requestUrl){
   const cookie=phpPreviewRequestCookie(req.headers.cookie,session);if(cookie)forwarded.cookie=cookie;
   let body;
   const isDocument=req.headers['sec-fetch-mode']==='navigate' && req.headers['sec-fetch-dest']!=='empty';
-  const showError=(status,message)=>isDocument?send(res,status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>VWB · Requête PHP</title><body><h1>Requête PHP · HTTP '+status+'</h1><p>'+escapeHtml(message)+'</p><p>Retourne au formulaire pour réessayer. VWB ne renvoie pas automatiquement les données.</p></body></html>',{...phpRuntimeConfig,phpHttpStatus:status})):send(res,status,'text/plain; charset=utf-8',message);
+  const showError=(status,message)=>isDocument?send(res,status,'text/html; charset=utf-8',injectSessionBuilder(vwbPhpDiagnosticPage('Requête PHP · HTTP '+status,message,'Retourne au formulaire pour réessayer. VWB ne renvoie pas automatiquement les données.'),{...phpRuntimeConfig,phpHttpStatus:status,phpDiagnostic:true})):send(res,status,'text/plain; charset=utf-8',message);
   if(req.method==='POST'){
     // Preserve the original form body and multipart boundary. Do not log it,
     // store it in history, or expose it to the VWB mutation API.
@@ -515,16 +520,16 @@ async function servePhpPreview(req,res,session,requestUrl){
   if(req.method==='HEAD')return send(res,result.status,contentType,'');
   if(result.status>=400 && !result.body.toString('utf8').trim() && (isDocument || /\.php$/i.test(pathname)))return showError(result.status,result.status===404?'Fichier introuvable : '+pathname+' (racine web PHP : '+path.basename(session.phpDocumentRoot)+'). Vérifie le chemin du formulaire ou de la redirection.':'Le serveur PHP a refusé cette ressource.');
   if(/text\/html|application\/xhtml\+xml/i.test(contentType)){
-    if(isDocument && result.status===200 && !result.body.toString('utf8').trim())return send(res,200,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+escapeHtml(path.posix.basename(pathname)||'PHP')+'</title></head><body><p>PHP a renvoyé une réponse vide. Vérifie le traitement et la redirection du formulaire.</p></body></html>',phpRuntimeConfig));
+    if(isDocument && result.status===200 && !result.body.toString('utf8').trim())return send(res,200,'text/html; charset=utf-8',injectSessionBuilder(vwbPhpDiagnosticPage('Réponse PHP vide','PHP a renvoyé une réponse vide. Vérifie le traitement et la redirection du formulaire.'),{...phpRuntimeConfig,phpDiagnostic:true}));
     return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(result.body,{...phpRuntimeConfig,phpHttpStatus:result.status,sourceSyncPagePath:result.status===200?pathname:null}));
   }
   if(result.status>=400 && (isDocument || (/\.php$/i.test(pathname)&& !/json/i.test(contentType)))){
-    const message=escapeHtml(result.body.toString('utf8').slice(0,4000)||('HTTP '+result.status));
-    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>VWB · Erreur PHP</title><body><h1>Erreur PHP</h1><p>Corrige le fichier puis enregistre pour relancer le rendu.</p><pre>'+message+'</pre></body></html>',{...phpRuntimeConfig,phpHttpStatus:result.status}));
+    const message=result.body.toString('utf8').slice(0,4000)||('HTTP '+result.status);
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(vwbPhpDiagnosticPage('Erreur PHP','Corrige le fichier puis enregistre pour relancer le rendu.',message,true),{...phpRuntimeConfig,phpHttpStatus:result.status,phpDiagnostic:true}));
   }
   if(isDocument && /^(?:text\/(?:plain|xml)|application\/(?:json|[^;]+\+json|xml))(?:;|$)/i.test(contentType) && result.status!==204 && result.status!==304){
-    const message=escapeHtml(result.body.toString('utf8').slice(0,120000));
-    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Réponse PHP · HTTP '+result.status+'</title><body><h1>Réponse PHP · HTTP '+result.status+'</h1><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+message+'</pre></body></html>',{...phpRuntimeConfig,phpHttpStatus:result.status}));
+    const message=result.body.toString('utf8').slice(0,120000);
+    return send(res,result.status,'text/html; charset=utf-8',injectSessionBuilder(vwbPhpDiagnosticPage('Réponse PHP · HTTP '+result.status,'Réponse brute du serveur affichée par VWB.',message,true),{...phpRuntimeConfig,phpHttpStatus:result.status,phpDiagnostic:true}));
   }
   return send(res,result.status,contentType,result.body);
 }

@@ -51,7 +51,7 @@ function clientScript(config = {}) {
   // text after </body> here. Wait until the entire document has been parsed.
   // Preview-only markers, deliberately no data-vwb-node/source identity.
   function wrapRenderedText(){
-    if(NATIVE_DM||CONFIG.phpInternalSource||CONFIG.externalReadOnly||CONFIG.externalBrowser||!document.body)return;
+    if(NATIVE_DM||CONFIG.phpDiagnostic||CONFIG.phpInternalSource||CONFIG.externalReadOnly||CONFIG.externalBrowser||!document.body)return;
     const parents=PHP_PREVIEW?[document.body,...document.body.querySelectorAll('div,main,section,article,aside,header,footer')]:[document.body];
     let count=0;
     for(const parent of parents){
@@ -71,7 +71,8 @@ function clientScript(config = {}) {
   function isPreviewText(el){return !!el?.hasAttribute('data-vwb-html-text')||!!el?.hasAttribute('data-vwb-php-text');}
   function selectionHasPreviewText(){return selectionTargets().some(isPreviewText);}
   function phpDockerOffline(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDockerOffline:!!CONFIG.phpDockerOffline);}
-  function phpStaticEditLocked(){return phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
+  function phpDiagnosticPage(){return PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpDiagnostic:!!CONFIG.phpDiagnostic);}
+  function phpStaticEditLocked(){return phpDiagnosticPage()||phpDockerOffline()||(PHP_PREVIEW&&(NATIVE_DM&&nativeState?!!nativeState.phpInternalSource:!!CONFIG.phpInternalSource));}
   let INSPECT_ONLY = !phpStaticEditLocked() && ((!!CONFIG.externalReadOnly && !EXTERNAL_BROWSER) || (PHP_PREVIEW && sessionStorage.getItem('__vwb_php_inspect')!=='0'));
   const EXTERNAL_READONLY = !!CONFIG.externalReadOnly || EXTERNAL_BROWSER || PHP_PREVIEW;
   const SAVED_EDIT_MODE = sessionStorage.getItem('__vwb_edit_mode');

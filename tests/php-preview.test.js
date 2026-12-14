@@ -19,6 +19,7 @@ const t=mod.exports.test;
  fs.writeFileSync(path.join(root,'api.php'),'<?php header("Content-Type: application/json"); echo json_encode(["ok"=>true]);');
  fs.writeFileSync(path.join(root,'redirect.php'),'<?php header("Location: /index.php?via=redirect");');
  fs.writeFileSync(path.join(root,'broken.php'),'<?php syntax error');
+ fs.writeFileSync(path.join(root,'empty.php'),'<?php /* intentionally empty */');
  fs.writeFileSync(path.join(root,'login.php'),`<?php session_start(); if ($_SERVER['REQUEST_METHOD'] === 'POST') { if (($_POST['user'] ?? '') === 'demo' && ($_POST['password'] ?? '') === 'test-only') { $_SESSION['user'] = $_POST['user']; header('Location: http://' . $_SERVER['HTTP_HOST'] . '/account.php', true, 303); exit; } http_response_code(401); } ?><!doctype html><html><body><form method="post"><input name="user"><input name="password" type="password"><button>Connexion</button></form></body></html>`);
  fs.writeFileSync(path.join(root,'account.php'),`<?php session_start(); ?><!doctype html><html><body><h1><?= htmlspecialchars($_SESSION['user'] ?? 'Non connecté') ?></h1></body></html>`);
  fs.writeFileSync(path.join(root,'post-api.php'),`<?php header('Content-Type: application/json'); echo json_encode(['method'=>$_SERVER['REQUEST_METHOD'],'body'=>file_get_contents('php://input'),'form'=>$_POST,'file'=>$_FILES['file']['name'] ?? null]);`);
@@ -57,7 +58,9 @@ const t=mod.exports.test;
   r=await request('/post-api.php',{method:'POST',headers:apiHeaders,body:'{"value":"é&+"}'});assert.equal(r.status,200);assert.equal((await r.json()).body,'{"value":"é&+"}');
   const multipart=new FormData();multipart.set('hello','world');multipart.set('file',new Blob(['hello']), 'demo.txt');r=await request('/post-api.php',{method:'POST',headers:{origin:base,'sec-fetch-site':'same-origin'},body:multipart});const uploaded=await r.json();assert.equal(uploaded.form.hello,'world');assert.equal(uploaded.file,'demo.txt');
   r=await request('/post-api.php',{method:'POST',headers:formHeaders,body:'hello=world'});assert.match(r.headers.get('content-type'),/text\/html/);assert.match(await r.text(),/__vwb_overlay_script/);
-  r=await request('/text.php',{headers:formHeaders});const rawPage=await r.text();assert.match(rawPage,/&lt;script&gt;not executable/);assert.match(rawPage,/__vwb_overlay_script/);
+  r=await request('/text.php',{headers:formHeaders});const rawPage=await r.text();assert.match(rawPage,/&lt;script&gt;not executable/);assert.match(rawPage,/__vwb_overlay_script/);assert.match(rawPage,/"phpDiagnostic":true/);
+  r=await request('/empty.php',{headers:formHeaders});const emptyPage=await r.text();assert.equal(r.status,200);assert.match(emptyPage,/<title>VWB · Réponse PHP vide<\/title>/);assert.match(emptyPage,/<span>Visual Web Builder<\/span>/);assert.match(emptyPage,/"phpDiagnostic":true/);assert.match(emptyPage,/Message généré par VWB/);
+  r=await request('/index.php',{headers:formHeaders});assert.doesNotMatch(await r.text(),/"phpDiagnostic":true/);
   for(const headers of [{'content-type':'application/x-www-form-urlencoded'},{...formHeaders,origin:'https://evil.example'},{...formHeaders,origin:'null'},{...formHeaders,'sec-fetch-site':'cross-site'}]){r=await request('/login.php',{method:'POST',headers,body:'user=demo&password=test-only'});assert.equal(r.status,403);}
   r=await request('/style.css',{method:'POST',headers:formHeaders,body:'a=b'});assert.equal(r.status,405);
   r=await request('/__vwb/php-css-apply',{method:'POST',headers:formHeaders,body:'a=b'});assert.equal(r.status,415);

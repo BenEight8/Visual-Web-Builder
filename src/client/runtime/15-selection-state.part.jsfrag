@@ -23,7 +23,7 @@
     return dynamicCssSource(source);
   }
   function setSelectionElements(elements,options){
-    if(NATIVE_DM||phpDockerOffline())return;
+    if(NATIVE_DM||phpDockerOffline()||phpDiagnosticPage())return;
     options=options||{};let list=(elements||[]).filter(function(el,i,a){return !!el&&!isBuilder(el)&&document.contains(el)&&a.indexOf(el)===i;});
     if(options.append)list=selectionTargets().concat(list).filter(function(el,i,a){return a.indexOf(el)===i;});
     if(!list.length){clearSelection(options.reason||'canvas');return;}
