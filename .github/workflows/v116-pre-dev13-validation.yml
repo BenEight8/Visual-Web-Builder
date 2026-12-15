@@ -34,7 +34,7 @@ jobs:
           node - <<'JS'
           const assert=require('node:assert/strict');
           const {register,channelFor}=require('./src/extension/update-manager');
-          (async()=>{for(const version of ['1.1.6-pre-dev.8','1.1.6-pre-public.1']){
+          (async()=>{for(const version of ['1.1.6-pre-dev.8','1.1.6-pre-dev.13','1.1.6-pre-public.1']){
             let calls=0,messages=0,popups=0;
             const vscode={commands:{registerCommand:()=>({dispose(){}})},env:{},window:{setStatusBarMessage(){messages++}}};
             const ctx={extension:{packageJSON:{version}},subscriptions:[],secrets:{get:async()=>null}};

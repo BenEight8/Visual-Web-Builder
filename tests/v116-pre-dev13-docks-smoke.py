@@ -23,6 +23,15 @@ with sync_playwright() as p:
     if d.is_visible():
      r=d.bounding_box();assert r['x']>=-1 and r['y']>=-1 and r['x']+r['width']<=1501 and r['y']+r['height']<=1001,(slot,r)
   page.evaluate('testDocks.place("zoom","middle-left");testDocks.place("url","top-right")');page.wait_for_timeout(300)
+  assert u.get_attribute('data-vwb-anchor')=='top-right'
+  assert z.get_attribute('data-vwb-anchor')=='middle-left'
+  a,bx=u.bounding_box(),z.bounding_box()
+  assert a['x']>=bx['x']+bx['width'] or bx['x']>=a['x']+a['width'] or a['y']>=bx['y']+bx['height'] or bx['y']>=a['y']+a['height']
+  # Real pointer gesture: move the zoom bar from the middle left to top left.
+  z.hover();grip=z.locator('.vwb-dock-move-grip');grip.wait_for(state='visible');page.wait_for_timeout(180)
+  g=grip.bounding_box();page.mouse.move(g['x']+g['width']/2,g['y']+g['height']/2);page.mouse.down();page.mouse.move(bx['width']/2+12,68,steps=20);page.mouse.up();page.wait_for_timeout(350)
+  assert page.evaluate('testDocks.slot("zoom")')=='top-left'
+  assert z.get_attribute('data-vwb-anchor')=='top-left'
   assert u.locator('[data-url=compact]').inner_text()=='›'
   assert z.locator('[data-zoom=compact]').inner_text()=='‹'
   page.evaluate('testDocks.read();testDocks.zoom()');page.wait_for_timeout(300)
