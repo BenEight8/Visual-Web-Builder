@@ -1,0 +1,59 @@
+name: VWB 1.1.6 DEV.13 - Explicit DEV publication
+on:
+  push:
+    branches: [feature/vwb-116-dev13]
+    paths: ['.github/workflows/v116-dev13-explicit-publish.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41465642221bf8dc5f28dd847008394d69e324fa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact requested DEV source
+        run: |
+          test "$(git rev-parse HEAD)" = '41465642221bf8dc5f28dd847008394d69e324fa'
+          test "$(node -p "require('./package.json').version")" = '1.1.6-dev.13'
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.13.vsix"
+      - name: Verify package identity, integrity and DEV isolation
+        run: |
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.6-dev.13.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.6-dev.13' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/server/css-preview.js','src/server/css-preview-usage.js','src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          const {selectRelease,channelFor}=require('./src/extension/update-manager');
+          assert.equal(channelFor('1.1.6-dev.13'),'dev');
+          const release={tag_name:'v1.1.6-dev.13',draft:false,prerelease:true,assets:[{id:1,name:'visual-web-builder-dev-1.1.6-dev.13.vsix',size:100,state:'uploaded',digest:'sha256:'+'a'.repeat(64)}]};
+          assert.equal(selectRelease([release],'1.1.6-dev.12').version,'1.1.6-dev.13');
+          assert.equal(selectRelease([release],'1.1.5'),null);
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-1.1.6-dev.13-explicit
+          path: ${{ runner.temp }}/vwb/*.vsix
+          if-no-files-found: error
+      - name: Publish requested DEV prerelease without modifying PUBLIC
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.1.6-dev.13 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release already exists; refusing overwrite'; exit 1; fi
+          cp docs/release-notes/VWB-1.1.6-dev.13-NOTES.md "$RUNNER_TEMP/vwb-notes.md"
+          printf '\n\n> DEV prerelease: published on explicit request despite 2 Node and 2 browser regression failures. See validation run 49639873448.\n' >> "$RUNNER_TEMP/vwb-notes.md"
+          gh release create v1.1.6-dev.13 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.13.vsix" --target '41465642221bf8dc5f28dd847008394d69e324fa' --prerelease --latest=false --title 'VWB 1.1.6-dev.13' --notes-file "$RUNNER_TEMP/vwb-notes.md"
