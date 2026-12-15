@@ -263,6 +263,7 @@
     root.classList.toggle('__vwb_header_wrap',m.wrap);
     root.classList.toggle('__vwb_header_stack',m.stack);
     syncSearchPlacement(m);
+    syncFamilyTrimLayout();
     if(domSearchPanel.classList.contains('open'))positionDomSearch();
   }
   function syncPanelWidthLayout(){const max=panelWidthLimit();const cssMax=max+'px';if(root.style.getPropertyValue('--vwb-panel-viewport')!==cssMax)root.style.setProperty('--vwb-panel-viewport',cssMax);const w=root.offsetWidth;if(w){root.classList.toggle('__vwb_width_compact',w<=900);root.classList.toggle('__vwb_width_small',w<=680);const edge=root.getBoundingClientRect().left;const inside=edge<9;widthGrip.classList.toggle('at-limit',inside);widthGrip.classList.toggle('inside',inside);updateWidthGripMarker();syncHeaderLayout();if(STATE.searchOpen)placeSearchPanel();}}

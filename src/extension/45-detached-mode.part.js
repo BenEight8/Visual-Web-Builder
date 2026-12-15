@@ -678,7 +678,7 @@ function vwbHeaderLayoutMetrics(root,searchControl,searchToggle,externalSource){
     // long-trail cap so deep hierarchies may wrap internally as before.
     // The empty-selection label is ellipsizable, not a reason to add a row.
     // Reserve room for the search control and a short visible text prefix.
-    const minTrail=familySearch+(empty?Math.min(emptyWidth+trailPadding,28+trailPadding):trimmed?Math.min(360,trailNatural):Math.min(600,trailNatural));
+    const minTrail=familySearch+(empty?Math.min(emptyWidth+trailPadding,28+trailPadding):trail.dataset.vwbAdaptive==='1'?180:trimmed?Math.min(360,trailNatural):Math.min(600,trailNatural));
     const source=root.querySelector('#__vwb_source');
     const sourceRange=document.createRange();sourceRange.selectNodeContents(source);
     const sourceWidth=!externalSource||getComputedStyle(source).display==='none'?0:Math.min(300,sourceRange.getBoundingClientRect().width)+gap;

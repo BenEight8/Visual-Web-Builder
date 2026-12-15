@@ -2602,3 +2602,12 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel .vwb-sibling-branch{display:grid!important;grid-template-columns:26px minmax(0,1fr)!important;align-items:center!important;gap:6px!important;padding-left:6px!important;}
 #__vwb_children_panel .vwb-sibling-branch .twisty{display:grid;place-items:center;width:25px;height:25px;padding:0!important;cursor:pointer;}
 #__vwb_children_panel .vwb-sibling-branch .vwb-family-trim-item{padding-left:4px!important;}
+
+/* PRE-DEV.13: unified family disclosure rows, no hover displacement. */
+#__vwb_children_panel .__vwb_child_row,#__vwb_children_panel .__vwb_child_row:is(:hover,.previewing){transform:none!important;translate:none!important;transition:background .12s ease,border-color .12s ease!important;}
+#__vwb_children_panel .__vwb_child_row .twisty:not(.empty),#__vwb_children_panel .vwb-sibling-branch .twisty:not(.empty){background:transparent!important;border-color:transparent!important;box-shadow:none!important;}
+#__vwb_children_panel .__vwb_child_row .twisty:not(.empty):hover,#__vwb_children_panel .vwb-sibling-branch .twisty:not(.empty):hover{background:#30445e!important;border-color:#536d8c!important;}
+#__vwb_children_panel .vwb-sibling-branch{min-height:31px!important;border:1px solid transparent!important;border-radius:7px!important;transition:background .12s ease,border-color .12s ease!important;}
+#__vwb_children_panel .vwb-sibling-branch:is(:hover,:has(>.previewing)){background:#252b33!important;border-color:#3c4653!important;}
+#__vwb_children_panel .vwb-sibling-branch:has(>.vwb-sibling-current){background:#263a54!important;border-color:#58749a!important;}
+#__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item,#__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item:is(:hover,.vwb-sibling-current){background:transparent!important;border-color:transparent!important;transform:none!important;}
