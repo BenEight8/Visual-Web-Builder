@@ -677,7 +677,10 @@
       env.textContent=CONFIG.cssPreview?'CSS':PHP_PREVIEW?'PHP':EXTERNAL_READONLY?'Web':'HTML';env.dataset.kind=CONFIG.cssPreview?'css':PHP_PREVIEW?'php':EXTERNAL_READONLY?'web':'html';
       const server=phpDockerOffline()?'Docker indisponible · aperçu statique':CONFIG.phpDocker?'Docker · '+(CONFIG.phpPublicOrigin||'serveur web local'):CONFIG.phpPublicOrigin?'Serveur existant · '+CONFIG.phpPublicOrigin:'Serveur PHP intégré';
       const tip=CONFIG.cssPreview?'CSS Preview · exemples générés, lecture seule.':PHP_PREVIEW?'PHP · CSS local modifiable si identifié. Code PHP protégé.\\n'+server:EXTERNAL_READONLY?'Web · consultation en lecture seule.':'HTML · édition HTML et CSS.\\nServeur intégré VWB';
-      env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip);env.removeAttribute('title');
+      const localEntry=CONFIG.cssPreview||PHP_PREVIEW||!EXTERNAL_READONLY;
+      env.dataset.focusEntry=localEntry?'1':'0';
+      if(localEntry)env.setAttribute('role','button');else env.removeAttribute('role');
+      env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip+(localEntry?' · Cliquer pour ouvrir ou retrouver le fichier associé':''));env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);

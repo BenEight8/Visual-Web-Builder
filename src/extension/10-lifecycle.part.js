@@ -173,6 +173,7 @@ function activate(context) {
   context.subscriptions.push(
     decorationType,
     vscode.commands.registerCommand('visualWebBuilderDev.openPreview', openPreview),
+    vscode.commands.registerCommand('visualWebBuilderDev.focusEntryFile', focusActivePreviewEntry),
     vscode.commands.registerCommand('visualWebBuilderDev.sourceSync', sourceSyncFromEditor),
     vscode.commands.registerCommand('visualWebBuilderDev.stopPreview', stopPreview),
     vscode.commands.registerCommand('visualWebBuilderDev.detach', () => openDetachedController(undefined,true)),

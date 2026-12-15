@@ -267,6 +267,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
     if(idle&&m.type==='ready'){dm.ready=true;void panel.webview.postMessage({type:'idle'});return;}
     if(idle)return;
     if(native&&m.type==='viewport-narrow'&&typeof m.narrow==='boolean'){if(dm.viewportNarrow!==m.narrow){dm.viewportNarrow=m.narrow;send(true);}return;}
+    if(m.type==='focus-entry-file'){if(panel.visible&&session.detached===dm)await focusPreviewEntry(session);return;}
     if(m.type==='reveal-preview'){if(vscode.workspace.isTrusted&&panel.active)session.panel.reveal(undefined,false);else if(native&&vscode.workspace.isTrusted&&panel.visible)dm.pendingNative.push({m,at:Date.now()});return;}
     if(m.type==='ready'){dm.ready=true;dm.forceSnapshot=true;send(true);return;}
     if(!vscode.workspace.isTrusted)return;
@@ -1009,7 +1010,8 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
       if(d.__vwbNativeUpdate===true){const a=d.anchor,r=frame.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;api.postMessage({type:'vwb-update-request',anchor});return;}
       if(d.__vwbNativeUpdateDismiss===true){updatePopup?.dismiss();return;}
       if(d.__vwbNativeClose===true){api.postMessage({type:'close',revealPreview:d.revealPreview===true});return;}
-      if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
+      if(d.__vwbNativeFocusEntry===true){send({type:'focus-entry-file'});return;}
+       if(d.__vwbNativeReveal===true){send({type:'reveal-preview'});return;}
       if(d.__vwbNativeAction===true){const {action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed}=d;api.postMessage({type:'action',action,document,selection,property,value,priority,target,additive,intermediate,direction,steps,operation,name,confirmed});return;}
       return;
     }

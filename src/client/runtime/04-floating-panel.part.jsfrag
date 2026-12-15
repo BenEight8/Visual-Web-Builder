@@ -590,6 +590,16 @@
   // Source shares the regular action tooltip, but its shortcuts and feedback
   // are separate text rows, never HTML supplied by a project.
   function renderActionTipContent(target,tip){
+    if(target.id==='__vwb_environment'){
+      actionTooltip.replaceChildren();
+      String(tip||'').split(String.fromCharCode(10)).forEach((value,i)=>{const line=document.createElement('span');line.className=i?'vwb-env-detail':'vwb-env-title';line.textContent=value;actionTooltip.appendChild(line);});
+      if(target.dataset.focusEntry==='1'){
+        const footer=document.createElement('span');footer.className='vwb-env-focus-entry';
+        footer.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 2 10 5-5 2-2 5z"/></svg>';
+        const label=document.createElement('span');label.textContent='Cliquer pour ouvrir ou retrouver le fichier associé';footer.appendChild(label);actionTooltip.appendChild(footer);
+      }
+      return;
+    }
     if(target.id!=='__vwb_reveal'){actionTooltip.textContent=tip||'';return;}
     const base=target.getAttribute('data-vwb-action-tip')||'Source';
     const split=base.indexOf(' · Shift + clic');
@@ -727,6 +737,14 @@
     if(target)activateActionTooltip(target,65);
   });
   const envBadge=root.querySelector('#__vwb_environment');
+  function focusEnvironmentEntry(e){
+    if(envBadge.dataset.focusEntry!=='1'||(!e.isTrusted&&!dmReplay))return;
+    e.preventDefault();e.stopPropagation();hideActionTooltip();
+    if(NATIVE_DM){if(nativeState?.available)window.parent.postMessage({__vwbNativeFocusEntry:true},'*');}
+    else if(window.parent!==window)window.parent.postMessage({__vwbHost:'focus-entry-file'},'*');
+  }
+  envBadge.addEventListener('click',focusEnvironmentEntry);
+  envBadge.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){focusEnvironmentEntry(e);}});
   let envHoverPoint=null;
   function environmentActuallyHovered(){if(vwbUiHost.classList.contains('__vwb_dm_mirror'))return vwbUiHovered(envBadge);if(!envHoverPoint||document.hidden)return false;const {x,y}=envHoverPoint,r=envBadge.getBoundingClientRect();if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;const hit=vwbUiHitAt(x,y);return !hit||hit===envBadge||envBadge.contains(hit);}
   function noteEnvHover(e){envHoverPoint={x:e.clientX,y:e.clientY};if(environmentActuallyHovered())activateActionTooltip(envBadge,90);}

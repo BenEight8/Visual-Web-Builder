@@ -129,6 +129,27 @@ function resolvePreviewCommandUri(explicit){
   if(candidates.size===1)return candidates.values().next().value;
   return null;
 }
+async function focusPreviewEntry(session){
+  if(!session||session.disposed||!session.entryHtml||!isPreviewCommandUri(vscode.Uri.file(session.entryHtml)))return;
+  const uri=vscode.Uri.file(session.entryHtml),key=previewFileKey(uri.fsPath);
+  const same=u=>u?.scheme==='file'&&previewFileKey(u.fsPath)===key;
+  try{
+    const visible=(vscode.window.visibleTextEditors||[]).find(e=>same(e.document?.uri));
+    const groups=vscode.window.tabGroups?.all||[];
+    const group=groups.find(g=>g.viewColumn===session.sourceViewColumn&&g.tabs.some(t=>same(t.input?.uri)))||groups.find(g=>g.tabs.some(t=>same(t.input?.uri)));
+    const document=visible?.document||await vscode.workspace.openTextDocument(uri);
+    const column=visible?.viewColumn||group?.viewColumn||session.sourceViewColumn||vscode.window.activeTextEditor?.viewColumn||vscode.ViewColumn.One;
+    await vscode.window.showTextDocument(document,{viewColumn:column,preserveFocus:false,preview:false});
+  }catch(error){vscode.window.showWarningMessage('VWB · Impossible de retrouver le fichier associé : '+String(error?.message||error).slice(0,180));}
+}
+async function focusActivePreviewEntry(){
+  const session=[...previewSessions.values()].find(s=>!s.disposed&&(s.panel?.active||s.detached?.panel?.active));
+  if(session)return focusPreviewEntry(session);
+  const group=vscode.window.tabGroups?.activeTabGroup,input=group?.activeTab?.input;
+  if(!['visualWebBuilderDev.preview','visualWebBuilderDev.detached'].includes(input?.viewType))return;
+  const candidates=[...previewSessions.values()].filter(s=>!s.disposed&&(s.panel?.viewColumn===group.viewColumn&&s.panel.visible||s.detached?.panel?.viewColumn===group.viewColumn&&s.detached.panel.visible));
+  if(candidates.length===1)return focusPreviewEntry(candidates[0]);
+}
 async function openPreview(explicit) {
   const uri=resolvePreviewCommandUri(explicit);
   if(!uri){
@@ -998,6 +1019,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       return;
     }
     if(d.__vwbHost==='preview-tool-open'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&Number.isFinite(d.x)&&Number.isFinite(d.y)){const r=f.getBoundingClientRect(),x=Math.max(8,Math.min(innerWidth-8,r.left+d.x)),y=Math.max(8,Math.min(innerHeight-8,r.top+d.y));if(d.tool==='responsive')responsiveTool?.open(x,y);else if(d.tool==='php-logs'&&phpLogsEnabled)phpLogsTool?.open(x,y);}return;}
+    if(d.__vwbHost==='focus-entry-file'){if(e.source===f.contentWindow&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'focus-entry-file'});return;}
     if(d.__vwbHost==='settings-request'){if(e.origin===new URL(initialUrl).origin){const a=d.anchor,r=f.getBoundingClientRect();const anchor=a&&['left','top','right','bottom','panelTop','panelBottom'].every(k=>Number.isFinite(a[k]))?{left:a.left+r.left,right:a.right+r.left,top:a.top+r.top,bottom:a.bottom+r.top,panelTop:a.panelTop+r.top,panelBottom:a.panelBottom+r.top}:null;vscode.postMessage({command:'vwb-settings-request',anchor});}return;}
     if(d.__vwbHost==='settings-dismiss'){if(e.origin===new URL(initialUrl).origin)settingsPopup?.dismiss();return;}
     if(d.__vwbHost==='update-request'){if(e.origin===new URL(initialUrl).origin)vscode.postMessage({command:'vwb-update-request',anchor:d.anchor});return;}
@@ -1075,6 +1097,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   const dmLaunch=createDmLaunchGate(session,panel);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='focus-entry-file'){if(session.panel===panel&&!session.disposed&&panel.visible)await focusPreviewEntry(session);return;}
     if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;

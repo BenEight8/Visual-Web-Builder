@@ -31,7 +31,8 @@
     "onCommand:visualWebBuilderDev.checkUpdates",
     "onCommand:visualWebBuilderDev.resetUpdateToken",
     "onCommand:visualWebBuilderDev.sourceSync",
-    "onStartupFinished"
+    "onStartupFinished",
+    "onCommand:visualWebBuilderDev.focusEntryFile"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -105,6 +106,11 @@
         "command": "visualWebBuilderDev.sourceSync",
         "title": "🎯 Localiser dans l’aperçu VWB",
         "category": "Visual Web Builder"
+      },
+      {
+        "command": "visualWebBuilderDev.focusEntryFile",
+        "title": "Visual Web Builder : Ouvrir ou retrouver le fichier associé",
+        "icon": "$(go-to-file)"
       }
     ],
     "keybindings": [
@@ -350,6 +356,11 @@
           "command": "visualWebBuilderDev.openSettings",
           "when": "editorLangId == html || editorLangId == php || editorLangId == css",
           "group": "navigation@91"
+        },
+        {
+          "command": "visualWebBuilderDev.focusEntryFile",
+          "when": "activeWebviewPanelId == 'visualWebBuilderDev.preview' || activeWebviewPanelId == 'visualWebBuilderDev.detached'",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -357,6 +368,20 @@
           "command": "visualWebBuilderDev.sourceSync",
           "when": "resourceScheme == file && (editorLangId == html || editorLangId == php)",
           "group": "navigation@95"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "visualWebBuilderDev.openPreview",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(html?|php|css)$/i && !explorerResourceIsFolder",
+          "group": "navigation@90"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "visualWebBuilderDev.openPreview",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(html?|php|css)$/i",
+          "group": "navigation@90"
         }
       ]
     }

@@ -2481,3 +2481,12 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 
 /* PRE-DEV.13: panel resize owns the pointer; no phantom URL/Zoom hover. */
 :host(.__vwb_menu_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions),:host(.__vwb_menu_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions) *, :host(.__vwb_width_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions),:host(.__vwb_width_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions) *{pointer-events:none!important;}
+
+/* PRE-DEV.13: native tooltip background, structured source navigation footer. */
+#__vwb_root #__vwb_environment[data-focus-entry="1"]{cursor:pointer!important;transition:filter .15s ease!important;}
+#__vwb_root #__vwb_environment[data-focus-entry="1"]:hover{filter:brightness(1.16)!important;}
+#__vwb_action_tip.vwb-environment-tip{max-width:min(390px,calc(100vw - 16px))!important;text-align:left!important;white-space:normal!important;padding:10px 12px!important;}
+#__vwb_action_tip.vwb-environment-tip .vwb-env-title{display:block;font-weight:650;line-height:1.4;overflow-wrap:anywhere;}
+#__vwb_action_tip.vwb-environment-tip .vwb-env-detail{display:block;color:#b4c3d6;margin-top:5px;line-height:1.4;overflow-wrap:anywhere;}
+#__vwb_action_tip .vwb-env-focus-entry{display:flex;align-items:center;gap:8px;margin-top:9px;padding-top:9px;border-top:1px solid #53657c;color:inherit;line-height:1.4;}
+#__vwb_action_tip .vwb-env-focus-entry svg{flex:0 0 14px;width:14px;height:14px;}
