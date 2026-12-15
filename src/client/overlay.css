@@ -2503,7 +2503,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 
 /* PRE-DEV.13: native VWB controls for bounded family navigation. */
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb{max-width:min(160px,24%)!important;min-width:0!important;flex:0 1 auto!important;}
-#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:1 1 100px!important;max-width:min(250px,40%)!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:0 1 auto!important;max-width:160px!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .vwb-family-more{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;flex:0 0 auto!important;min-width:48px!important;max-width:none!important;padding:4px 8px!important;background:var(--vwb-bg2)!important;border:1px solid var(--vwb-border)!important;border-radius:8px!important;color:var(--vwb-text)!important;font:600 11px/1.2 system-ui!important;cursor:pointer!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .vwb-family-more:is(:hover,[aria-expanded=true]){background:var(--vwb-bg3)!important;border-color:var(--vwb-accent)!important;}
 .vwb-trim-dots{font-size:15px!important;line-height:1!important;letter-spacing:1px!important;}
@@ -2531,7 +2531,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
    selected crumb against a percentage of the currently compressed trail. */
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed{height:34px!important;min-height:34px!important;max-height:34px!important;justify-content:flex-start!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb:not(.vwb-family-more){max-width:160px!important;}
-#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{max-width:250px!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:0 1 auto!important;max-width:160px!important;}
 
 /* PRE-DEV.13: stable single-line family, separate opaque pagination. */
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs{height:34px!important;min-height:34px!important;max-height:34px!important;flex-wrap:nowrap!important;align-content:center!important;align-items:center!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none!important;white-space:nowrap!important;}
@@ -2545,3 +2545,13 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel[data-family-trim] #__vwb_children_tree{flex:1 1 auto!important;min-height:0!important;padding:8px!important;overflow:auto!important;}
 #__vwb_children_panel .vwb-family-path-footer:not([hidden]){display:flex!important;position:static!important;flex:0 0 auto!important;margin:0!important;padding:9px 10px!important;background:#15191f!important;border-top:1px solid #303741!important;box-sizing:border-box!important;}
 #__vwb_children_panel .vwb-family-path-footer[hidden]{display:none!important;}
+
+/* PRE-DEV.13: compact current crumb and visibility next to the node label. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:0 1 auto!important;width:auto!important;min-width:0!important;max-width:160px!important;justify-content:center!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs:has(> .__vwb_canvas_label){justify-content:flex-start!important;}
+#__vwb_root #__vwb_family_row:has(#__vwb_breadcrumbs > .__vwb_canvas_label){justify-content:flex-start!important;}
+#__vwb_children_panel .vwb-family-trim-item .vwb-trim-label{flex:0 1 auto!important;}
+#__vwb_children_panel .vwb-family-trim-item .vwb-family-hidden-reason{flex:0 0 13px!important;margin-left:-4px!important;}
+#__vwb_children_panel .vwb-family-trim-item .vwb-trim-arrow{margin-left:auto!important;}
+#__vwb_children_panel[data-family-trim]{transform-origin:center center!important;}
+#__vwb_children_panel[data-family-trim]:not(.open){pointer-events:none!important;}

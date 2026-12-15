@@ -38,16 +38,31 @@ with sync_playwright() as pw:
   assert len(set(map(tuple,states)))==1,(width,states)
  page.set_viewport_size({'width':1500,'height':1000});page.wait_for_timeout(450)
  more.click();assert ui.locator('.vwb-family-trim-item').count()==50
- assert ui.locator('.vwb-family-path-footer').is_visible()
+ ui.locator('.vwb-family-path-footer').wait_for(state='visible')
  assert ui.locator('.vwb-family-path-footer').evaluate('e=>e.parentElement.id')=='__vwb_children_panel'
- more.click();assert 'open' not in (ui.locator('#__vwb_children_panel').get_attribute('class') or '')
+ panel=ui.locator('#__vwb_children_panel')
+ panel.wait_for(state='visible')
+ before=panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')
+ more.click();assert 'open' not in (panel.get_attribute('class') or '')
+ assert panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')==before
+ page.wait_for_timeout(250)
  more.click();assert ui.locator('.vwb-family-trim-item').count()==50
  assert ui.locator('.vwb-family-pages .vwb-page-button').last.evaluate('e=>getComputedStyle(e).borderRadius')=='8px'
  ui.locator('#__vwb_children_panel .head button').click()
  page.evaluate("testSelect(document.getElementById('fixture').firstElementChild)");page.wait_for_timeout(200)
  chain=ui.locator('.vwb-family-chain');assert chain.is_visible()
+ page.evaluate("document.getElementById('fixture').firstElementChild.firstElementChild.style.display='none'")
  chain.click();assert ui.locator('.vwb-family-trim-item').count()==50
- chain.click();assert 'open' not in (ui.locator('#__vwb_children_panel').get_attribute('class') or '')
+ panel.wait_for(state='visible')
+ row=ui.locator('.vwb-family-trim-item').first
+ assert row.locator('.vwb-family-hidden-reason').count()==1
+ assert row.evaluate("e=>e.querySelector('.vwb-trim-label').nextElementSibling.classList.contains('vwb-family-hidden-reason')")
+ current=ui.locator('#__vwb_breadcrumbs .__vwb_crumb.current')
+ assert current.evaluate("e=>getComputedStyle(e).flexGrow")=='0'
+ before=panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')
+ chain.click();assert 'open' not in (panel.get_attribute('class') or '')
+ assert panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')==before
+ page.wait_for_timeout(250)
  ui.locator('#__vwb_dom_search').click()
  page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return !s.getElementById('__vwb_dom_search_count').textContent.includes('Indexation')&&s.querySelectorAll('.vwb-dom-tree-row').length>0}""")
  assert ui.locator('.vwb-dom-tree-row').count()<=100
