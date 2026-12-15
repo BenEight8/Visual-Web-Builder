@@ -214,7 +214,7 @@
     requestAnimationFrame(function(){if(btn.isConnected&&btn.classList.contains('previewing')&&(el!==STATE.selected||isChildRow))positionPreviewBox(el);});
     showFamilyInfo(btn,crumbInfo(el)+(geometry&&geometry.visual!==el?'\\nAperçu : contour du select (option native).':!geometry?'\\nAucun rectangle visible pour cet élément.':''));
   }
-  function showFamilyInfo(btn,message){dmFamilyAnchor=btn;
+  function showFamilyInfo(btn,message){if(btn.classList.contains('vwb-family-siblings')&&btn.getAttribute('aria-expanded')==='true'){hideCrumbInfo();return;}dmFamilyAnchor=btn;
     hideSmartTooltip();crumbInfoTooltip.replaceChildren();
     const lines=String(message||'').slice(0,2000).split(String.fromCharCode(10)).slice(0,7);
     lines.forEach((value,i)=>{const line=document.createElement('span');line.className=i===0?'vwb-family-tip-title':'vwb-family-tip-detail';line.textContent=familyShortText(value,i===0?180:160);crumbInfoTooltip.appendChild(line);});
@@ -450,7 +450,7 @@
   }
   function openFamilyPathList(items,anchor,mode,firstLevel=1,selectedItem=null,total=items.length){
     const same=childExplorer.classList.contains('open')&&childExplorer.dataset.familyTrim===mode;
-    hideActionTooltip();if(same){hideChildExplorer();return;}
+    hideActionTooltip();if(same){hideChildExplorer();if(mode==='siblings'&&anchor.isConnected&&selectedItem){syncFamilyVisibility(anchor,NATIVE_DM?selectedItem.visibilityReason:domVisibilityReason(selectedItem));showFamilyInfo(anchor,NATIVE_DM?selectedItem.info:crumbInfo(selectedItem));}return;}
     hideCrumbMenu();clearCrumbPreview();STATE.childExplorerTarget=null;
     for(const b of root.querySelectorAll('.vwb-family-more,.vwb-family-chain,.vwb-family-siblings'))b.setAttribute('aria-expanded',String(b===anchor));
     childExplorer.dataset.familyTrim=mode;

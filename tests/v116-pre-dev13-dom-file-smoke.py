@@ -79,6 +79,8 @@ with sync_playwright() as pw:
   panel.locator('.vwb-family-trim-item').nth(index).hover();page.wait_for_timeout(250)
   assert ui.locator('#__vwb_crumb_info').evaluate("e=>e.classList.contains('show')"),index
  sibling.click();assert 'open' not in (panel.get_attribute('class') or '')
+ assert ui.locator('#__vwb_crumb_info').evaluate("e=>e.classList.contains('show')")
+ assert 'Cliquer pour afficher les frères' in ui.locator('#__vwb_crumb_info').inner_text()
  page.wait_for_timeout(250)
  sibling.click();panel.wait_for(state='visible')
  panel.locator('.vwb-family-trim-item').nth(2).click()
