@@ -11,5 +11,5 @@ test('literal PHP echo analysis never evaluates code or mistakes comments and in
 });
 test('PHP rendered text is included in normal selection, family and DM search paths',()=>{
  const boot=read('src/client/runtime/00-bootstrap.part.jsfrag'),tip=read('src/client/runtime/06-tooltips.part.jsfrag'),sel=read('src/client/runtime/15-selection-state.part.jsfrag'),dm=read('src/client/runtime/18-context-menu-and-boot.part.jsfrag');
- assert.ok(boot.includes("span.setAttribute('data-vwb-php-text','rendered')"));assert.ok(boot.includes('span.appendChild(node)'));assert.ok(tip.includes("?'echo':'texte PHP'"));assert.ok(sel.includes("?' · echo':' · texte PHP'"));assert.ok(dm.includes('label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el)'));
+ assert.ok(boot.includes("span.setAttribute('data-vwb-php-text','rendered')"));assert.ok(boot.includes('span.appendChild(node)'));assert.ok(tip.includes("?'echo':'texte PHP'"));assert.ok(sel.includes("==='literal'?'<span> · echo':'<span> · texte PHP'"));assert.ok(dm.includes('label:domSearchLabel(el),crumb:crumbLabel(el),text:directText(el)'));
 });

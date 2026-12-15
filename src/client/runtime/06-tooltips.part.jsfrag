@@ -652,9 +652,10 @@
   function hideCrumbMenu(){const wasOpen=!!STATE.crumbTarget;crumbMenu.style.display='none';crumbMenu.innerHTML='';STATE.crumbTarget=null;if(wasOpen)clearCrumbPreview();}
   function openCrumbMenu(el,x,y){
     if(!canInspect()||!el||!document.contains(el)||(INSPECT_ONLY&&!PHP_PREVIEW))return;STATE.crumbTarget=el;clearCrumbPreview();hideSmartTooltip();crumbMenu.innerHTML='';
-    const title=document.createElement('div');title.className='title';title.textContent=crumbLabel(el)+' · '+uniqueSelector(el);crumbMenu.appendChild(title);
-    function add(label,action,cls){const b=document.createElement('button');b.type='button';b.textContent=label;if(cls)b.className=cls;b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();hideCrumbMenu();action();};crumbMenu.appendChild(b);}
-    function sep(){const d=document.createElement('div');d.className='sep';crumbMenu.appendChild(d);}
+    const title=document.createElement('div');title.className='title';title.textContent=crumbLabel(el)+' · '+uniqueSelector(el);title.tabIndex=0;title.setAttribute('aria-label','Identifiant et sélecteur CSS');crumbMenu.appendChild(title);
+    const actions=document.createElement('div');actions.className='vwb-crumb-menu-actions';crumbMenu.appendChild(actions);
+    function add(label,action,cls){const b=document.createElement('button');b.type='button';b.textContent=label;if(cls)b.className=cls;b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();hideCrumbMenu();action();};actions.appendChild(b);}
+    function sep(){const d=document.createElement('div');d.className='sep';actions.appendChild(d);}
     const protectedElement=/^(HTML|HEAD|BODY)$/i.test(el.tagName);
     // Le fil d'Ariane permet déjà de sélectionner au clic et de centrer au double-clic.
     // Son clic droit ne doit proposer que des commandes utiles pour la cible.
@@ -670,8 +671,10 @@
         add('Dupliquer l’élément',function(){select(el);htmlAction('duplicate',{},true);});
       add('Supprimer l’élément',function(){select(el);requestDeleteSelected('menu');},'danger');
     }
-    crumbMenu.style.display='block';const r=crumbMenu.getBoundingClientRect();crumbMenu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x))+'px';crumbMenu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y))+'px';
+    crumbMenu.style.display='flex';positionCrumbMenu(x,y);
   }
+  function positionCrumbMenu(x,y){const r=crumbMenu.getBoundingClientRect();crumbMenu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x))+'px';crumbMenu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y))+'px';}
+  window.addEventListener('resize',()=>{if(STATE.crumbTarget)positionCrumbMenu(parseFloat(crumbMenu.style.left)||8,parseFloat(crumbMenu.style.top)||8);});
   document.addEventListener('pointerdown',function(e){if(crumbMenu.style.display!=='none'&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();if(childExplorer.classList.contains('open')&&!vwbEventInside(e,childExplorer)&&!vwbEventInside(e,root.querySelector('#__vwb_child_toggle'))&&!vwbEventInside(e,root.querySelector('.vwb-family-more'))&&!vwbEventInside(e,root.querySelector('.vwb-family-chain'))&&!vwbEventInside(e,root.querySelector('.vwb-family-siblings')))hideChildExplorer();if(STATE.searchOpen&&!vwbEventInside(e,searchControl)&&!vwbEventInside(e,searchPanel))closeSearch();},true);
   // Programmatic hover scrolling must not dismiss a just-opened context menu.
   document.addEventListener('wheel',function(e){if(STATE.crumbTarget&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();},{capture:true,passive:true});

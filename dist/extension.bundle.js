@@ -13471,9 +13471,10 @@ function clientScript(config = {}) {
   function hideCrumbMenu(){const wasOpen=!!STATE.crumbTarget;crumbMenu.style.display='none';crumbMenu.innerHTML='';STATE.crumbTarget=null;if(wasOpen)clearCrumbPreview();}
   function openCrumbMenu(el,x,y){
     if(!canInspect()||!el||!document.contains(el)||(INSPECT_ONLY&&!PHP_PREVIEW))return;STATE.crumbTarget=el;clearCrumbPreview();hideSmartTooltip();crumbMenu.innerHTML='';
-    const title=document.createElement('div');title.className='title';title.textContent=crumbLabel(el)+' · '+uniqueSelector(el);crumbMenu.appendChild(title);
-    function add(label,action,cls){const b=document.createElement('button');b.type='button';b.textContent=label;if(cls)b.className=cls;b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();hideCrumbMenu();action();};crumbMenu.appendChild(b);}
-    function sep(){const d=document.createElement('div');d.className='sep';crumbMenu.appendChild(d);}
+    const title=document.createElement('div');title.className='title';title.textContent=crumbLabel(el)+' · '+uniqueSelector(el);title.tabIndex=0;title.setAttribute('aria-label','Identifiant et sélecteur CSS');crumbMenu.appendChild(title);
+    const actions=document.createElement('div');actions.className='vwb-crumb-menu-actions';crumbMenu.appendChild(actions);
+    function add(label,action,cls){const b=document.createElement('button');b.type='button';b.textContent=label;if(cls)b.className=cls;b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();hideCrumbMenu();action();};actions.appendChild(b);}
+    function sep(){const d=document.createElement('div');d.className='sep';actions.appendChild(d);}
     const protectedElement=/^(HTML|HEAD|BODY)$/i.test(el.tagName);
     // Le fil d'Ariane permet déjà de sélectionner au clic et de centrer au double-clic.
     // Son clic droit ne doit proposer que des commandes utiles pour la cible.
@@ -13489,8 +13490,10 @@ function clientScript(config = {}) {
         add('Dupliquer l’élément',function(){select(el);htmlAction('duplicate',{},true);});
       add('Supprimer l’élément',function(){select(el);requestDeleteSelected('menu');},'danger');
     }
-    crumbMenu.style.display='block';const r=crumbMenu.getBoundingClientRect();crumbMenu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x))+'px';crumbMenu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y))+'px';
+    crumbMenu.style.display='flex';positionCrumbMenu(x,y);
   }
+  function positionCrumbMenu(x,y){const r=crumbMenu.getBoundingClientRect();crumbMenu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x))+'px';crumbMenu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y))+'px';}
+  window.addEventListener('resize',()=>{if(STATE.crumbTarget)positionCrumbMenu(parseFloat(crumbMenu.style.left)||8,parseFloat(crumbMenu.style.top)||8);});
   document.addEventListener('pointerdown',function(e){if(crumbMenu.style.display!=='none'&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();if(childExplorer.classList.contains('open')&&!vwbEventInside(e,childExplorer)&&!vwbEventInside(e,root.querySelector('#__vwb_child_toggle'))&&!vwbEventInside(e,root.querySelector('.vwb-family-more'))&&!vwbEventInside(e,root.querySelector('.vwb-family-chain'))&&!vwbEventInside(e,root.querySelector('.vwb-family-siblings')))hideChildExplorer();if(STATE.searchOpen&&!vwbEventInside(e,searchControl)&&!vwbEventInside(e,searchPanel))closeSearch();},true);
   // Programmatic hover scrolling must not dismiss a just-opened context menu.
   document.addEventListener('wheel',function(e){if(STATE.crumbTarget&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();},{capture:true,passive:true});
@@ -14809,7 +14812,15 @@ function clientScript(config = {}) {
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Cliquez sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
     if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis rechargez l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
-    if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
+    if(phpStaticEditLocked()){
+      const box=document.createElement('div');box.className='full __vwb_static_notice';
+      const brand=document.createElement('div');brand.className='__vwb_static_notice_brand';
+      const logo=root.querySelector('#__vwb_brand_logo')?.cloneNode(true);if(logo){logo.removeAttribute('id');brand.appendChild(logo);}
+      const name=document.createElement('strong');name.textContent='Visual Web Builder';brand.appendChild(name);
+      const message=document.createElement('p');
+      message.textContent=CONFIG.cssPreview?'Aperçu CSS en lecture seule : les règles sont illustrées dans des exemples isolés. L’édition est indisponible pour cet aperçu.':phpDiagnosticPage()?'Diagnostic PHP : l’édition est indisponible sur cette page générée par VWB.':'Aperçu statique PHP : les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.';
+      box.append(brand,message);fields.appendChild(box);return;
+    }
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Vous pouvez utiliser votre site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.

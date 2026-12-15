@@ -52,6 +52,10 @@ try:
   chip.hover();page.wait_for_timeout(220)
   pop=grid.locator('article').nth(1).locator('.css-usage-popover')
   assert pop.locator('.css-usage-title').inner_text()=='3 fichiers · 5 occurrences'
+  assert pop.locator('.css-usage-token').inner_text()=='.button'
+  assert ui.locator('.__vwb_static_notice').inner_text().startswith('Visual Web Builder')
+  assert 'Aperçu CSS en lecture seule' in ui.locator('.__vwb_static_notice').inner_text()
+  assert 'PHP' not in ui.locator('.__vwb_static_notice').inner_text()
   assert pop.locator('.css-usage-file').count()==3
   assert pop.locator('.css-usage-file').filter(has_text='other.html').inner_text().endswith('2 ×')
   assert pop.locator('.css-usage-file').filter(has_text='page.php').inner_text().endswith('2 ×')

@@ -17,7 +17,11 @@ test('native restore is default; explicit fresh mode disposes old VWB panels',as
  ctx.extensionShuttingDown=false;ctx.restorePreviewPanelImpl=()=>42;const state={vwbPanel:{version:1,entryHtml:'/test/index.php'}};assert.equal(await restore(panel,state),42);assert.equal(closed,2);assert.equal(ctx.previewOpeningByFile.size,0);
  assert.ok(!src.includes('preview-renderer-probe'));
  assert.ok(src.includes('preferredPreviewColumn(null,null,false)'));
- assert.ok(src.indexOf('panel.webview.onDidReceiveMessage(async message')<src.indexOf('panel.webview.html=session.previewShell;'));
+ const handler=src.indexOf('panel.webview.onDidReceiveMessage(async message');
+ const initialShell=src.lastIndexOf('panel.webview.html=session.previewShell;');
+ assert.ok(handler>=0&&initialShell>handler);
+ const retry=src.indexOf('panel.webview.html=session.previewShell;');
+ assert.ok(retry<handler&&src.slice(src.indexOf('function watchRestoredShellStartup()'),handler).includes('restoredShellTimer=setTimeout'));
 });
 test('DM restoration never binds to a newly manually opened preview',()=>{
  const s=read('src/extension/45-detached-mode.part.js');

@@ -463,7 +463,15 @@
     if(NATIVE_DM&&STATE.tab===DEVELOPER_TAB){const info=document.createElement('div');info.className='full __vwb_read_mode';info.textContent='DM V3 expérimental : cette catégorie est encore disponible dans le mode classique et le DM V2.';fields.appendChild(info);return;}
     if(EXTERNAL_BROWSER){fields.innerHTML='<div class="full __vwb_read_mode"><b>🌐 Site externe · navigateur en lecture seule</b><div style="margin-top:5px;color:var(--vwb-muted)">La page reste interactive dans un bac à sable séparé et VWB reste visible. Les outils d’édition et la sélection DOM sont désactivés dans ce mode. Cliquez sur <b>🌐 Navigateur</b> en haut pour passer au mode <b>🔎 Inspecteur</b>.</div></div>';return;}
     if(phpDockerOffline()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Docker indisponible · Édition OFF</h3><p>Aperçu statique interactif : le PHP et les données serveur ne sont pas exécutés. Démarre Docker et les services du projet, puis rechargez l’aperçu.</p><button id="__vwb_docker_retry" type="button">Réessayer la connexion</button></div>';fields.querySelector('#__vwb_docker_retry').onclick=function(){reloadVwbPage(true);};return;}
-    if(phpStaticEditLocked()){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Aperçu statique PHP</h3><p>Les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.</p></div>';return;}
+    if(phpStaticEditLocked()){
+      const box=document.createElement('div');box.className='full __vwb_static_notice';
+      const brand=document.createElement('div');brand.className='__vwb_static_notice_brand';
+      const logo=root.querySelector('#__vwb_brand_logo')?.cloneNode(true);if(logo){logo.removeAttribute('id');brand.appendChild(logo);}
+      const name=document.createElement('strong');name.textContent='Visual Web Builder';brand.appendChild(name);
+      const message=document.createElement('p');
+      message.textContent=CONFIG.cssPreview?'Aperçu CSS en lecture seule : les règles sont illustrées dans des exemples isolés. L’édition est indisponible pour cet aperçu.':phpDiagnosticPage()?'Diagnostic PHP : l’édition est indisponible sur cette page générée par VWB.':'Aperçu statique PHP : les chaînes echo sont consultables sans exécution des méthodes. L’édition est indisponible pour cet aperçu.';
+      box.append(brand,message);fields.appendChild(box);return;
+    }
     if(!STATE.edit&&!INSPECT_ONLY){fields.innerHTML='<div class="full __vwb_read_mode __vwb_read_hero"><div class="__vwb_read_icon">◉</div><h3>Mode lecture</h3><p>Vous pouvez utiliser votre site normalement. L’inspection visuelle et les modifications sont en pause.</p><button id="__vwb_read_resume" type="button">Activer l’édition</button></div>';fields.querySelector('#__vwb_read_resume').onclick=function(){setEditMode(true);};return;}
     if(PHP_PREVIEW&&INSPECT_ONLY&&STATE.tab==='Modifs'){return renderHistoryFields();}
     // Les catégories CSS PHP sans sélection utilisent les mêmes champs inactifs que HTML.
