@@ -304,6 +304,7 @@
     catch(_){target.scrollIntoView({block:'center',inline:'center'});}
   }
   function hideChildExplorer(){
+    nativeSiblingTreeRefresh=null;
     childExplorer.classList.remove('open');for(const b of root.querySelectorAll('.vwb-family-more,.vwb-family-chain,.vwb-family-siblings'))b.setAttribute('aria-expanded','false');STATE.childExplorerTarget=null;
     clearCrumbPreview();hideSmartTooltip();
     if(childExplorerCloseTimer)clearTimeout(childExplorerCloseTimer);
@@ -337,7 +338,7 @@
     childExplorer.style.left=Math.round(left)+'px';
     childExplorer.style.top=Math.round(top)+'px';
   }
-  function buildChildRows(parent,host,depth,offset=0){
+  function buildChildRows(parent,host,depth,offset=0,restoreExpanded=true){
     const kids=explorerChildren(parent);
     kids.slice(offset,offset+50).forEach(function(child){
       const descendants=explorerChildren(child);
@@ -355,7 +356,7 @@
           sub=document.createElement('div');sub.className='subtree';
           const inner=document.createElement('div');inner.className='subtree-inner';
           sub.appendChild(inner);host.insertBefore(sub,row.nextSibling);
-          if(depth<64)buildChildRows(child,inner,depth+1);else{const jump=document.createElement('button');jump.type='button';jump.textContent='Explorer cette branche';jump.onclick=()=>openChildExplorer(child,root.querySelector('#__vwb_child_toggle')||root);inner.appendChild(jump);}
+          if(depth<64)buildChildRows(child,inner,depth+1,0,restoreExpanded);else{const jump=document.createElement('button');jump.type='button';jump.textContent='Explorer cette branche';jump.onclick=()=>openChildExplorer(child,root.querySelector('#__vwb_child_toggle')||root);inner.appendChild(jump);}
         }
         void sub.offsetHeight;
         sub.classList.toggle('expanded',expanded);
@@ -365,20 +366,21 @@
         const start=performance.now();
         function follow(){
           if(!childExplorer.classList.contains('open'))return;
-          const anchor=root.querySelector('#__vwb_child_toggle');
+          const anchor=familyListAnchor();
           if(anchor)placeChildExplorer(anchor);
           if(performance.now()-start<250)requestAnimationFrame(follow);
         }
         requestAnimationFrame(follow);
       }
-      if(depth<6&&kids.length<=50&&descendants.length&&childWasExpanded(child))setExpanded(true);
+      if(restoreExpanded&&depth<6&&kids.length<=50&&descendants.length&&childWasExpanded(child))setExpanded(true);
       twist.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();});
-      twist.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();setExpanded(!expanded);requestAnimationFrame(function(){const anchor=root.querySelector('#__vwb_child_toggle');if(anchor&&childExplorer.classList.contains('open'))placeChildExplorer(anchor);});});
+      twist.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();setExpanded(!expanded);requestAnimationFrame(function(){const anchor=familyListAnchor();if(anchor&&childExplorer.classList.contains('open'))placeChildExplorer(anchor);});});
       childPreviewElements.set(row,child);
-      function track(e){previewChildRow(row,child,{x:e.clientX,y:e.clientY});}
+      function track(e){if(NATIVE_DM){const meta=nativeTreeMeta.get(child);if(meta&&!meta.visibilityReason)nativePreview(meta.id);else nativePreview(0);if(!crumbInfoTooltip.classList.contains('show')||dmFamilyAnchor!==row)showFamilyInfo(row,crumbInfo(child));return;}previewChildRow(row,child,{x:e.clientX,y:e.clientY});}
       row.addEventListener('pointerenter',track);
       row.addEventListener('pointermove',track);
       row.addEventListener('pointerleave',function(e){
+        if(NATIVE_DM){nativePreview(0);hideCrumbInfo();return;}
         if(childPreviewRow!==row)return;
         // During layout/scroll Chromium can synthesize leave/enter pairs.
         // Reconcile against the actual row under the pointer on the next frame.
@@ -388,7 +390,7 @@
       row.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();if(twist.contains(e.target))return;if(NATIVE_DM)return;commitNavigationPreviewScroll('family');hideChildExplorer();select(child);centerNavigationTarget(child);requestAnimationFrame(updateBox);try{child.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});}catch(_){child.scrollIntoView();}setTimeout(updateBox,180);});
     });
     if(kids.length>50){const pages=document.createElement('div');pages.className='vwb-family-pages';
-      renderFamilyPager(pages,offset,50,kids.length,next=>{hideCrumbInfo();host.replaceChildren();buildChildRows(parent,host,depth,next);});host.appendChild(pages);}
+      renderFamilyPager(pages,offset,50,kids.length,next=>{hideCrumbInfo();host.replaceChildren();buildChildRows(parent,host,depth,next,restoreExpanded);});host.appendChild(pages);}
   }
   function openChildExplorer(el,anchorEl){
     if(!canInspect()||!el||!document.contains(el))return;const kids=explorerChildren(el);if(!kids.length){hideChildExplorer();return;}
@@ -449,9 +451,30 @@
     while(current&&chain.length<limit){const children=explorerChildren(current);if(children.length!==1)break;current=children[0];chain.push(current);}
     return chain;
   }
+  let nativeSiblingTreeRefresh=null;
+  function appendSiblingBranch(tree,button,item){
+    const row=document.createElement('div');row.className='vwb-sibling-branch';
+    const node=NATIVE_DM?nativeTreeNodes.get(item.id):item;
+    const kids=explorerChildren(node);
+    const twist=document.createElement('button');twist.type='button';twist.className='twisty'+(kids.length?'':' empty');twist.textContent=kids.length?'▸':'·';twist.disabled=!kids.length;twist.setAttribute('aria-expanded','false');
+    const name=familyShortText(NATIVE_DM?item.crumb:crumbLabel(item),100);
+    function update(expanded){twist.textContent=expanded?'▾':'▸';twist.setAttribute('aria-expanded',String(expanded));const tip=(expanded?'Masquer':'Afficher')+' les '+kids.length+' enfants de <'+name+'>';twist.setAttribute('aria-label',tip);if(kids.length)twist.setAttribute('data-vwb-action-tip',tip);}
+    update(false);row.append(twist,button);tree.appendChild(row);
+    let sub=null,expanded=false;
+    twist.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();if(!kids.length)return;
+      hideActionTooltip();hideCrumbInfo();expanded=!expanded;update(expanded);
+      if(!sub){sub=document.createElement('div');sub.className='subtree vwb-sibling-subtree';const inner=document.createElement('div');inner.className='subtree-inner';sub.appendChild(inner);tree.insertBefore(sub,row.nextSibling);buildChildRows(node,inner,1,0,false);}
+      void sub.offsetHeight;sub.classList.toggle('expanded',expanded);sub.setAttribute('aria-hidden',String(!expanded));sub.inert=!expanded;
+      const start=performance.now();
+      function follow(){if(!childExplorer.classList.contains('open')||!row.isConnected)return;const anchor=familyListAnchor();if(anchor)placeChildExplorer(anchor);if(performance.now()-start<250)requestAnimationFrame(follow);}
+      requestAnimationFrame(follow);
+    });
+  }
   function openFamilyPathList(items,anchor,mode,firstLevel=1,selectedItem=null,total=items.length){
     const same=childExplorer.classList.contains('open')&&childExplorer.dataset.familyTrim===mode;
     hideActionTooltip();if(same){hideChildExplorer();if(mode==='siblings'&&anchor.isConnected&&selectedItem){syncFamilyVisibility(anchor,NATIVE_DM?selectedItem.visibilityReason:domVisibilityReason(selectedItem));showFamilyInfo(anchor,NATIVE_DM?selectedItem.info:crumbInfo(selectedItem));}else if((mode==='chain'||mode==='1')&&anchor.isConnected){activateActionTooltip(anchor,0);}return;}
+    nativeSiblingTreeRefresh=null;
     hideCrumbMenu();clearCrumbPreview();STATE.childExplorerTarget=null;
     for(const b of root.querySelectorAll('.vwb-family-more,.vwb-family-chain,.vwb-family-siblings'))b.setAttribute('aria-expanded',String(b===anchor));
     childExplorer.dataset.familyTrim=mode;
@@ -471,13 +494,14 @@
         b.addEventListener('pointerenter',()=>{syncFamilyVisibility(b,NATIVE_DM?item.visibilityReason:domVisibilityReason(item));showFamilyInfo(b,NATIVE_DM?item.info:crumbInfo(item));});
         if(mode==='siblings'&&!selected){if(!NATIVE_DM){b.classList.add('vwb-sibling-preview-row');childPreviewElements.set(b,item);}b.addEventListener('pointermove',ev=>{if(NATIVE_DM){if(!item.visibilityReason)nativePreview(item.id);else nativePreview(0);if(!crumbInfoTooltip.classList.contains('show'))showFamilyInfo(b,item.info);}else if(item.isConnected)previewChildRow(b,item,{x:ev.clientX,y:ev.clientY});});}
         b.addEventListener('pointerleave',()=>{if(mode==='siblings'){if(NATIVE_DM)nativePreview(0);else{clearCrumbPreview();b.classList.remove('previewing');}}hideCrumbInfo();});
-        b.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();if(mode==='siblings'&&!NATIVE_DM)commitNavigationPreviewScroll('family');hideChildExplorer();if(selected&&!ev.shiftKey)return;if(NATIVE_DM){if(nativeSend('select-node',{target:item.id,additive:ev.shiftKey===true}))nativePreviewId=0;}else if(item.isConnected){select(item,{additive:ev.shiftKey,toggle:ev.shiftKey});centerNavigationTarget(item);requestAnimationFrame(updateBox);}});tree.appendChild(b);
+        b.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();if(mode==='siblings'&&!NATIVE_DM)commitNavigationPreviewScroll('family');hideChildExplorer();if(selected&&!ev.shiftKey)return;if(NATIVE_DM){if(nativeSend('select-node',{target:item.id,additive:ev.shiftKey===true}))nativePreviewId=0;}else if(item.isConnected){select(item,{additive:ev.shiftKey,toggle:ev.shiftKey});centerNavigationTarget(item);requestAnimationFrame(updateBox);}});if(mode==='siblings')appendSiblingBranch(tree,b,item);else tree.appendChild(b);
       });
       footer.hidden=items.length<=50;
       if(!footer.hidden)renderFamilyPager(footer,offset,50,items.length,next=>{offset=next;hideCrumbInfo();paint();tree.scrollTop=0;});
       placeChildExplorer(anchor);
     }
-    paint();childExplorer.classList.add('open');
+    paint();void childExplorer.offsetHeight;childExplorer.classList.add('open');
+    if(NATIVE_DM&&mode==='siblings'){nativeSiblingTreeRefresh=()=>{if(childExplorer.classList.contains('open')&&childExplorer.dataset.familyTrim==='siblings'){const scroll=tree.scrollTop;paint();tree.scrollTop=scroll;}};nativeSend('tree');}
   }
   function sizeFamilyCrumb(button,label){
     const value=String(label||'');

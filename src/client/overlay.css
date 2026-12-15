@@ -1304,8 +1304,8 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 #__vwb_children_panel .subtree{display:grid!important;grid-template-rows:0fr;opacity:0;transform:translateY(-5px);visibility:hidden;pointer-events:none;transition:grid-template-rows .21s cubic-bezier(.16,.82,.28,1),opacity .2s ease,transform .21s ease,visibility .21s!important}
 #__vwb_children_panel .subtree.expanded{grid-template-rows:1fr;opacity:1;transform:translateY(0);visibility:visible;pointer-events:auto}
 #__vwb_children_panel .subtree-inner{min-height:0!important;overflow:hidden!important}
-#__vwb_children_panel .twisty{transition:transform .16s ease,color .16s ease!important}
-#__vwb_children_panel .twisty:hover{color:#eaf4ff!important;transform:scale(1.12)}
+#__vwb_children_panel .twisty{transition:background .16s ease,border-color .16s ease,color .16s ease!important}
+#__vwb_children_panel .twisty:hover{color:#eaf4ff!important;transform:none!important}
 /* Pour les boutons d'information HTML, même style d'interaction animé que le bandeau VWB. */
 #__vwb_breadcrumbs button.__vwb_crumb,#__vwb_breadcrumbs #__vwb_child_toggle{transition:background .16s ease,border-color .16s ease,color .16s ease!important}
 /* Slider: interface native accessible pour le clavier, piste et poignée visuelles indépendantes. */
@@ -2553,7 +2553,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel .vwb-family-trim-item .vwb-trim-label{flex:0 1 auto!important;}
 #__vwb_children_panel .vwb-family-trim-item .vwb-family-hidden-reason{flex:0 0 13px!important;margin-left:-4px!important;}
 #__vwb_children_panel .vwb-family-trim-item .vwb-trim-arrow{margin-left:auto!important;}
-#__vwb_children_panel[data-family-trim]{transform-origin:center center!important;}
+
 #__vwb_children_panel[data-family-trim]:not(.open){pointer-events:none!important;}
 
 /* PRE-DEV.13: left-aligned single-line trail; preserve the first ancestor. */
@@ -2587,7 +2587,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_root:not(.__vwb_header_wrap) #__vwb_family_row #__vwb_breadcrumbs:has(> .__vwb_canvas_label){flex:0 1 auto!important;min-width:0!important;justify-content:flex-start!important;}
 
 /* PRE-DEV.13: keep family popup geometry and tooltip text stationary while fading. */
-#__vwb_children_panel[data-family-trim]{transform:none!important;transition:opacity .18s ease,visibility .18s ease!important;}
+/* Family windows share the direct-child opening and closing animation. */
 /* Original family tooltip entrance/exit transform retained. */
 @media(prefers-reduced-motion:reduce){#__vwb_children_panel[data-family-trim],#__vwb_crumb_info,#__vwb_crumb_info.show{transition:none!important;}}
 
@@ -2596,3 +2596,9 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel .vwb-family-trim-item:hover{background:#263547!important;border-color:#536d8c!important;}
 #__vwb_children_panel .vwb-family-trim-item.vwb-sibling-current{background:#263a54!important;border-color:#58749a!important;}
 #__vwb_children_panel .vwb-family-trim-item .vwb-trim-label{font:600 12px/1.35 ui-monospace,Menlo,monospace!important;}
+
+/* Sibling branches use the same disclosure controls as the direct children. */
+#__vwb_root #__vwb_child_toggle,#__vwb_root #__vwb_child_toggle:is(:hover,:active),#__vwb_children_panel .twisty,#__vwb_children_panel .twisty:is(:hover,:active){transform:none!important;scale:1!important;}
+#__vwb_children_panel .vwb-sibling-branch{display:grid!important;grid-template-columns:26px minmax(0,1fr)!important;align-items:center!important;gap:6px!important;padding-left:6px!important;}
+#__vwb_children_panel .vwb-sibling-branch .twisty{display:grid;place-items:center;width:25px;height:25px;padding:0!important;cursor:pointer;}
+#__vwb_children_panel .vwb-sibling-branch .vwb-family-trim-item{padding-left:4px!important;}

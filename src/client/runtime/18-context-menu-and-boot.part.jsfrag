@@ -627,6 +627,7 @@
         nativeTreeVersion=next.tree.version;const nodes=new Map();nativeTreeNodes=nodes;nativeTreeRoot.replaceChildren();
         for(const row of next.tree.rows){const node=document.createElement('div');node.dataset.dmTree='';nativeTreeMeta.set(node,row);(nodes.get(row.parent)||nativeTreeRoot).appendChild(node);nodes.set(row.id,node);}
         if(domSearchPanel.classList.contains('open')){renderDomSearch();positionDomSearch();if(next.tree.truncated)domSearchCount.textContent+=' · arbre limité';}
+        if(nativeSiblingTreeRefresh)nativeSiblingTreeRefresh();
         if(nativeChildPending){const pending=nativeChildPending;nativeChildPending=0;const anchor=root.querySelector('#__vwb_child_toggle');const node=nodes.get(pending);if(next.family?.some(x=>x.current&&x.id===pending)&&anchor&&node)openChildExplorer(node,anchor);}
       }
       try{

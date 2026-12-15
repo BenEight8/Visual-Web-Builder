@@ -90,8 +90,8 @@ with sync_playwright() as pw:
  assert 'Cliquer pour afficher les frères' in ui.locator('#__vwb_crumb_info').inner_text()
  sibling.click();panel.wait_for(state='visible')
  assert panel.locator('.title').inner_text()=='Éléments frères'
- assert panel.evaluate('e=>getComputedStyle(e).transform')=='none'
- assert ui.locator('#__vwb_crumb_info').evaluate('e=>getComputedStyle(e).transform')=='none'
+ assert panel.evaluate('e=>getComputedStyle(e).transitionProperty.includes("transform")')
+ assert ui.locator('#__vwb_crumb_info').evaluate('e=>getComputedStyle(e).transitionProperty.includes("transform")')
  assert panel.locator('.vwb-sibling-current').count()==1
  assert panel.locator('.vwb-family-trim-item').count()==50
  for index in (1,2,3):
