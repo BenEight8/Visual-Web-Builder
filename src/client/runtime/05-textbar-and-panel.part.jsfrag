@@ -374,7 +374,7 @@
     if(!current)return;
     clearElasticSpring();
     if(vwbUiHost.classList.contains('__vwb_dm_mirror'))spring=false;
-    if(spring)root.classList.add('__vwb_elastic_spring');
+    if(spring){root.classList.add('__vwb_elastic_spring');void root.offsetHeight;}
     panelElastic=0;
     root.style.setProperty('--vwb-panel-elastic','0px');
     if(!resizeWasCollapsed){

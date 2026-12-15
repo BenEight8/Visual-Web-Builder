@@ -2336,7 +2336,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 @media(max-width:900px){#__vwb_root #__vwb_drawer,:host(.__vwb_dm_native_ui) #__vwb_root #__vwb_drawer{max-height:var(--vwb-panel-effective-max,min(54vh,540px))!important;}}
 @media(prefers-reduced-motion:no-preference){
 :host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning):not(.__vwb_elastic_spring) #__vwb_drawer{transition:height .35s cubic-bezier(.22,.8,.25,1),max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
-:host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning) #__vwb_shell{transition:max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
+:host(:not(.__vwb_booting):not(.__vwb_menu_grabbing)) #__vwb_root:not(.__vwb_width_dragging):not(.__vwb_transitioning):not(.__vwb_elastic_spring) #__vwb_shell{transition:max-height .35s cubic-bezier(.22,.8,.25,1)!important;}
 }
 #__vwb_dom_search_panel .vwb-dom-visibility-filter{display:flex;gap:5px;flex:0 0 auto;margin:3px 0;}
 #__vwb_dom_search_panel .vwb-dom-visibility-filter button{flex:1;padding:5px 8px;border:1px solid #3b424d;border-radius:7px;background:#1d2127;color:#b8c5d5;cursor:pointer;font:inherit;}
@@ -2354,7 +2354,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 .vwb-family-hidden-reason{display:inline-flex!important;align-items:center!important;gap:5px!important;color:#b7a5c9!important;flex:none!important;line-height:1!important;pointer-events:none!important}
 .vwb-family-hidden-reason svg{width:13px!important;height:13px!important;flex:none!important}
 #__vwb_crumb_info .vwb-family-hidden-reason.with-text{display:flex!important;white-space:normal!important;margin-top:5px!important;line-height:1.35!important}
-#__vwb_children_panel .__vwb_child_row:has(>.vwb-family-hidden-reason){grid-template-columns:auto minmax(0,1fr) auto auto!important}
+#__vwb_children_panel .__vwb_child_row:has(>.vwb-family-hidden-reason){grid-template-columns:26px minmax(0,1fr) auto auto!important}
 
 /* DEV.5: favorites are independent of CSS applicability. Dim only the
    actual CSS controls, never the favorite star or ordering tools. */
@@ -2611,3 +2611,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel .vwb-sibling-branch:is(:hover,:has(>.previewing)){background:#252b33!important;border-color:#3c4653!important;}
 #__vwb_children_panel .vwb-sibling-branch:has(>.vwb-sibling-current){background:#263a54!important;border-color:#58749a!important;}
 #__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item,#__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item:is(:hover,.vwb-sibling-current){background:transparent!important;border-color:transparent!important;transform:none!important;}
+
+/* Keep the hit box aligned with the highlighted family row. */
+#__vwb_children_panel .vwb-sibling-branch{cursor:pointer!important;}
+#__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item{align-self:stretch!important;min-width:0!important;width:100%!important;}
