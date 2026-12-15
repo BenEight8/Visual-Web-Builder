@@ -404,7 +404,7 @@
     actionTooltip.classList.add('show','__vwb_dock_pinned');
     const dr=dock.getBoundingClientRect();
     dockToggleTipPin={dock:dock,target:newButton,x:position.x,y:position.y,
-      dockTop:dr.top,edgeX:dock===zoomDock?dr.right:dr.left};
+      dockTop:dr.top,edgeX:dockRightAnchored(dock)?dr.right:dr.left};
   }
   function releaseDockToggleTipForMovement(dock,target,x,y){
     const pin=dockToggleTipPin;
@@ -790,7 +790,7 @@
     // mais à la hauteur réelle des boutons (environ 6px sous le bord du dock).
     // DEV.44 utilisait dr.top, éloignant le tooltip de 6px de trop.
     if(dr)base={top:dr.top+6,bottom:dr.bottom-6};
-    const anchorX=dr?(toggleDock===zoomDock?dr.right-23:dr.left+21):(r.left+r.width/2);
+    const anchorX=dr?(dockRightAnchored(toggleDock)?dr.right-23:dr.left+21):(r.left+r.width/2);
     const left=clamp(anchorX-w/2,viewLeft+pad,viewRight-w-pad);
     const above=base.top-h-gap;
     const proposed=above>=viewTop+pad?above:base.bottom+gap;

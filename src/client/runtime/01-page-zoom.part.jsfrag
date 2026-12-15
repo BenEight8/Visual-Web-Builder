@@ -45,19 +45,20 @@
   const dockLayoutMotions=new WeakMap();
   // DEV.44 — independent vertical preferences, only in the detached side layout.
   const dockVerticalKey=dock=>dock===urlDock?'__vwb_url_side_position_v1':'__vwb_zoom_side_position_v1';
-  const dockVertical=new Map([urlDock,zoomDock].map(d=>{const saved=zoomStored(dockVerticalKey(d),'bottom');return [d,saved==='top'?(d===urlDock?'top-left':'top-right'):['top-left','top-right'].includes(saved)?saved:'bottom'];}));
+  const DOCK_SLOTS=['top-left','top-center','top-right','middle-left','middle-right','bottom-left','bottom-center','bottom-right','panel-left','panel-center','panel-right','bottom'];
+  const dockVertical=new Map([urlDock,zoomDock].map(d=>{const saved=zoomStored(dockVerticalKey(d),'bottom');return [d,saved==='top'?(d===urlDock?'top-left':'top-right'):DOCK_SLOTS.includes(saved)?saved:'bottom'];}));
   if(dockVertical.get(urlDock)!=='bottom'&&dockVertical.get(urlDock)===dockVertical.get(zoomDock))dockVertical.set(zoomDock,'bottom');
   const dockDefaultRects=new Map();const otherDock=d=>d===urlDock?zoomDock:urlDock;
   function dockSlotFree(d,slot){return slot==='bottom'||dockVertical.get(otherDock(d))!==slot;}
-  // Occupied corners are only available as a permutation between two top docks.
-  function dockSlotSwap(d,slot){return slot!=='bottom'&&dockVertical.get(d)!=='bottom'&&dockVertical.get(d)!==slot&&dockVertical.get(otherDock(d))===slot;}
-  function dockSlotAllowed(d,slot){return ['top-left','top-right','bottom'].includes(slot)&&(dockSlotFree(d,slot)||(dockSlotSwap(d,slot)&&dockSwapPlan(d,slot).valid));}
+  function dockSlotSwap(d,slot){return slot!=='bottom'&&dockVertical.get(d)!==slot&&dockVertical.get(otherDock(d))===slot;}
+  function dockSlotAllowed(d,slot){if(!DOCK_SLOTS.includes(slot))return false;if(slot===dockVertical.get(d))return true;return dockSlotSwap(d,slot)?dockSwapPlan(d,slot).valid:!!dockCandidate(d,slot,[dockOtherRect(d)]);}
   function commitDockSlot(d,slot){const old=dockVertical.get(d);if(!slot||old===slot||!dockSlotAllowed(d,slot))return null;
     const other=dockSlotSwap(d,slot)?otherDock(d):null;
     if(other){fadeDockGrip(other);saveDockVertical(other,old);}
     fadeDockGrip(d);saveDockVertical(d,slot);return other;
   }
-  function urlRightAnchored(){return dockVertical.get(urlDock)==='top-right'||(!independentUrlTop()&&dockStacked);}
+  function dockRightAnchored(d){const slot=d.dataset.vwbAnchor||dockVertical.get(d);return slot.endsWith('-right')||(slot==='bottom'&&(d===zoomDock||dockStacked))||(slot.endsWith('-center')&&d===zoomDock);}
+  function urlRightAnchored(){return dockRightAnchored(urlDock);}
   let dmHeaderZone=null,dmPanelZone=null,dmHeaderMotionPending=false;
   // DEV.11: use the same lane solver for the live layout and a prospective
   // permutation. The URL keeps its preferred width; Zoom gets its own actual
@@ -86,14 +87,87 @@
   }
   function topDockBudget(dock=urlDock,slot=dockVertical.get(dock)){return topDockLane(dock,slot).width;}
   if(NATIVE_DM)window.addEventListener('message',event=>{const z=event.data?.zone;if(event.source!==window.parent||event.data?.__vwbDmHeaderZone!==true||!z||![z.left,z.right,z.bottom].every(Number.isFinite))return;const previousZone=dmHeaderZone;dmHeaderZone={left:Math.max(0,z.left),right:Math.min(innerWidth,z.right),bottom:Math.max(0,Math.min(innerHeight,z.bottom))};dmPanelZone=[z.panelLeft,z.panelRight,z.panelBottom].every(Number.isFinite)?{left:z.panelLeft,right:z.panelRight,bottom:Math.max(0,Math.min(innerHeight,z.panelBottom))}:dmHeaderZone;vwbUiHost.style.setProperty('--vwb-dm-notice-top',Math.max(14,Math.min(innerHeight-24,dmHeaderZone.bottom+10))+'px');if(previousZone&&(previousZone.bottom!==dmHeaderZone.bottom||previousZone.left!==dmHeaderZone.left||previousZone.right!==dmHeaderZone.right))dmHeaderMotionPending=true;positionZoomDock();});
-  function dockSlotRect(d,slot){if(slot==='bottom')return dockDefaultRects.get(d);const lane=topDockLane(d,slot),width=Math.min(dockWantedWidth(d),lane.width);return {left:slot==='top-left'?12:dockViewport()-12-width,top:lane.top,width,height:d.offsetHeight||42};}
-  function dockRectsIntersect(a,b,gap=0){return a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
+  function dockRectsIntersect(a,b,gap=0){return !!a&&!!b&&a.left<b.left+b.width+gap&&b.left<a.left+a.width+gap&&a.top<b.top+b.height+gap&&b.top<a.top+a.height+gap;}
+  const dockActualRects=new Map();
+  function dockOtherRect(d){return dockActualRects.get(otherDock(d))||otherDock(d).getBoundingClientRect();}
+  function dockObstacles(){
+    const out=[],panel=dockPanelRect();
+    if(panel&&panel.width&&panel.height)out.push(panel);
+    if(NATIVE_DM&&dmHeaderZone)out.push({left:dmHeaderZone.left,top:0,width:dmHeaderZone.right-dmHeaderZone.left,height:dmHeaderZone.bottom});
+    return out;
+  }
+  // Compute a real horizontal lane at each anchor. An URL may shrink, but
+  // an expanded control must never be treated as fitting below its minimum.
+  function dockCandidate(d,slot,extra=[],ignoreObstacles=false){
+    const vw=dockViewport(),vh=innerHeight,h=d.offsetHeight||42,panel=dockPanelRect(),margin=12;
+    const wanted=dockWantedWidth(d),minimum=dockMinimumWidth(d);
+    const obstacles=ignoreObstacles?[]:dockObstacles().concat(extra.filter(Boolean));
+    const fits=r=>r&&r.width>=minimum-.5&&r.left>=0&&r.top>=0&&r.left+r.width<=vw+.5&&r.top+r.height<=vh+.5&&!obstacles.some(b=>dockRectsIntersect(r,b,DOCK_LAYOUT_GAP));
+    if(slot==='bottom'){const r=dockDefaultRects.get(d);return fits(r)?{...r,slot}:null;}
+    const alignment=slot.split('-')[1],row=slot.split('-')[0];
+    const y=row==='top'?margin:row==='middle'?Math.round((vh-h)/2):row==='bottom'?vh-h-margin:panel?Math.round(panel.top-h-DOCK_LAYOUT_GAP):vh-h-64;
+    if(y<margin||y+h>vh-margin+.5)return null;
+    let low=margin,high=vw-margin;
+    if(row==='panel'&&panel){low=Math.max(low,panel.left);high=Math.min(high,panel.right);}
+    const preferred=alignment==='left'?low:alignment==='right'?high:(low+high)/2;
+    let intervals=[[low,high]];
+    for(const b of obstacles){if(y+h+DOCK_LAYOUT_GAP<=b.top||y>=b.top+b.height+DOCK_LAYOUT_GAP)continue;
+      const a=b.left-DOCK_LAYOUT_GAP,z=b.left+b.width+DOCK_LAYOUT_GAP;
+      intervals=intervals.flatMap(([l,r])=>z<=l||a>=r?[[l,r]]:[[l,Math.min(r,a)],[Math.max(l,z),r]].filter(([x,y])=>y>x));
+    }
+    const candidates=intervals.map(([l,r])=>{const width=Math.min(wanted,Math.floor(r-l));const left=alignment==='left'?l:alignment==='right'?r-width:Math.max(l,Math.min(r-width,preferred-width/2));const anchor=alignment==='left'?left:alignment==='right'?left+width:left+width/2;return {left,top:y,width,height:h,slot,shift:Math.abs(anchor-preferred)};}).filter(fits).sort((a,b)=>a.shift-b.shift||b.width-a.width);
+    // A lane on the opposite side isn't the requested anchor: reject it.
+    return candidates.find(r=>r.shift<=24)||null;
+  }
+  function dockSlotRect(d,slot){return dockCandidate(d,slot,[dockOtherRect(d)])||dockCandidate(d,slot,[],true)||(slot==='bottom'?dockDefaultRects.get(d):null);}
   function dockSwapPlan(d,slot){
-    const target=dockSlotRect(d,slot),other=otherDock(d),displaced=dockSlotRect(other,dockVertical.get(d));
-    const fits=(r,bar)=>r&&r.width>=dockMinimumWidth(bar)-.5&&r.left>=0&&r.left+r.width<=dockViewport()+.5&&r.top>=0&&r.top+r.height+16<=innerHeight;
-    const header=NATIVE_DM&&dmHeaderZone?{left:dmHeaderZone.left,top:0,width:dmHeaderZone.right-dmHeaderZone.left,height:dmHeaderZone.bottom}:null;
-    const valid=!!(fits(target,d)&&fits(displaced,other)&&!dockRectsIntersect(target,displaced,DOCK_LAYOUT_GAP)&&(!header||(!dockRectsIntersect(target,header,5)&&!dockRectsIntersect(displaced,header,5))));
-    return {target,displaced,valid};
+    const other=otherDock(d),old=dockVertical.get(d),target=dockCandidate(d,slot),displaced=target&&dockCandidate(other,old,[target]);
+    return {target,displaced,valid:!!(target&&displaced&&!dockRectsIntersect(target,displaced,DOCK_LAYOUT_GAP))};
+  }
+  function dockPlacementPair(){
+    const preferred=d=>dockVertical.get(d),options=d=>[preferred(d),...DOCK_SLOTS.filter(s=>s!==preferred(d))];
+    let best=null;
+    for(const first of [urlDock,zoomDock]){
+      const second=otherDock(first);
+      for(const a of options(first)){
+        const r=dockCandidate(first,a);if(!r)continue;
+        for(const b of options(second)){
+          if(a===b&&a!=='bottom')continue;
+          const q=dockCandidate(second,b,[r]);if(!q)continue;
+          const score=(a===preferred(first)?100:0)+(b===preferred(second)?100:0)-options(first).indexOf(a)-options(second).indexOf(b);
+          if(!best||score>best.score)best={score,rects:new Map([[first,r],[second,q]])};
+          if(score===200)return best.rects;
+        }
+      }
+    }
+    if(best)return best.rects;
+    const result=new Map();for(const d of [zoomDock,urlDock]){const r=options(d).map(s=>dockCandidate(d,s,[...result.values()])).find(Boolean);if(r)result.set(d,r);}return result;
+  }
+  function syncDockDirection(d){
+    const right=dockRightAnchored(d),isUrl=d===urlDock,kind=isUrl?'url':'zoom';
+    d.classList.toggle('__vwb_anchor_right',right);
+    const collapse=d.querySelector('[data-'+kind+'="compact"]'),expand=d.querySelector('[data-'+kind+'="expand"]');
+    const close=right?'›':'‹',open=right?'‹':'›';
+    if(collapse.textContent!==close)collapse.textContent=close;
+    const arrow=isUrl?expand:expand.firstElementChild;if(arrow&&arrow.textContent!==open)arrow.textContent=open;
+  }
+  function applyDockPlacements(){
+    const pair=dockPlacementPair();
+    for(const d of [urlDock,zoomDock]){
+      if(dockMove?.dock===d||dockReturnHolds.has(d))continue;
+      const r=pair.get(d);
+      d.classList.toggle('__vwb_no_safe_dock',!r);
+      if(!r){dockActualRects.delete(d);continue;}
+      dockActualRects.set(d,r);d.dataset.vwbAnchor=r.slot;
+      d.classList.toggle('__vwb_dock_top',r.top<innerHeight/2);
+      syncDockDirection(d);
+      if(d===urlDock){d.classList.toggle('__vwb_stacked',dockRightAnchored(d));d.classList.toggle('__vwb_loading_below',r.top<36);d.style.setProperty('--vwb-url-available',r.width+'px');}
+      else d.style.setProperty('--vwb-top-dock-max',r.width+'px');
+      // Right aligned docks preserve their outer edge while their width animates.
+      const right=dockRightAnchored(d)&&!r.slot.endsWith('-center');
+      const set=(key,value)=>{if(d.style.getPropertyValue(key)!==value||d.style.getPropertyPriority(key)!=='important')d.style.setProperty(key,value,'important');};
+      set('left',right?'auto':r.left+'px');set('right',right?(dockViewport()-r.left-r.width)+'px':'auto');set('top',r.top+'px');
+    }
   }
   const dockGripTimers=new WeakMap();
   function clearDockGripFade(d){const timers=dockGripTimers.get(d);if(timers)for(const timer of timers)clearTimeout(timer);dockGripTimers.delete(d);d.classList.remove('__vwb_dock_grip_fade','__vwb_dock_grip_old_top','__vwb_dock_grip_old_bottom');}
@@ -105,7 +179,7 @@
   const dockSwapCue=document.createElement('div');dockSwapCue.id='__vwb_dock_swap_cue';dockSwapCue.setAttribute('aria-hidden','true');dockSwapCue.textContent='⇄  Échanger les barres';dockSwapCue.hidden=true;vwbUiMount.appendChild(dockSwapCue);
   const dockSwapGuide=document.createElementNS('http://www.w3.org/2000/svg','svg');dockSwapGuide.id='__vwb_dock_swap_guide';dockSwapGuide.setAttribute('aria-hidden','true');dockSwapGuide.setAttribute('hidden','');
   const dockSwapPath=document.createElementNS('http://www.w3.org/2000/svg','path');dockSwapGuide.appendChild(dockSwapPath);vwbUiMount.appendChild(dockSwapGuide);
-  const dockDropTargets=['top-left','top-right','bottom','bottom-other'].map(side=>{const el=document.createElement('div');el.className='__vwb_dock_drop_target';el.dataset.side=side;el.setAttribute('aria-hidden','true');el.hidden=true;vwbUiMount.appendChild(el);return el;});
+  const dockDropTargets=DOCK_SLOTS.map(side=>{const el=document.createElement('div');el.className='__vwb_dock_drop_target';el.dataset.side=side;el.setAttribute('aria-hidden','true');el.hidden=true;vwbUiMount.appendChild(el);return el;});
   function sideDockTop(dock,side,rect){
     // Mirror the real lower edge clearance now that top grips open downward.
     const height=dock.offsetHeight||42,max=Math.max(7,innerHeight-height-7);
@@ -144,33 +218,17 @@
     const mx=moving.left+moving.width/2,my=moving.top+moving.height/2;
     const ox=origin.left+origin.width/2,oy=origin.top+origin.height/2;
     const source=dockVertical.get(drag.dock);
-    // The lower corners are reserved for their respective bars. In the
-    // side-by-side layout the opposite corner remains forbidden even empty.
-    const other=otherDock(drag.dock),otherBottom=dockSide?dockDefaultRects.get(other):null;
-    const candidates=['top-left','top-right','bottom',...(otherBottom?['bottom-other']:[])].map(side=>{
-      const wrongBottom=side==='bottom-other';
-      const occupied=wrongBottom?dockVertical.get(other)==='bottom':!dockSlotFree(drag.dock,side),swap=!wrongBottom&&dockSlotSwap(drag.dock,side),plan=swap?dockSwapPlan(drag.dock,side):null;
-      // A forbidden occupied corner still participates in hit testing, but
-      // can never become a valid destination. Use its actual rectangle.
-      const blocked=wrongBottom||occupied&&(!swap||!plan.valid);
-      const hit=occupied?dockHitRect(other):wrongBottom?otherBottom:dockSlotRect(drag.dock,side);
-      const r=blocked?hit:plan?plan.target:hit;if(!r||!hit)return null;
-      const cx=hit.left+hit.width/2,cy=hit.top+hit.height/2;
-      const dx=cx-ox,dy=cy-oy,len=Math.hypot(dx,dy);
-      // A tiny initial movement must not swap two adjacent wide bars. The
-      // same directional guard applies to all non-origin destinations.
-      const progress=len>0?((mx-ox)*dx+(my-oy)*dy)/len:0;
-      const intended=side===source||progress>=Math.min(24,len*.25);
+    const other=otherDock(drag.dock);
+    const candidates=DOCK_SLOTS.map(side=>{
+      const swap=dockSlotSwap(drag.dock,side),plan=swap?dockSwapPlan(drag.dock,side):null;
+      const legal=swap?plan.target&&plan.valid&&plan.target:dockCandidate(drag.dock,side,[dockOtherRect(drag.dock)]);
+      const blocked=!legal,hit=swap?dockHitRect(other):legal||dockSlotRect(drag.dock,side);
+      if(!hit)return null;const r=legal||hit,cx=hit.left+hit.width/2,cy=hit.top+hit.height/2;
+      const dx=cx-ox,dy=cy-oy,len=Math.hypot(dx,dy),progress=len>0?((mx-ox)*dx+(my-oy)*dy)/len:0;
       const contact=dockContact(moving,hit);
-      // DEV.25: an invalid corner is a local warning, never a general
-      // warning for moving through open space. Require real approach to
-      // the occupied bar and only a short halo beyond the contact zone.
-      if(!intended||blocked&&(contact.distance>DOCK_BLOCKED_RANGE||Math.abs(mx-cx)>(moving.width+hit.width)*.25+DOCK_SNAP_X||Math.hypot(mx-cx,my-cy)>=len))return null;
-      // A direct pointer hit wins over an unrelated broad URL rectangle.
-      // A grab at the edge still uses the original rectangular contact test.
-      const x=drag.lastX,y=drag.lastY;
-      const direct=Number.isFinite(x)&&Number.isFinite(y)&&x>=hit.left&&x<=hit.left+hit.width&&y>=hit.top&&y<=hit.top+hit.height;
-      return {side,swap,blocked,occupied,direct,contactReady:contact.valid,valid:!blocked&&contact.valid,proximity:contact.proximity,distance:contact.distance,centerDistance:Math.hypot(mx-cx,my-cy),rect:r};
+      if((side!==source&&progress<Math.min(24,len*.25))||(blocked&&contact.distance>DOCK_BLOCKED_RANGE))return null;
+      const x=drag.lastX,y=drag.lastY,direct=x>=hit.left&&x<=hit.left+hit.width&&y>=hit.top&&y<=hit.top+hit.height;
+      return {side,swap,blocked,occupied:swap,direct,contactReady:contact.valid,valid:!blocked&&contact.valid,proximity:contact.proximity,distance:contact.distance,centerDistance:Math.hypot(mx-cx,my-cy),rect:r};
     }).filter(t=>t&&t.proximity>0).sort((a,b)=>a.distance-b.distance||a.centerDistance-b.centerDistance);
     // When two zones are close, prefer the destination that the moving
     // rectangle is actually aligned with. A wide bar brushing the edge of
@@ -227,7 +285,7 @@
   function rememberDockDecision(drag,a){
     const previous=drag.dropDecision;
     const retained=!!(a?.valid&&previous?.side===a.side&&previous.approach===a);
-    drag.dropDecision={side:a?.valid?a.side:null,blocked:!!(a?.blocked&&a.occupied&&a.contactReady),x:retained?previous.x:drag.lastX,y:retained?previous.y:drag.lastY,approach:a};
+    drag.dropDecision={side:a?.valid?a.side:null,blocked:!!(a?.blocked&&a.contactReady),x:retained?previous.x:drag.lastX,y:retained?previous.y:drag.lastY,approach:a};
   }
   // Use the independent rotate channel so return translations, opacity and
   // physical positioning remain untouched. Feedback is removed on exit.
@@ -339,15 +397,13 @@
     // Record neutral/blocked decisions too: no stale armed target on release.
     rememberDockDecision(drag,approach);
     drag.dock.classList.toggle('__vwb_dock_drop_ready',active);drag.dock.classList.toggle('__vwb_dock_drop_blocked',approach?.blocked===true);
-    for(const el of dockDropTargets){const slot=el.dataset.side,wrongBottom=slot==='bottom-other';
-      if(wrongBottom){
-        const r=approach?.side===slot&&approach.blocked&&!approach.occupied?approach.rect:null;
-        el.hidden=!r;if(r){el.classList.add('blocked');el.classList.toggle('active',approach.contactReady);Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}continue;
-      }
-      const r=dockSlotRect(drag.dock,slot);if(!r||!dockSlotAllowed(drag.dock,slot)){el.hidden=true;continue;}
-      const chosen=slot===approach?.side,near=chosen&&approach.proximity>0&&!active,swap=dockSlotSwap(drag.dock,slot);
-      el.hidden=false;el.classList.toggle('active',chosen&&active);el.classList.toggle('near',near);el.classList.toggle('swap',swap);el.style.setProperty('--vwb-drop-proximity',near?approach.proximity.toFixed(3):'0');
-      Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+    for(const el of dockDropTargets){
+      const slot=el.dataset.side,chosen=slot===approach?.side,blocked=chosen&&approach.blocked;
+      const r=blocked?approach.rect:dockSlotRect(drag.dock,slot);
+      const allowed=dockSlotAllowed(drag.dock,slot),near=chosen&&approach.proximity>0&&!active;
+      el.hidden=!r||(!allowed&&!blocked)||(!chosen&&slot===dockVertical.get(drag.dock));
+      el.classList.toggle('blocked',!!blocked);el.classList.toggle('active',chosen&&(active||blocked&&approach.contactReady));el.classList.toggle('near',!!near);el.classList.toggle('swap',!blocked&&dockSlotSwap(drag.dock,slot));
+      if(!el.hidden){el.style.setProperty('--vwb-drop-proximity',near?approach.proximity.toFixed(3):'0');Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}
     }
     updateDockSwapCue(drag,approach);
   }
@@ -386,7 +442,7 @@
   function finishDockMove(side,animate=true,rejected=false){
     if(!dockMove)return;const drag=dockMove;const before=drag.dock.getBoundingClientRect(),otherBefore=otherDock(drag.dock).getBoundingClientRect();dockMove=null;
     const changed=side&&side!==dockVertical.get(drag.dock)&&dockSlotAllowed(drag.dock,side);const swapped=changed?commitDockSlot(drag.dock,side):null;if(!changed)clearDockGripFade(drag.dock);clearDockSwapCue();
-    drag.dock.style.removeProperty('translate');drag.dock.style.removeProperty('--vwb-url-drag-width');drag.dock.classList.remove('__vwb_dock_moving','__vwb_dock_drop_ready','__vwb_dock_drop_blocked');for(const el of dockDropTargets){el.hidden=true;el.classList.remove('near','active','swap');el.style.removeProperty('--vwb-drop-proximity');}
+    drag.dock.style.removeProperty('translate');drag.dock.style.removeProperty('--vwb-url-drag-width');drag.dock.classList.remove('__vwb_dock_moving','__vwb_dock_drop_ready','__vwb_dock_drop_blocked');for(const el of dockDropTargets){el.hidden=true;el.classList.remove('near','active','swap','blocked');el.style.removeProperty('--vwb-drop-proximity');}
     try{if(drag.grip.hasPointerCapture(drag.id))drag.grip.releasePointerCapture(drag.id);}catch(_){}
     if(drag.pointerFocus&&vwbUiMount.activeElement===drag.grip)drag.grip.blur();drag.grip.classList.remove('__vwb_pointer_grip');
     if(animate){
@@ -395,7 +451,7 @@
     }
   }
   function setupDockMoveGrip(dock){
-    const grip=document.createElement('div');grip.className='vwb-dock-move-grip';grip.setAttribute('role','button');grip.setAttribute('aria-label',(dock===urlDock?'Barre URL':'Barre Zoom')+' : déplacer en haut à gauche, en haut à droite ou à sa place (flèches)');grip.tabIndex=-1;
+    const grip=document.createElement('div');grip.className='vwb-dock-move-grip';grip.setAttribute('role','button');grip.setAttribute('aria-label',(dock===urlDock?'Barre URL':'Barre Zoom')+' : déplacer vers un ancrage disponible (flèches)');grip.tabIndex=-1;
     grip.innerHTML='<svg viewBox="0 0 42 15" width="42" height="15" aria-hidden="true"><path d="M1 15 Q4 15 6 12 L12 3 Q13 1 16 1 H26 Q29 1 30 3 L36 12 Q38 15 41 15 Z" fill="#202936" stroke="#536780" stroke-width="1"/><path d="M17 5.5 H25 M17 9.5 H25" stroke="#a8bcd5" stroke-width="1.4" stroke-linecap="round"/></svg>';
     dock.appendChild(grip);dockGrips.set(dock,grip);
     grip.addEventListener('pointerdown',e=>{
@@ -421,7 +477,7 @@
     // A lost capture is not itself a cancellation: the release can arrive
     // on another element. Window fallback handles it; blur/escape cancel.
     grip.addEventListener('lostpointercapture',e=>{const d=dockMove;if(d?.grip===grip&&d.id===e.pointerId&&e.buttons===0)setTimeout(()=>{if(dockMove===d)finishDockMove(null);},80);});
-    grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;e.preventDefault();e.stopPropagation();stopDockSwap();for(const held of [...dockReturnHolds.keys()])settleRejectedDock(held,false);stopDockRefusal(dock);const before=dock.getBoundingClientRect();if(urlDrag)endUrlDrag();let slot=e.key==='ArrowLeft'?'top-left':e.key==='ArrowRight'?'top-right':e.key==='ArrowDown'?'bottom':e.key==='ArrowUp'?(dock===urlDock?'top-left':'top-right'):dockVertical.get(dock)!=='bottom'?'bottom':(dock===urlDock?'top-left':'top-right');if(!dockSlotAllowed(dock,slot)){if(!dockSlotFree(dock,slot))rejectDockDrop(dock);return;}const otherBefore=otherDock(dock).getBoundingClientRect(),swapped=commitDockSlot(dock,slot);if(swapped)animateDockPair(dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(dock,before);}followZoomDock(swapped?450:320);});
+    grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;e.preventDefault();e.stopPropagation();stopDockSwap();for(const held of [...dockReturnHolds.keys()])settleRejectedDock(held,false);stopDockRefusal(dock);const before=dock.getBoundingClientRect();if(urlDrag)endUrlDrag();let slot=e.key==='ArrowLeft'?'middle-left':e.key==='ArrowRight'?'middle-right':e.key==='ArrowDown'?'bottom-center':e.key==='ArrowUp'?'top-center':DOCK_SLOTS[(DOCK_SLOTS.indexOf(dockVertical.get(dock))+1)%DOCK_SLOTS.length];if(!dockSlotAllowed(dock,slot)){if(!dockSlotFree(dock,slot))rejectDockDrop(dock);return;}const otherBefore=otherDock(dock).getBoundingClientRect(),swapped=commitDockSlot(dock,slot);if(swapped)animateDockPair(dock,before,swapped,otherBefore);else{positionZoomDock();animateDockFrom(dock,before);}followZoomDock(swapped?450:320);});
   }
   function releaseDockPointer(e){const d=dockMove;if(!d||d.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();const side=dockMoveDestination(e,d);finishDockMove(side,true,!side&&d.dropDecision?.blocked===true);}
   setupDockMoveGrip(urlDock);setupDockMoveGrip(zoomDock);
@@ -728,21 +784,8 @@
     // sans déplacer le bouton situé à droite. En ligne, conserver le bord gauche.
     const defaultWidth=Math.min(effectiveUrlCompact()?DOCK_URL_COMPACT_WIDTH:urlPreferredWidth,defaultAvailable);
     dockDefaultRects.set(urlDock,{left:dockSide?12:dockStacked?layout.viewport-layout.right-defaultWidth:Math.max(6,layout.left),top:defaultTop,width:defaultWidth,height:urlDock.offsetHeight||42});
-    const slot=dockVertical.get(urlDock),top=slot!=='bottom',nextTop=top?topDockLane(urlDock,slot).top:defaultTop,urlAvailable=top?urlTopAvailable:defaultAvailable;
-    const nextLeft=top?(slot==='top-left'?'12px':'auto'):dockSide?'12px':dockStacked?'auto':Math.max(6,layout.left)+'px';
-    const nextRight=top?(slot==='top-right'?'12px':'auto'):dockStacked?layout.right+'px':'auto';
-    urlDock.classList.toggle('__vwb_stacked',urlRightAnchored());
-    const nextTopCss=nextTop+'px',nextSpace=Math.floor(urlAvailable)+'px';
-    if(dockMove?.dock!==urlDock&&!dockReturnHolds.has(urlDock)){
-    if(urlDock.style.getPropertyValue('left')!==nextLeft)
-      urlDock.style.setProperty('left',nextLeft,'important');
-    if(urlDock.style.getPropertyValue('right')!==nextRight)
-      urlDock.style.setProperty('right',nextRight,'important');
-    if(urlDock.style.top!==nextTopCss||urlDock.style.getPropertyPriority('top'))urlDock.style.setProperty('top',nextTopCss);
-    }
-    urlDock.classList.toggle('__vwb_loading_below',nextTop<36);
-    if(urlDock.style.getPropertyValue('--vwb-url-available')!==nextSpace)
-      urlDock.style.setProperty('--vwb-url-available',nextSpace);
+    // The shared solver applies the final pair only after both legacy
+    // panel-following default rectangles have been calculated.
   }
   // Les deux barres partagent désormais le gestionnaire de survol principal.
   // Ce noeud reste exclusivement réservé à la confirmation temporaire de copie.
@@ -1124,9 +1167,9 @@
       let floor=NATIVE_DM?Math.max(8,(dmPanelZone?.bottom||0)+48):12;
       for(const dock of [urlDock,zoomDock]){
         const slot=dockVertical.get(dock);
-        if(slot!=='bottom')floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18,NATIVE_DM?rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18:0);
+        if(slot.startsWith('top-'))floor=Math.max(floor,rawTopDockLane(dock,slot,dmHeaderZone).top+(dock.offsetHeight||42)+18,NATIVE_DM?rawTopDockLane(dock,slot,dmPanelZone).top+(dock.offsetHeight||42)+18:0);
       }
-      if(!dockSide&&[urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'))floor+=dockStacked?100:52;
+      if(!dockSide&&[urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'||dockVertical.get(d).startsWith('panel-')))floor+=dockStacked?100:52;
       // Use natural chrome measurements even when the previous shell was
       // clipped by its max-height. The resize grip must remain on-screen.
       const shell=root.querySelector('#__vwb_shell');
@@ -1149,15 +1192,8 @@
     const stackedFloor=dockStacked?7+42+DOCK_STACK_GAP:7;
     const defaultTop=dockSide?sideDockTop(zoomDock,'bottom',rect):Math.max(stackedFloor,baseTop),defaultRight=dockSide?12:right,zoomWidth=effectiveZoomCompact()?DOCK_ZOOM_COMPACT_WIDTH:DOCK_ZOOM_FULL_WIDTH;
     dockDefaultRects.set(zoomDock,{left:viewport-defaultRight-zoomWidth,top:defaultTop,width:zoomWidth,height:zoomDock.offsetHeight||42});
-    const slot=dockVertical.get(zoomDock),top=slot!=='bottom',zoomTop=top?topDockLane(zoomDock,slot).top:defaultTop;
-    const nextRight=slot==='top-left'?'auto':(top?12:defaultRight)+'px',nextTop=zoomTop+'px';
-    const nextLeft=slot==='top-left'?'12px':'auto';if(dockMove?.dock!==zoomDock&&!dockReturnHolds.has(zoomDock)&&(zoomDock.style.left!==nextLeft||zoomDock.style.getPropertyPriority('left')))zoomDock.style.setProperty('left',nextLeft);
-    const maxWidth=top?topDockBudget(zoomDock,slot)+'px':'';if(zoomDock.style.getPropertyValue('--vwb-top-dock-max')!==maxWidth){if(maxWidth)zoomDock.style.setProperty('--vwb-top-dock-max',maxWidth);else zoomDock.style.removeProperty('--vwb-top-dock-max');}
-    if(dockMove?.dock!==zoomDock&&!dockReturnHolds.has(zoomDock)){
-    if(zoomDock.style.right!==nextRight||zoomDock.style.getPropertyPriority('right'))zoomDock.style.setProperty('right',nextRight);
-    if(zoomDock.style.top!==nextTop||zoomDock.style.getPropertyPriority('top'))zoomDock.style.setProperty('top',nextTop);
-    }
-    positionAddressDock(layout);if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag),true);}positionAddressSuggestions();
+    positionAddressDock(layout);applyDockPlacements();
+    if(dockMove){const drag=dockMove;placeDraggedDock(drag,drag.lastX,drag.lastY);showDockDropTargets(drag,dockMoveApproach(drag),true);}positionAddressSuggestions();
     // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
     // CSS width transitions handle both manual and automatic compact states.
     const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
@@ -1532,7 +1568,7 @@
     // A dock still attached below keeps its usual side: URL left, Zoom right.
     // The upper corners determine order only when BOTH docks are above.
     // VWB always stays in the middle.
-    const left=u==='top-right'&&z==='top-left'?'zoom':'url';
+    const left=u.endsWith('-right')&&z.endsWith('-left')?'zoom':'url';
     const order=[left,'panel',left==='url'?'zoom':'url'];
     if(opacityTargetOrder===order.join(','))return;
     opacityTargetOrder=order.join(',');
