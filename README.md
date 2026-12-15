@@ -1,12 +1,12 @@
-# Visual Web Builder — 1.1.5 PUBLIC
+# Visual Web Builder — 1.1.6 PUBLIC
 
-Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version stable est issue de la 1.1.5-dev.3 validée, avec DM V3 expérimental et DM V2 de secours. Le PHP reste en bêta.
+Inspecteur et éditeur visuel HTML/CSS pour Visual Studio Code. Inspectez votre projet dans l’éditeur, ajustez son apparence et retrouvez le code source correspondant. Cette version stable est issue de la 1.1.6-dev.13, publiée à la demande du mainteneur (voir les limites dans le changelog), avec DM V3 expérimental et DM V2 de secours. Le PHP reste en bêta.
 
 ## Installation
 
 - VS Code 1.95 ou supérieur ; installation locale depuis **Extensions → … → Installer à partir d’un VSIX**.
-- Ou `code --install-extension visual-web-builder-1.1.5.vsix --force`.
-- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La version `1.1.5` remplace la version installée. Depuis la 1.1.4 PUBLIC ou la 1.1.5 DEV, ouvrez Update Center et choisissez Public si nécessaire, puis téléchargez, installez et rechargez VS Code. Pour une ancienne version dépourvue d’Update Center compatible, installez le VSIX manuellement. Aucun retour vers une version antérieure n’est proposé par Update Center.
+- Ou `code --install-extension visual-web-builder-1.1.6.vsix --force`.
+- L’identifiant technique `local-ben.visual-web-builder-dev` est conservé pour la compatibilité des commandes, réglages et installations précédentes. La version `1.1.6` remplace la version installée. Depuis la 1.1.5 PUBLIC ou la 1.1.6 DEV, ouvrez Update Center et choisissez Public si nécessaire, puis téléchargez, installez et rechargez VS Code. Pour une ancienne version dépourvue d’Update Center compatible, installez le VSIX manuellement. Aucun retour vers une version antérieure n’est proposé par Update Center.
 - Ouvrez uniquement un espace de travail de confiance, puis un fichier HTML ou PHP. Lancez **Visual Web Builder : Ouvrir l’aperçu dans VS Code** (Ctrl/Cmd + Alt + B).
 
 ## Detached Mode V3 (expérimental)
@@ -64,14 +64,14 @@ Les règles ambiguës ou partagées peuvent être refusées. VWB ne réécrit pa
 
 ## Sécurité et limites
 
-**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
+**Utiliser exclusivement des projets locaux de confiance.** L’aperçu PHP exécute réellement le code du projet et le runtime injecté partage encore le contexte JavaScript de la page locale. Le navigateur externe reste expérimental ; privilégier le navigateur système pour les sites non fiables. Voir [SECURITE-ET-LIMITES.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/SECURITE-ET-LIMITES.md) pour les restrictions, les données conservées et les précautions à prendre. Une sauvegarde ou un contrôle de version du projet est recommandé avant l’édition.
 
 ## Documentation et crédits
 
-Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
+Voir [CHANGELOG.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/CHANGELOG.md) pour les nouveautés. Le paquet installé n’inclut pas les tests, les outils de compilation ni les archives de développement. Distribution directe par VSIX ; aucune publication Marketplace n’est impliquée par ce paquet.
 
-**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests. Voir [CONTRIBUTORS.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CONTRIBUTORS.md).
+**Crédits :** Ben’ — fondateur et mainteneur ; ChatGPT (OpenAI) — assistance au développement, à l’architecture, au débogage et aux tests. Voir [CONTRIBUTORS.md](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/CONTRIBUTORS.md).
 
-[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/SECURITY.md)
+[English overview](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/README.en.md) · [Guide de développement](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/docs/DEVELOPMENT.md) · [Contributions](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/CONTRIBUTING.md) · [Sécurité](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/SECURITY.md)
 
-**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.5/vendor/ACORN-LICENSE.txt).
+**Licence :** aucune licence open source générale n’a encore été choisie pour VWB. La visibilité du dépôt n’accorde pas en elle-même de droit de redistribution. Les dépendances tierces conservent leurs licences, notamment [Acorn](https://github.com/BenEight8/Visual-Web-Builder/blob/v1.1.6/vendor/ACORN-LICENSE.txt).
