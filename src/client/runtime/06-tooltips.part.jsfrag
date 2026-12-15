@@ -165,7 +165,7 @@
   }
   function showChildrenToggleInfo(btn,el){
     const direct=explorerChildren(el);let total=0,stack=direct.slice();while(stack.length&&total<10000){const node=stack.pop();total++;for(const kid of explorerChildren(node))stack.push(kid);}
-    showFamilyInfo(btn,crumbLabel(el)+' · '+direct.length+' enfant(s) direct(s) · '+(stack.length?'10 000+':total)+' descendant(s)\\n'+(childExplorer.classList.contains('open')?'Cliquer pour fermer la liste':'Cliquer pour explorer les enfants'));
+    showFamilyInfo(btn,familyTooltipLabel(el)+' · '+direct.length+' enfant(s) direct(s) · '+(stack.length?'10 000+':total)+' descendant(s)\\n'+(childExplorer.classList.contains('open')?'Cliquer pour fermer la liste':'Cliquer pour explorer les enfants'));
   }
   const childPreviewElements=new WeakMap();
   let childPreviewRow=null,childPreviewPoint=null,childPreviewRaf=0;
@@ -537,7 +537,7 @@
         b.addEventListener('pointerenter',()=>showFamilyInfo(b,item.info));
         b.addEventListener('pointermove',()=>{if(!item.current&&!item.visibilityReason){nativePreview(item.id);b.classList.add('previewing');}if(!crumbInfoTooltip.classList.contains('show'))showFamilyInfo(b,item.info);});
         b.addEventListener('pointerleave',()=>{nativePreview(0);b.classList.remove('previewing');hideCrumbInfo();});
-        b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(canSiblings&&!e.shiftKey){nativePreview(0);openFamilyPathList(siblings,b,'siblings',nativeState.siblingStart||1,siblings.find(n=>n.id===item.id),nativeState.siblingCount||siblings.length);return;}if(nativeSend('select-node',{target:item.id,additive:e.shiftKey===true})){nativePreviewId=0;hideCrumbInfo();}});
+        b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(canSiblings&&!e.shiftKey){nativePreview(0);openFamilyPathList(siblings,b,'siblings',nativeState.siblingStart||1,siblings.find(n=>n.id===item.id),nativeState.siblingCount||siblings.length);return;}if(item.current&&!e.shiftKey&&nativeState.count<=1)return;if(nativeSend('select-node',{target:item.id,additive:e.shiftKey===true})){nativePreviewId=0;hideCrumbInfo();}});
         host.appendChild(b);
       },nativeSeparator);
       if(chain.length>1){nativeSeparator();appendFamilyChain(chain,host);}
@@ -559,8 +559,8 @@
       b.addEventListener('pointerenter',function(e){if(STATE.crumbTarget||historyActionBusy||historyPopupBusy)return;syncFamilyVisibility(b,domVisibilityReason(el));showFamilyInfo(b,crumbInfo(el));});
       b.addEventListener('pointermove',function(e){if(STATE.crumbTarget||historyActionBusy||historyPopupBusy)return;if(crumbHoverAnchor!==b||!b.classList.contains('previewing'))previewCrumb(b,el);trackFamilyHover(b,el,e);if(!crumbInfoTooltip.classList.contains('show'))refreshFamilyHover();});
       b.addEventListener('pointerleave',function(){clearCrumbPreview();hideSmartTooltip();});
-      b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();if(canSiblings&&!e.shiftKey){openFamilyPathList(siblings,b,'siblings',1,el);return;}commitNavigationPreviewScroll('family');hideCrumbMenu();select(el,{additive:e.shiftKey,toggle:e.shiftKey});centerNavigationTarget(el);requestAnimationFrame(updateBox);});
-      b.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();if(canSiblings)return;commitNavigationPreviewScroll('family');select(el);try{el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});}catch(_){el.scrollIntoView();}setTimeout(updateBox,180);});
+      b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();if(canSiblings&&!e.shiftKey){openFamilyPathList(siblings,b,'siblings',1,el);return;}if(el===STATE.selected&&!e.shiftKey&&selectionTargets().length===1)return;commitNavigationPreviewScroll('family');hideCrumbMenu();select(el,{additive:e.shiftKey,toggle:e.shiftKey});centerNavigationTarget(el);requestAnimationFrame(updateBox);});
+      b.addEventListener('dblclick',function(e){e.preventDefault();e.stopPropagation();if(canSiblings)return;commitNavigationPreviewScroll('family');if(el!==STATE.selected||selectionTargets().length!==1)select(el);try{el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});}catch(_){el.scrollIntoView();}setTimeout(updateBox,180);});
       b.addEventListener('pointerdown',function(e){if(e.button===2)e.preventDefault();});
       b.addEventListener('contextmenu',function(e){e.preventDefault();e.stopPropagation();openCrumbMenu(el,e.clientX,e.clientY);});
       host.appendChild(b);

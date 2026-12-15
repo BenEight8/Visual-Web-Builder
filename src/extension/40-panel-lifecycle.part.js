@@ -1091,12 +1091,29 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(document.documentElement);
   // load arrive après les scripts initiaux de l'iframe : effacer ici serait trop tard.
   f.addEventListener('load',()=>{navigatingAt=Date.now();readyAt=0;fit();});
+  try{vscode.postMessage({command:'preview-shell-ready'});}catch(_){}
 })();</script></body></html>`;
   // VS Code can deliver a real Webview click before the active-view event.
   // Keep one short-lived request for this panel; never open from a hidden view.
   const dmLaunch=createDmLaunchGate(session,panel);
+  const watchRestoredShell=!!restoredPanel&&process.platform==='win32';
+  let restoredShellReady=false,restoredShellRetry=false,restoredShellTimer=null;
+  function cancelRestoredShellWatch(){if(restoredShellTimer!==null){clearTimeout(restoredShellTimer);restoredShellTimer=null;}}
+  function confirmRestoredShell(){restoredShellReady=true;cancelRestoredShellWatch();}
+  function watchRestoredShellStartup(){
+    if(!watchRestoredShell||restoredShellReady||restoredShellRetry||restoredShellTimer!==null||session.disposed||extensionShuttingDown||session.panel!==panel||!panel.visible)return;
+    restoredShellTimer=setTimeout(()=>{
+      restoredShellTimer=null;
+      if(restoredShellReady||restoredShellRetry||session.disposed||extensionShuttingDown||session.panel!==panel||!panel.visible)return;
+      restoredShellRetry=true;
+      // Preserve the VS Code tab/group, session, server and all other previews.
+      try{panel.webview.html=session.previewShell;vscode.window.setStatusBarMessage('VWB · récupération de l’aperçu restauré dans son onglet',4000);}catch(_){}
+    },8000);
+  }
+  panel.onDidDispose(cancelRestoredShellWatch);
   panel.webview.onDidReceiveMessage(async message => {
     if (!message || typeof message !== 'object') return;
+    if(message.command==='preview-shell-ready'){if(!session.disposed&&session.panel===panel)confirmRestoredShell();return;}
     if(message.command==='focus-entry-file'){if(session.panel===panel&&!session.disposed&&panel.visible)await focusPreviewEntry(session);return;}
     if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
@@ -1136,7 +1153,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if(message.command==='hover-watch'){if(!session.disposed&&session.panel===panel&&panel.visible)nativeHoverMonitor.update(message);return;}
     if(message.command==='hover-watch-stop'){nativeHoverMonitor.stopWatch();return;}
     if ((message.command === 'hostPing'||message.command==='recovery-probe') && Number.isSafeInteger(message.id)) {
-      if(!session.disposed && session.panel===panel){try{await panel.webview.postMessage({command:message.command==='hostPing'?'hostPong':'recovery-probe-result',id:message.id,dialogOpen:session.javascriptDialogOpen===true,revision:session.javascriptDialogRevision||0});}catch(_){}}
+      if(!session.disposed && session.panel===panel){if(message.command==='hostPing')confirmRestoredShell();try{await panel.webview.postMessage({command:message.command==='hostPing'?'hostPong':'recovery-probe-result',id:message.id,dialogOpen:session.javascriptDialogOpen===true,revision:session.javascriptDialogRevision||0});}catch(_){}}
       return;
     }
     if (message.command === 'previewTitle' && typeof message.title === 'string') {
@@ -1235,6 +1252,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   });
 
   panel.onDidChangeViewState(event => {
+    if(event.webviewPanel.visible)watchRestoredShellStartup();else cancelRestoredShellWatch();
     void panel.webview.postMessage({command:'preview-visibility',visible:event.webviewPanel.visible});
     if (event.webviewPanel.active) {activeSessionId = session.id;void dmLaunch.flush();}
     else {if(!event.webviewPanel.visible)dmLaunch.cancel();nativeHoverMonitor.dispose();void panel.webview.postMessage({command:'clear-page-hover'});}
@@ -1242,6 +1260,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   attachPreviewPanelDispose(session, panel);
   // Register all message handlers before starting the renderer.
   panel.webview.html=session.previewShell;
+  watchRestoredShellStartup();
 }
 
 async function stopPreview() {
