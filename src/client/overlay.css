@@ -2526,3 +2526,9 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 :is(#__vwb_children_panel,#__vwb_dom_search_panel) .vwb-page-button:focus-visible,#__vwb_children_panel .vwb-family-trim-item:focus-visible{outline:2px solid #5aa2ff!important;outline-offset:1px!important;}
 .vwb-page-button svg{width:13px!important;height:13px!important;flex:0 0 13px!important;}
 .vwb-page-range{flex:1 1 auto!important;text-align:center!important;white-space:nowrap!important;font:11px/1.3 system-ui!important;font-variant-numeric:tabular-nums!important;color:#aab3bf!important;}
+
+/* Keep the compressed family trail in a single stable row; never size the
+   selected crumb against a percentage of the currently compressed trail. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed{height:34px!important;min-height:34px!important;max-height:34px!important;justify-content:flex-start!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb:not(.vwb-family-more){max-width:160px!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{max-width:250px!important;}

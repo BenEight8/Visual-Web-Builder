@@ -25,6 +25,18 @@ with sync_playwright() as pw:
  tooltip=ui.locator('#__vwb_crumb_info')
  assert len(tooltip.inner_text())<500 and tooltip.bounding_box()['height']<=230
  assert more.bounding_box()['width']>=48
+ more.hover();page.wait_for_timeout(250)
+ assert ui.locator('#__vwb_action_tip').is_visible()
+ assert 'ancêtres intermédiaires' in ui.locator('#__vwb_action_tip').inner_text()
+ # Let observer cycles run without moving the pointer at widths close to
+ # the header's wrapping threshold. The panel must converge, not flicker.
+ for width in (1600,1500,1400,1300,1200,1100):
+  page.set_viewport_size({'width':width,'height':1000});page.mouse.move(600,200);page.wait_for_timeout(450)
+  states=[]
+  for _ in range(10):
+   states.append(root.evaluate("e=>[e.classList.contains('__vwb_header_wrap'),e.classList.contains('__vwb_header_stack'),Math.round(e.getBoundingClientRect().height)]"));page.wait_for_timeout(50)
+  assert len(set(map(tuple,states)))==1,(width,states)
+ page.set_viewport_size({'width':1500,'height':1000});page.wait_for_timeout(450)
  more.click();assert ui.locator('.vwb-family-trim-item').count()==50
  assert ui.locator('.vwb-family-pages .vwb-page-button').last.evaluate('e=>getComputedStyle(e).borderRadius')=='8px'
  ui.locator('#__vwb_children_panel .head button').click()

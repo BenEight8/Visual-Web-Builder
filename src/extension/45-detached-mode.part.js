@@ -660,14 +660,28 @@ function vwbHeaderLayoutMetrics(root,searchControl,searchToggle,externalSource){
     const emptyStyle=empty&&getComputedStyle(empty);
     const range=document.createRange();if(empty)range.selectNodeContents(empty);
     const emptyWidth=empty?range.getBoundingClientRect().width+px(emptyStyle.paddingLeft)+px(emptyStyle.paddingRight)+px(emptyStyle.borderLeftWidth)+px(emptyStyle.borderRightWidth):0;
-    const trailNatural=crumbItems.reduce((sum,el)=>sum+outer(el),0)+Math.max(0,crumbItems.length-1)*trailGap+trailPadding;
+    const trimmed=trail.classList.contains('vwb-family-trimmed');
+    const intrinsicCrumb=el=>{
+      const style=getComputedStyle(el),pad=px(style.paddingLeft)+px(style.paddingRight)+px(style.borderLeftWidth)+px(style.borderRightWidth)+px(style.marginLeft)+px(style.marginRight);
+      const tag=el.querySelector('.__vwb_crumb_tag');
+      if(!tag)return outer(el);
+      const textRange=document.createRange();textRange.selectNodeContents(tag);
+      const textWidth=textRange.getBoundingClientRect().width;
+      const marker=el.querySelector('.vwb-family-hidden-reason');
+      const markerWidth=marker?14+px(style.columnGap):0;
+      return Math.min(el.classList.contains('current')?250:160,textWidth+pad+markerWidth);
+    };
+    // A clipped trail must not report a smaller minimum when the header is
+    // unwrapped; otherwise the next ResizeObserver pass flips it back.
+    const trailNatural=crumbItems.reduce((sum,el)=>sum+(trimmed?intrinsicCrumb(el):outer(el)),0)+Math.max(0,crumbItems.length-1)*trailGap+trailPadding;
     // A short selection does not need a fictional 220px minimum. Keep the
     // long-trail cap so deep hierarchies may wrap internally as before.
-    const minTrail=familySearch+(empty?Math.min(340,emptyWidth+trailPadding):Math.min(600,trailNatural));
+    const minTrail=familySearch+(empty?Math.min(340,emptyWidth+trailPadding):trimmed?Math.min(360,trailNatural):Math.min(600,trailNatural));
     const source=root.querySelector('#__vwb_source');
     const sourceRange=document.createRange();sourceRange.selectNodeContents(source);
     const sourceWidth=!externalSource||getComputedStyle(source).display==='none'?0:Math.min(300,sourceRange.getBoundingClientRect().width)+gap;
-    const wrap=available<identity+actionWidth+minTrail+sourceWidth+gap+1;
+    const required=identity+actionWidth+minTrail+sourceWidth+gap+1;
+    const wrap=available<required+(root.classList.contains('__vwb_header_wrap')?12:0);
     const stack=wrap&&available<identity+actionWidth+1;
     return {available,actionWidth,identity,minTrail,sourceWidth,wrap,stack,gap};
 }

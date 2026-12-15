@@ -430,8 +430,14 @@
     host.classList.add('vwb-family-trimmed');
     items.slice(0,first).forEach((item,i)=>{if(i)separator();append(item);});separator();
     const more=document.createElement('button');more.type='button';more.className='__vwb_crumb vwb-family-more';more.setAttribute('aria-expanded','false');const dots=document.createElement('span');dots.className='vwb-trim-dots';dots.textContent='…';const number=document.createElement('span');number.className='vwb-trim-count';number.textContent=String(hidden.length);more.append(dots,number);more.setAttribute('aria-label','Afficher les '+hidden.length+' ancêtres intermédiaires');more.setAttribute('data-vwb-action-tip',more.getAttribute('aria-label'));host.appendChild(more);
+    // Direct hover handling: the shared family preview can otherwise cancel
+    // the delegated action tooltip as the pointer crosses the label spans.
+    const showMoreTip=()=>{if(more.getAttribute('aria-expanded')!=='true')activateActionTooltip(more,65);};
+    more.addEventListener('pointerenter',showMoreTip);
+    more.addEventListener('pointermove',showMoreTip);
+    more.addEventListener('pointerleave',()=>{if(actionTipTarget===more)hideActionTooltip();});
     more.addEventListener('click',e=>{
-      e.preventDefault();e.stopPropagation();if(childExplorer.classList.contains('open')&&childExplorer.dataset.familyTrim==='1'){hideChildExplorer();return;}
+      e.preventDefault();e.stopPropagation();hideActionTooltip();if(childExplorer.classList.contains('open')&&childExplorer.dataset.familyTrim==='1'){hideChildExplorer();return;}
       hideCrumbMenu();clearCrumbPreview();STATE.childExplorerTarget=null;childExplorer.dataset.familyTrim='1';more.setAttribute('aria-expanded','true');
       childExplorer.querySelector('.title').textContent='Ancêtres intermédiaires';childExplorer.querySelector('.meta').textContent=hidden.length+' niveaux masqués';
       if(childExplorerCloseTimer){clearTimeout(childExplorerCloseTimer);childExplorerCloseTimer=0;}
