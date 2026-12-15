@@ -55,7 +55,7 @@ jobs:
           print('Known DEV.13 failures disclosed:',failures)
           PY
           fi
-      - name: Validate stable browser UI
+      - name: Validate stable browser UI with manifest-based fixture
         run: |
           node tools/generate-stable-test-runtime.js
           python3 -m venv "$RUNNER_TEMP/vwb-browser"

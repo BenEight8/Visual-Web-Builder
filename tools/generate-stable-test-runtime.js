@@ -9,6 +9,7 @@ const version=fs.readFileSync(path.join(root,'src/client/version-easter-egg.js')
 const detached=fs.readFileSync(path.join(root,'src/extension/45-detached-mode.part.js'),'utf8');
 const shared=detached.slice(detached.indexOf('function vwbBrandHoverPaint('),detached.indexOf('function detachedMirrorHtml('));
 const clientScript=Function('overlayCss','VERSION_EASTER_EGG_SOURCE',shared+'\n'+src+'\nreturn clientScript;')(overlayCss,version);
-const output=clientScript({panelWidth:1480,panelHeight:400});
+const extraConfig=process.env.VWB_TEST_CONFIG?JSON.parse(process.env.VWB_TEST_CONFIG):{};
+const output=clientScript({panelWidth:1480,panelHeight:400,...extraConfig});
 fs.writeFileSync(path.join(root,'tests/stable_runtime.generated.js'),output);
 console.log('Wrote stable runtime from original fragments, chars:',output.length);
