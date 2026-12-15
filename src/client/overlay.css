@@ -2534,7 +2534,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:0 1 auto!important;max-width:160px!important;}
 
 /* PRE-DEV.13: stable single-line family, separate opaque pagination. */
-#__vwb_root #__vwb_family_row #__vwb_breadcrumbs{height:34px!important;min-height:34px!important;max-height:34px!important;flex-wrap:nowrap!important;align-content:center!important;align-items:center!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none!important;white-space:nowrap!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs{height:34px!important;min-height:34px!important;max-height:34px!important;flex-wrap:nowrap!important;align-content:center!important;align-items:center!important;justify-content:flex-start!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none!important;white-space:nowrap!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb:not(.vwb-family-more){flex:0 1 auto!important;min-width:0!important;max-width:160px!important;justify-content:center!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb.current{flex:0 1 auto!important;max-width:160px!important;justify-content:center!important;}
 #__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb_sep{flex:none!important;}
@@ -2555,3 +2555,10 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_children_panel .vwb-family-trim-item .vwb-trim-arrow{margin-left:auto!important;}
 #__vwb_children_panel[data-family-trim]{transform-origin:center center!important;}
 #__vwb_children_panel[data-family-trim]:not(.open){pointer-events:none!important;}
+
+/* PRE-DEV.13: left-aligned single-line trail; preserve the first ancestor. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs,#__vwb_root.__vwb_header_wrap #__vwb_family_row #__vwb_breadcrumbs,#__vwb_root.__vwb_header_stack #__vwb_family_row #__vwb_breadcrumbs{justify-content:flex-start!important;}
+#__vwb_root.__vwb_header_wrap #__vwb_family_row,#__vwb_root.__vwb_header_stack #__vwb_family_row{justify-content:flex-start!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb:not(.vwb-family-more):not(:first-child),#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb:not(.vwb-family-more):not(:first-child){max-width:140px!important;flex:0 1 auto!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb:first-child,#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb:first-child{flex:0 0 auto!important;min-width:64px!important;max-width:108px!important;justify-content:flex-start!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .__vwb_crumb:first-child .__vwb_crumb_tag{min-width:4ch!important;}

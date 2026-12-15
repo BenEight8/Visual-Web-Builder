@@ -25,6 +25,10 @@ with sync_playwright() as pw:
  tooltip=ui.locator('#__vwb_crumb_info')
  assert len(tooltip.inner_text())<500 and tooltip.bounding_box()['height']<=230
  assert more.bounding_box()['width']>=48
+ first=ui.locator('#__vwb_breadcrumbs .__vwb_crumb').first
+ assert first.bounding_box()['width']>=63
+ assert first.locator('.__vwb_crumb_tag').evaluate('e=>e.clientWidth>=e.scrollWidth')
+ assert ui.locator('#__vwb_breadcrumbs').evaluate('e=>getComputedStyle(e).justifyContent')=='flex-start'
  more.hover();page.wait_for_timeout(250)
  assert ui.locator('#__vwb_action_tip').is_visible()
  assert 'ancêtres intermédiaires' in ui.locator('#__vwb_action_tip').inner_text()
