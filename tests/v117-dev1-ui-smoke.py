@@ -51,11 +51,20 @@ with sync_playwright() as pw:
             title.evaluate('e=>e.scrollTop=e.scrollHeight')
             assert title.evaluate('e=>e.scrollTop')>0
             assert menu.get_by_role('button',name='Copier le sélecteur CSS').is_visible()
+            # Escape may also clear the selection in the existing editor.
             page.keyboard.press('Escape')
-            assert not menu.is_visible()
-            crumb.click(button='right');menu.wait_for(state='visible')
+            menu.wait_for(state='hidden')
+            print('PASS long selector, scrollable title, reachable actions and resize',flush=True)
+            # Start a fresh selection at a full viewport for the independent guard scenario.
+            page.set_viewport_size({'width':1500,'height':1000})
+            page.wait_for_timeout(350)
+            page.evaluate("testSelect(document.querySelector('main div'))")
+            crumb.wait_for(state='visible',timeout=5000)
+            crumb.click(button='right',timeout=5000)
+            menu.wait_for(state='visible')
             page.set_viewport_size({'width':600,'height':350})
             menu.wait_for(state='hidden')
+            print('PASS narrow viewport closes the context menu',flush=True)
         assert not errors,errors
         page.close()
     browser.close()
