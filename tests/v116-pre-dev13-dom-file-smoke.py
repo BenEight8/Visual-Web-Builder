@@ -13,7 +13,7 @@ with sync_playwright() as pw:
  page=b.new_page(viewport={'width':1500,'height':1000})
  errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
  page.set_content('<html><body><main id="fixture"></main></body></html>')
- page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};let p=document.getElementById('fixture');for(let i=0;i<200;i++){const n=document.createElement('div');n.style.minHeight='1px';p.append(n);p=n;}p.id='deep';const f=document.createDocumentFragment();for(let i=0;i<1200;i++){const n=document.createElement('div');n.className='stress';n.textContent='item '+i;f.append(n);}document.getElementById('fixture').append(f);}""")
+ page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};let p=document.getElementById('fixture');for(let i=0;i<200;i++){const n=document.createElement('div');n.style.minHeight='1px';p.append(n);p=n;}p.id='deep';p.className='a'.repeat(100000);const f=document.createDocumentFragment();for(let i=0;i<1200;i++){const n=document.createElement('div');n.className='stress';n.textContent='item '+i;f.append(n);}document.getElementById('fixture').append(f);}""")
  page.add_script_tag(content=script)
  ui=page.locator('vwb-isolated-root');root=ui.locator('#__vwb_root');root.wait_for();page.wait_for_timeout(650)
  badge=ui.locator('#__vwb_environment');assert badge.get_attribute('data-focus-entry')=='1';badge.hover();page.wait_for_timeout(350)
@@ -21,11 +21,17 @@ with sync_playwright() as pw:
  page.evaluate("testSelect(document.getElementById('deep'))");page.wait_for_timeout(200)
  more=ui.locator('.vwb-family-more');assert more.is_visible()
  assert ui.locator('#__vwb_breadcrumbs .__vwb_crumb').count()<=7
+ ui.locator('#__vwb_breadcrumbs .__vwb_crumb.current').hover();page.wait_for_timeout(250)
+ tooltip=ui.locator('#__vwb_crumb_info')
+ assert len(tooltip.inner_text())<500 and tooltip.bounding_box()['height']<=230
+ assert more.bounding_box()['width']>=48
  more.click();assert ui.locator('.vwb-family-trim-item').count()==50
+ assert ui.locator('.vwb-family-pages .vwb-page-button').last.evaluate('e=>getComputedStyle(e).borderRadius')=='8px'
  ui.locator('#__vwb_children_panel .head button').click()
  ui.locator('#__vwb_dom_search').click()
  page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return !s.getElementById('__vwb_dom_search_count').textContent.includes('Indexation')&&s.querySelectorAll('.vwb-dom-tree-row').length>0}""")
  assert ui.locator('.vwb-dom-tree-row').count()<=100
+ assert ui.locator('.vwb-dom-pager button').last.evaluate('e=>getComputedStyle(e).borderRadius')=='8px'
  ui.locator('.vwb-dom-pager button').last.click();assert ui.locator('.vwb-dom-tree-row').count()<=100
  assert not errors,errors
  print('PASS bounded breadcrumbs, paginated ancestor popup, DOM paging, tooltip',flush=True)

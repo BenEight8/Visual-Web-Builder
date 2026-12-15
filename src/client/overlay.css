@@ -2500,3 +2500,29 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 .vwb-dom-pager[hidden]{display:none!important;}
 .vwb-family-pages button,.vwb-dom-pager button{cursor:pointer!important;}
 .vwb-family-pages button:disabled,.vwb-dom-pager button:disabled{opacity:.45!important;cursor:default!important;}
+
+/* PRE-DEV.13: native VWB controls for bounded family navigation. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb{max-width:min(160px,24%)!important;min-width:0!important;flex:0 1 auto!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb.current{flex:1 1 100px!important;max-width:min(250px,40%)!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed .vwb-family-more{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;flex:0 0 auto!important;min-width:48px!important;max-width:none!important;padding:4px 8px!important;background:var(--vwb-bg2)!important;border:1px solid var(--vwb-border)!important;border-radius:8px!important;color:var(--vwb-text)!important;font:600 11px/1.2 system-ui!important;cursor:pointer!important;}
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs .vwb-family-more:is(:hover,[aria-expanded=true]){background:var(--vwb-bg3)!important;border-color:var(--vwb-accent)!important;}
+.vwb-trim-dots{font-size:15px!important;line-height:1!important;letter-spacing:1px!important;}
+.vwb-trim-count{font-variant-numeric:tabular-nums!important;}
+#__vwb_crumb_info{width:max-content!important;max-width:min(360px,calc(100vw - 16px))!important;max-height:min(230px,calc(100vh - 16px))!important;white-space:normal!important;overflow:hidden!important;padding:9px 11px!important;}
+#__vwb_crumb_info .vwb-family-tip-title{display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:3!important;overflow:hidden!important;overflow-wrap:anywhere!important;font-weight:650!important;margin-bottom:5px!important;line-height:1.35!important;}
+#__vwb_crumb_info .vwb-family-tip-detail{display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;overflow:hidden!important;overflow-wrap:anywhere!important;color:#b4c3d6!important;font-size:11px!important;line-height:1.4!important;}
+#__vwb_children_panel[data-family-trim="1"]{width:min(410px,calc(100vw - 16px))!important;}
+#__vwb_children_panel[data-family-trim="1"] #__vwb_children_tree{padding:8px!important;}
+#__vwb_children_panel .vwb-family-trim-item{display:flex!important;align-items:center!important;gap:9px!important;min-height:33px!important;height:auto!important;padding:5px 8px!important;border:1px solid #3b424d!important;border-radius:8px!important;background:#1d2127!important;color:#f5f7fa!important;font:12px/1.35 system-ui!important;text-align:left!important;transition:background .12s,border-color .12s!important;}
+#__vwb_children_panel .vwb-family-trim-item:hover{background:#262c34!important;border-color:#58749a!important;}
+.vwb-trim-level{flex:0 0 auto!important;min-width:24px!important;padding:2px 4px!important;border-radius:5px!important;background:#262c34!important;color:#aab3bf!important;text-align:center!important;font-size:10px!important;font-variant-numeric:tabular-nums!important;}
+.vwb-trim-label{flex:1 1 0!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;color:#d7e8ff!important;font-family:ui-monospace,Menlo,monospace!important;}
+.vwb-trim-arrow{flex:none!important;color:#8f9aaa!important;font-size:17px!important;}
+.vwb-family-pages,.vwb-dom-pager:not([hidden]){flex:0 0 auto!important;gap:8px!important;padding:9px 0 0!important;margin-top:3px!important;border-top:1px solid #303741!important;}
+#__vwb_children_panel[data-family-trim="1"] .vwb-family-pages{position:sticky!important;bottom:0!important;background:#15191f!important;padding:8px 0!important;}
+:is(#__vwb_children_panel,#__vwb_dom_search_panel) .vwb-page-button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;min-width:0!important;height:31px!important;min-height:31px!important;box-sizing:border-box!important;padding:6px 8px!important;border:1px solid #3b424d!important;border-radius:8px!important;background:#1d2127!important;color:#f5f7fa!important;font:12px/18px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;white-space:nowrap!important;cursor:pointer!important;transition:background .12s,border-color .12s,opacity .12s!important;}
+:is(#__vwb_children_panel,#__vwb_dom_search_panel) .vwb-page-button:hover:not(:disabled){background:#262c34!important;border-color:#58749a!important;}
+:is(#__vwb_children_panel,#__vwb_dom_search_panel) .vwb-page-button:disabled{opacity:.35!important;cursor:not-allowed!important;}
+:is(#__vwb_children_panel,#__vwb_dom_search_panel) .vwb-page-button:focus-visible,#__vwb_children_panel .vwb-family-trim-item:focus-visible{outline:2px solid #5aa2ff!important;outline-offset:1px!important;}
+.vwb-page-button svg{width:13px!important;height:13px!important;flex:0 0 13px!important;}
+.vwb-page-range{flex:1 1 auto!important;text-align:center!important;white-space:nowrap!important;font:11px/1.3 system-ui!important;font-variant-numeric:tabular-nums!important;color:#aab3bf!important;}

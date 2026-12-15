@@ -265,8 +265,7 @@
     domSearchShown=0;domSearchActiveIndex=-1;domSearchInput.removeAttribute('aria-activedescendant');domSearchResults.replaceChildren();hidePreviewBox();
     appendDomSearchResults();domSearchResults.scrollTop=scroll;
     domPager.replaceChildren();domPager.hidden=domAllVisible.length<=DOM_RESULT_PAGE;
-    if(!domPager.hidden){for(const [label,delta] of [['Précédent',-DOM_RESULT_PAGE],['Suivant',DOM_RESULT_PAGE]]){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=domPageOffset+delta<0||domPageOffset+delta>=domAllVisible.length;b.onclick=()=>showDomPage(domPageOffset+delta,null);domPager.appendChild(b);}
-      const count=document.createElement('span');count.textContent=(domPageOffset+1)+'–'+Math.min(domPageOffset+DOM_RESULT_PAGE,domAllVisible.length)+' / '+domAllVisible.length;domPager.insertBefore(count,domPager.lastChild);}
+    if(!domPager.hidden)renderFamilyPager(domPager,domPageOffset,DOM_RESULT_PAGE,domAllVisible.length,next=>showDomPage(next,null));
     const index=preferred?domSearchMatches.indexOf(preferred):-1;if(index>=0)setDomSearchActive(index,true,false);
     requestAnimationFrame(positionDomSearch);
   }
