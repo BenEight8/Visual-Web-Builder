@@ -16,6 +16,21 @@ with sync_playwright() as pw:
  page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};let p=document.getElementById('fixture');for(let i=0;i<200;i++){const n=document.createElement('div');n.style.minHeight='1px';p.append(n);p=n;}p.id='deep';p.className='a'.repeat(100000);const f=document.createDocumentFragment();for(let i=0;i<1200;i++){const n=document.createElement('div');n.className='stress';n.textContent='item '+i;f.append(n);}document.getElementById('fixture').append(f);}""")
  page.add_script_tag(content=script)
  ui=page.locator('vwb-isolated-root');root=ui.locator('#__vwb_root');root.wait_for();page.wait_for_timeout(650)
+ # With no selected node, the label must yield space before the family row wraps.
+ page.evaluate("""()=>{const r=document.querySelector('vwb-isolated-root').shadowRoot.getElementById('__vwb_root');r.style.setProperty('--vwb-panel-width','1190px');}""")
+ page.wait_for_timeout(350)
+ label=ui.locator('#__vwb_breadcrumbs > .__vwb_canvas_label')
+ assert label.evaluate("e=>getComputedStyle(e).whiteSpace")=='nowrap'
+ assert label.evaluate("e=>getComputedStyle(e).textOverflow")=='ellipsis'
+ # Set a width just sufficient for the fixed controls and a short label.
+ page.evaluate("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot,r=s.getElementById('__vwb_root'),top=s.getElementById('__vwb_top'),brand=s.getElementById('__vwb_brand'),actions=s.getElementById('__vwb_actions'),search=s.getElementById('__vwb_dom_search');const px=v=>parseFloat(v)||0;const style=getComputedStyle(top),ag=px(getComputedStyle(actions).columnGap);const items=[...actions.children].filter(e=>getComputedStyle(e).display!=='none');const w=Math.ceil(brand.getBoundingClientRect().width+items.reduce((sum,e)=>sum+e.getBoundingClientRect().width,0)+ag*Math.max(0,items.length-1)+search.getBoundingClientRect().width+px(style.paddingLeft)+px(style.paddingRight)+2*px(style.columnGap)+64);r.style.setProperty('--vwb-panel-width',w+'px');}""")
+ page.wait_for_timeout(450)
+ assert not root.evaluate("e=>e.classList.contains('__vwb_header_wrap')"),root.evaluate("e=>e.clientWidth")
+ assert label.evaluate('e=>e.scrollWidth>e.clientWidth')
+ label.hover();page.wait_for_timeout(250)
+ assert ui.locator('#__vwb_action_tip').evaluate("e=>e.classList.contains('show')")
+ page.evaluate("""()=>document.querySelector('vwb-isolated-root').shadowRoot.getElementById('__vwb_root').style.setProperty('--vwb-panel-width','1300px')""")
+ page.wait_for_timeout(450)
  badge=ui.locator('#__vwb_environment');assert badge.get_attribute('data-focus-entry')=='1';badge.hover();page.wait_for_timeout(350)
  assert 'Cliquer pour ouvrir ou retrouver stress.html' in ui.locator('#__vwb_action_tip').inner_text()
  page.evaluate("testSelect(document.getElementById('deep'))");page.wait_for_timeout(200)

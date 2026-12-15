@@ -676,7 +676,9 @@ function vwbHeaderLayoutMetrics(root,searchControl,searchToggle,externalSource){
     const trailNatural=crumbItems.reduce((sum,el)=>sum+(trimmed?intrinsicCrumb(el):outer(el)),0)+Math.max(0,crumbItems.length-1)*trailGap+trailPadding;
     // A short selection does not need a fictional 220px minimum. Keep the
     // long-trail cap so deep hierarchies may wrap internally as before.
-    const minTrail=familySearch+(empty?Math.min(340,emptyWidth+trailPadding):trimmed?Math.min(360,trailNatural):Math.min(600,trailNatural));
+    // The empty-selection label is ellipsizable, not a reason to add a row.
+    // Reserve room for the search control and a short visible text prefix.
+    const minTrail=familySearch+(empty?Math.min(emptyWidth+trailPadding,28+trailPadding):trimmed?Math.min(360,trailNatural):Math.min(600,trailNatural));
     const source=root.querySelector('#__vwb_source');
     const sourceRange=document.createRange();sourceRange.selectNodeContents(source);
     const sourceWidth=!externalSource||getComputedStyle(source).display==='none'?0:Math.min(300,sourceRange.getBoundingClientRect().width)+gap;
