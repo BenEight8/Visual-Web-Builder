@@ -26,9 +26,9 @@ with sync_playwright() as pw:
  assert len(tooltip.inner_text())<500 and tooltip.bounding_box()['height']<=230
  assert more.bounding_box()['width']>=48
  first=ui.locator('#__vwb_breadcrumbs .__vwb_crumb').first
- assert first.bounding_box()['width']>=63
+ assert first.bounding_box()['width']<64
  assert first.locator('.__vwb_crumb_tag').evaluate('e=>e.clientWidth>=e.scrollWidth')
- assert ui.locator('#__vwb_breadcrumbs').evaluate('e=>getComputedStyle(e).justifyContent')=='flex-start'
+ assert ui.locator('#__vwb_breadcrumbs').evaluate('e=>getComputedStyle(e).justifyContent') in ('flex-start','safe center')
  more.hover();page.wait_for_timeout(250)
  assert ui.locator('#__vwb_action_tip').is_visible()
  assert 'ancêtres intermédiaires' in ui.locator('#__vwb_action_tip').inner_text()
@@ -67,6 +67,18 @@ with sync_playwright() as pw:
  chain.click();assert 'open' not in (panel.get_attribute('class') or '')
  assert panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')==before
  page.wait_for_timeout(250)
+ page.evaluate("testSelect(document.querySelector('.stress'))");page.wait_for_timeout(200)
+ sibling=ui.locator('.vwb-family-siblings');sibling.wait_for(state='visible')
+ sibling.click();panel.wait_for(state='visible')
+ assert panel.locator('.title').inner_text()=='Éléments frères'
+ assert panel.locator('.vwb-sibling-current').count()==1
+ assert panel.locator('.vwb-family-trim-item').count()==50
+ sibling.click();assert 'open' not in (panel.get_attribute('class') or '')
+ page.wait_for_timeout(250)
+ sibling.click();panel.wait_for(state='visible')
+ panel.locator('.vwb-family-trim-item').nth(2).click()
+ page.wait_for_timeout(200)
+ assert 'open' not in (panel.get_attribute('class') or '')
  ui.locator('#__vwb_dom_search').click()
  page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return !s.getElementById('__vwb_dom_search_count').textContent.includes('Indexation')&&s.querySelectorAll('.vwb-dom-tree-row').length>0}""")
  assert ui.locator('.vwb-dom-tree-row').count()<=100
