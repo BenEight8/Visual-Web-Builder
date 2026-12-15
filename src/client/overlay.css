@@ -2478,3 +2478,6 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 
 /* PRE-DEV.13: never hit-test children of a closed opacity popup. */
 #__vwb_opacity_panel:not(.open),#__vwb_opacity_panel:not(.open) *{pointer-events:none!important;}
+
+/* PRE-DEV.13: panel resize owns the pointer; no phantom URL/Zoom hover. */
+:host(.__vwb_menu_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions),:host(.__vwb_menu_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions) *, :host(.__vwb_width_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions),:host(.__vwb_width_grabbing) :is(#__vwb_url_dock,#__vwb_zoom_dock,#__vwb_address_suggestions) *{pointer-events:none!important;}

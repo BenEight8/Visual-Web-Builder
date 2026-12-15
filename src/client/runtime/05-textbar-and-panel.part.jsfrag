@@ -238,7 +238,7 @@
     widthDragPending={x,y};
     if(!widthDragFrame)widthDragFrame=requestAnimationFrame(flushWidthDrag);
   }
-  widthGrip.addEventListener('pointerdown',e=>{if(e.button!==0||!widthGrip.firstElementChild.contains(e.target)||STATE.menuResizing||STATE.hidden||STATE.textEditing||STATE.dragging||STATE.resizing)return;e.preventDefault();e.stopPropagation();trackWidthGrip(e);finishWidthGripApproach();updateWidthGripMarker();const visibleWidth=root.getBoundingClientRect().width;clearTimeout(widthResetTimer);root.classList.remove('__vwb_width_resetting');root.style.setProperty('--vwb-panel-width',visibleWidth+'px');hideActionTooltip();closeCategoryTip();widthDrag={id:e.pointerId,x:e.clientX,width:root.getBoundingClientRect().width};widthGrip.classList.add('dragging');root.classList.add('__vwb_width_dragging');try{if(!dmReplay)widthGrip.firstElementChild.setPointerCapture(e.pointerId);}catch(_){}});
+  widthGrip.addEventListener('pointerdown',e=>{if(e.button!==0||!widthGrip.firstElementChild.contains(e.target)||STATE.menuResizing||STATE.hidden||STATE.textEditing||STATE.dragging||STATE.resizing)return;e.preventDefault();e.stopPropagation();trackWidthGrip(e);finishWidthGripApproach();updateWidthGripMarker();const visibleWidth=root.getBoundingClientRect().width;clearTimeout(widthResetTimer);root.classList.remove('__vwb_width_resetting');root.style.setProperty('--vwb-panel-width',visibleWidth+'px');hideActionTooltip();closeCategoryTip();widthDrag={id:e.pointerId,x:e.clientX,width:root.getBoundingClientRect().width};widthGrip.classList.add('dragging');root.classList.add('__vwb_width_dragging');vwbUiHost.classList.add('__vwb_width_grabbing');queueOpacityOwners();try{if(!dmReplay)widthGrip.firstElementChild.setPointerCapture(e.pointerId);}catch(_){}});
   widthGrip.addEventListener('pointermove',e=>{if(!widthDrag||widthDrag.id!==e.pointerId)return;e.preventDefault();queueWidthDrag(e.clientX,e.clientY);});
   function endWidthDrag(e){
     if(!widthDrag)return;
@@ -247,7 +247,7 @@
     widthDragFrame=0;
     if(widthDragPending)flushWidthDrag();
     widthDrag=null;widthDragPending=null;
-    widthGrip.classList.remove('dragging');root.classList.remove('__vwb_width_dragging');
+    widthGrip.classList.remove('dragging');root.classList.remove('__vwb_width_dragging');vwbUiHost.classList.remove('__vwb_width_grabbing');queueOpacityOwners();
     persistPanelWidth();syncPanelWidthLayout();positionZoomDock();requestCategoryCenter();followZoomDock(300);
     if(e&&e.type==='pointerup')widthGripPointer={x:e.clientX,y:e.clientY};
     const p=widthGripPointer;
@@ -399,7 +399,7 @@
     resizePointerId=e.pointerId;
     STATE.menuResizing=true;resizeMoved=false;resizeGesture=0;resizeReleaseArmed=false;
     document.documentElement.classList.add('__vwb_menu_grabbing');
-    vwbUiHost.classList.add('__vwb_menu_grabbing');
+    vwbUiHost.classList.add('__vwb_menu_grabbing');queueOpacityOwners();
     resizeHandle.classList.add('__vwb_grip_pressed','dragging');
     // DEV.4 : verrouiller l'état visuel dès pointerdown, sans attendre 4 px.
     // Une sortie latérale de la zone de 12 px ne doit pas ouvrir la main.
@@ -535,7 +535,7 @@
     }
     STATE.menuResizing=false;resizePointerId=null;resizeReleaseArmed=false;
     document.documentElement.classList.remove('__vwb_menu_grabbing');
-    vwbUiHost.classList.remove('__vwb_menu_grabbing');
+    vwbUiHost.classList.remove('__vwb_menu_grabbing');queueOpacityOwners();
     clearHover();hideHoverInfo();hideHoverBox();
     resizeHandle.classList.remove('dragging','gesture-armed','__vwb_grip_pressed');
     actionTooltip.classList.remove('vwb-gesture-ready');

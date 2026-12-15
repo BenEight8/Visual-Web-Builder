@@ -1151,7 +1151,8 @@
     // Do not overwrite remembered geometry with a collapsed hidden iframe.
     if(viewport<80||innerHeight<80||visible&&(!rect||rect.width<40||rect.height<1)){quietDockLayout();return;}
     const animateAutomatic=sampleDockLayout(rect,viewport);
-    const previousRects=dockLayoutInitialized&&animateAutomatic?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
+    const slideAvailable=dockLayoutInitialized&&!dockLayoutQuiet()&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const previousRects=dockLayoutInitialized&&(animateAutomatic||slideAvailable)?[zoomDock.getBoundingClientRect(),urlDock.getBoundingClientRect()]:null;
     const layout=updateDockResponsiveState(left,right,animateAutomatic);
     if(rect){
       // Reserve the fixed top lanes and any attached rows ABOVE the panel,
@@ -1197,7 +1198,7 @@
     // FLIP for the discontinuous anchor switch (left/right, stacked/sides).
     // CSS width transitions handle both manual and automatic compact states.
     const dmSlide=NATIVE_DM&&dmHeaderMotionPending;dmHeaderMotionPending=false;
-    if((!NATIVE_DM&&layout.changedPlacement||dmSlide)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    if((layout.changedPlacement&&slideAvailable||dmSlide&&animateAutomatic)&&!urlDock.classList.contains('__vwb_dock_swapping')&&previousRects&&!vwbUiHost.classList.contains('__vwb_booting')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       let animated=false;
       [zoomDock,urlDock].forEach((dock,i)=>{
         if(dockMove?.dock!==dock&&!dockReturnHolds.has(dock)&&(!dmSlide||Math.abs(dock.getBoundingClientRect().top-previousRects[i].top)>=DOCK_AUTO_MIN_DISTANCE))animated=!!animateDockFrom(dock,previousRects[i],true)||animated;
@@ -1695,7 +1696,8 @@
   function refreshOpacityOwners(){
     opacityFrame=0;opacityHovered.clear();
     if((opacityWindowActive||vwbUiHost.classList.contains('__vwb_dm_mirror'))&&!document.hidden){
-      const hit=opacityHit();if(hit)opacityHovered.add(hit);
+      const panelGripActive=STATE.menuResizing||root.classList.contains('__vwb_width_dragging');
+      const hit=panelGripActive?root:opacityHit();if(hit)opacityHovered.add(hit);
       if(opacityPointerLock)opacityHovered.add(opacityPointerLock.owner);
       // A popup is an ongoing interaction; do not dim across its gap or
       // while typing. The opacity adjustment popup itself remains hover-only.
@@ -1708,6 +1710,9 @@
       if(STATE.menuResizing||root.classList.contains('__vwb_width_dragging')||opacityDragActive)opacityHovered.add(root);
       if(dockMove)opacityHovered.add(dockMove.dock);
       if(urlDrag)opacityHovered.add(urlDock);
+      // A captured panel resize is exclusively a panel interaction, even if a
+      // moving dock passes under the pointer. Never promote its opacity.
+      if(panelGripActive){opacityHovered.delete(urlDock);opacityHovered.delete(zoomDock);}
     }
     syncInterfaceOpacity();
   }
