@@ -1,0 +1,109 @@
+name: VWB 1.1.6 DEV.13 - Validate and publish DEV only
+on:
+  push:
+    branches: [feature/vwb-116-dev13]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact DEV.13 source
+        id: build
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.6-dev.13'
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+      - name: Node regression tests
+        run: |
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Verify DEV and PUBLIC isolation
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          const {selectRelease,channelFor}=require('./src/extension/update-manager');
+          assert.equal(channelFor('1.1.6-dev.13'),'dev');
+          assert.equal(channelFor('1.1.6-pre-dev.13'),null);
+          assert.equal(channelFor('1.1.6-pre-public.1'),null);
+          const release={tag_name:'v1.1.6-dev.13',draft:false,prerelease:true,assets:[{id:1,name:'visual-web-builder-dev-1.1.6-dev.13.vsix',size:100,state:'uploaded',digest:'sha256:'+'a'.repeat(64)}]};
+          assert.equal(selectRelease([release],'1.1.6-dev.12').version,'1.1.6-dev.13');
+          assert.equal(selectRelease([release],'1.1.5'),null);
+          JS
+      - name: Browser regressions (all suites)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          if [ ! -x /usr/bin/chromium ]; then
+            sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
+          fi
+          status=0
+          for script in \
+            tests/v116-dev5-favorites-smoke.py \
+            tests/v116-dev6-favorites-smoke.py \
+            tests/v116-dev7-php-diagnostic-smoke.py \
+            tests/dev49-opacity-reload-smoke.py \
+            tests/v116-dev8-opacity-crumb-smoke.py \
+            tests/v116-dev8-opacity-profile-smoke.py \
+            tests/v116-pre-dev8-opacity-ui-smoke.py \
+            tests/v116-pre-dev9-css-preview-smoke.py \
+            tests/v116-dev10-zoom-tip-smoke.py \
+            tests/v116-dev12-read-mode-smoke.py \
+            tests/v116-pre-dev13-opacity-hit-smoke.py \
+            tests/v116-pre-dev13-dock-toggle-smoke.py \
+            tests/v116-pre-dev13-dom-file-smoke.py \
+            tests/v116-pre-dev13-slide-grip-smoke.py; do
+              echo "::group::$script"
+              if "$RUNNER_TEMP/vwb-browser/bin/python" "$script"; then echo "PASS: $script"; else echo "::error::FAIL: $script"; status=1; fi
+              echo "::endgroup::"
+          done
+          exit "$status"
+      - name: Commit only validated generated bundle
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/extension.bundle.js
+          if ! git diff --cached --quiet; then git commit -m "Regenerate validated VWB 1.1.6 DEV.13 bundle"; git push origin HEAD:feature/vwb-116-dev13; fi
+          node tools/build.js
+          git diff --exit-code -- tools/parts.json dist/extension.bundle.js
+          git rev-parse HEAD > "$RUNNER_TEMP/vwb-sha"
+      - name: Package exact verified DEV source
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.13.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          file=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.6-dev.13.vsix')
+          with zipfile.ZipFile(file) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.6-dev.13' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/server/css-preview.js','src/server/css-preview-usage.js','src/client/overlay.css','src/extension/update-manager.js','src/extension/update-popup.js','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-1.1.6-dev.13
+          path: ${{ runner.temp }}/vwb/*.vsix
+          if-no-files-found: error
+      - name: Publish DEV prerelease only after every validation succeeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/vwb-sha")"
+          test "$(git ls-remote origin refs/heads/feature/vwb-116-dev13 | cut -f1)" = "$(cat "$RUNNER_TEMP/vwb-sha")"
+          if gh release view v1.1.6-dev.13 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.6-dev.13 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-dev.13.vsix" --target "$(cat "$RUNNER_TEMP/vwb-sha")" --prerelease --latest=false --title "VWB 1.1.6-dev.13" --notes-file docs/release-notes/VWB-1.1.6-dev.13-NOTES.md

@@ -43,7 +43,9 @@ with sync_playwright() as pw:
  first=ui.locator('#__vwb_breadcrumbs .__vwb_crumb').first
  assert first.bounding_box()['width']<64
  assert first.locator('.__vwb_crumb_tag').evaluate('e=>e.clientWidth>=e.scrollWidth')
- assert ui.locator('#__vwb_breadcrumbs').evaluate('e=>getComputedStyle(e).justifyContent') in ('flex-start','safe center')
+ alignment=ui.locator('#__vwb_breadcrumbs').evaluate('e=>getComputedStyle(e).justifyContent')
+ wrapped=root.evaluate("e=>e.classList.contains('__vwb_header_wrap')||e.classList.contains('__vwb_header_stack')")
+ assert alignment in (('center','safe center') if wrapped else ('flex-start','start','normal')),(alignment,wrapped)
  more.hover();page.wait_for_timeout(250)
  assert ui.locator('#__vwb_action_tip').is_visible()
  assert 'ancêtres intermédiaires' in ui.locator('#__vwb_action_tip').inner_text()
