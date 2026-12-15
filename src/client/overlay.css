@@ -2490,3 +2490,13 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_action_tip.vwb-environment-tip .vwb-env-detail{display:block;color:#b4c3d6;margin-top:5px;line-height:1.4;overflow-wrap:anywhere;}
 #__vwb_action_tip .vwb-env-focus-entry{display:flex;align-items:center;gap:8px;margin-top:9px;padding-top:9px;border-top:1px solid #53657c;color:inherit;line-height:1.4;}
 #__vwb_action_tip .vwb-env-focus-entry svg{flex:0 0 14px;width:14px;height:14px;}
+
+/* PRE-DEV.13: bounded family and DOM result pages. */
+#__vwb_root #__vwb_family_row #__vwb_breadcrumbs.vwb-family-trimmed{flex-wrap:nowrap!important;max-height:34px!important;overflow:hidden!important;}
+#__vwb_root #__vwb_breadcrumbs.vwb-family-trimmed .__vwb_crumb{max-width:min(112px,24%)!important;flex:0 1 auto!important;}
+#__vwb_root #__vwb_breadcrumbs .vwb-family-more{flex:none!important;color:#9fc8ff!important;font-weight:650!important;}
+#__vwb_children_panel .vwb-family-trim-item{display:block!important;width:100%!important;text-align:left!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;cursor:pointer!important;padding:6px 8px!important;margin-bottom:3px!important;}
+.vwb-family-pages,.vwb-dom-pager:not([hidden]){display:flex!important;align-items:center!important;justify-content:space-between!important;gap:6px!important;padding:6px!important;font:11px system-ui!important;color:#b4c3d6!important;}
+.vwb-dom-pager[hidden]{display:none!important;}
+.vwb-family-pages button,.vwb-dom-pager button{cursor:pointer!important;}
+.vwb-family-pages button:disabled,.vwb-dom-pager button:disabled{opacity:.45!important;cursor:default!important;}

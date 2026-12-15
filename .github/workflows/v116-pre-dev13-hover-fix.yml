@@ -1,4 +1,4 @@
-name: VWB PRE-DEV.13 - focused opacity and dock fixes VSIX
+name: VWB PRE-DEV.13 - DOM and file navigation VSIX
 on:
   push:
     branches: [feature/vwb-116-pre-dev13-hover-fix]
@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 4
+          fetch-depth: 6
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -45,4 +45,5 @@ jobs:
           "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-opacity-hit-smoke.py "$RUNNER_TEMP/base/tests/stable_runtime.generated.js" --baseline
           "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-opacity-hit-smoke.py
           "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-dock-toggle-smoke.py
+          "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-dom-file-smoke.py
           "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-slide-grip-smoke.py

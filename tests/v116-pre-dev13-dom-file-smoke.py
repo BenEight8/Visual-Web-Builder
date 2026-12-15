@@ -1,0 +1,32 @@
+"""Focused PRE-DEV.13: bounded family, DOM paging and source badge."""
+from pathlib import Path
+import json,re
+from playwright.sync_api import sync_playwright
+rt=(Path(__file__).parent/'stable_runtime.generated.js').read_text()
+cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.13'}
+script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',rt,count=1)
+marker='  function renderBreadcrumbs(){'
+assert marker in script
+script=script.replace(marker,'  window.testSelect=el=>select(el);\n'+marker,1)
+with sync_playwright() as pw:
+ b=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+ page=b.new_page(viewport={'width':1500,'height':1000})
+ errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ page.set_content('<html><body><main id="fixture"></main></body></html>')
+ page.evaluate("""()=>{let m=new Map();const s={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};Object.defineProperty(window,'localStorage',{value:s});Object.defineProperty(window,'sessionStorage',{value:s});window.fetch=async()=>new Response(JSON.stringify({ok:true,items:[]}));window.EventSource=class{addEventListener(){}close(){}};let p=document.getElementById('fixture');for(let i=0;i<200;i++){const n=document.createElement('div');n.style.minHeight='1px';p.append(n);p=n;}p.id='deep';const f=document.createDocumentFragment();for(let i=0;i<1200;i++){const n=document.createElement('div');n.className='stress';n.textContent='item '+i;f.append(n);}document.getElementById('fixture').append(f);}""")
+ page.add_script_tag(content=script)
+ ui=page.locator('vwb-isolated-root');root=ui.locator('#__vwb_root');root.wait_for();page.wait_for_timeout(650)
+ badge=ui.locator('#__vwb_environment');assert badge.get_attribute('data-focus-entry')=='1';badge.hover();page.wait_for_timeout(350)
+ assert 'Cliquer pour ouvrir ou retrouver' in ui.locator('#__vwb_action_tip').inner_text()
+ page.evaluate("testSelect(document.getElementById('deep'))");page.wait_for_timeout(200)
+ more=ui.locator('.vwb-family-more');assert more.is_visible()
+ assert ui.locator('#__vwb_breadcrumbs .__vwb_crumb').count()<=7
+ more.click();assert ui.locator('.vwb-family-trim-item').count()==50
+ ui.locator('#__vwb_children_panel .head button').click()
+ ui.locator('#__vwb_dom_search').click()
+ page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return !s.getElementById('__vwb_dom_search_count').textContent.includes('Indexation')&&s.querySelectorAll('.vwb-dom-tree-row').length>0}""")
+ assert ui.locator('.vwb-dom-tree-row').count()<=100
+ ui.locator('.vwb-dom-pager button').last.click();assert ui.locator('.vwb-dom-tree-row').count()<=100
+ assert not errors,errors
+ print('PASS bounded breadcrumbs, paginated ancestor popup, DOM paging, tooltip',flush=True)
+ b.close()
