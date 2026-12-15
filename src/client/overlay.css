@@ -2585,3 +2585,8 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 /* Allow the idle family message to shrink before the header wraps. */
 #__vwb_root:not(.__vwb_header_wrap) #__vwb_family_row:has(> #__vwb_breadcrumbs > .__vwb_canvas_label){flex:1 1 0%!important;width:auto!important;min-width:0!important;justify-content:flex-start!important;}
 #__vwb_root:not(.__vwb_header_wrap) #__vwb_family_row #__vwb_breadcrumbs:has(> .__vwb_canvas_label){flex:0 1 auto!important;min-width:0!important;justify-content:flex-start!important;}
+
+/* PRE-DEV.13: keep family popup geometry and tooltip text stationary while fading. */
+#__vwb_children_panel[data-family-trim]{transform:none!important;transition:opacity .18s ease,visibility .18s ease!important;}
+#__vwb_crumb_info,#__vwb_crumb_info.show{transform:none!important;transition:opacity .17s ease,visibility .19s ease!important;}
+@media(prefers-reduced-motion:reduce){#__vwb_children_panel[data-family-trim],#__vwb_crumb_info,#__vwb_crumb_info.show{transition:none!important;}}

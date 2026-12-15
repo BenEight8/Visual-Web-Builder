@@ -80,6 +80,8 @@ with sync_playwright() as pw:
  assert current.evaluate("e=>getComputedStyle(e).flexGrow")=='0'
  before=panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')
  chain.click();assert 'open' not in (panel.get_attribute('class') or '')
+ assert '<' in ui.locator('#__vwb_action_tip').inner_text() and '>' in ui.locator('#__vwb_action_tip').inner_text()
+ assert ui.locator('#__vwb_action_tip').evaluate("e=>e.classList.contains('show')")
  assert panel.evaluate('e=>[e.offsetWidth,e.offsetHeight]')==before
  page.wait_for_timeout(250)
  page.evaluate("testSelect(document.querySelector('.stress'))");page.wait_for_timeout(200)
@@ -88,6 +90,8 @@ with sync_playwright() as pw:
  assert 'Cliquer pour afficher les frères' in ui.locator('#__vwb_crumb_info').inner_text()
  sibling.click();panel.wait_for(state='visible')
  assert panel.locator('.title').inner_text()=='Éléments frères'
+ assert panel.evaluate('e=>getComputedStyle(e).transform')=='none'
+ assert ui.locator('#__vwb_crumb_info').evaluate('e=>getComputedStyle(e).transform')=='none'
  assert panel.locator('.vwb-sibling-current').count()==1
  assert panel.locator('.vwb-family-trim-item').count()==50
  for index in (1,2,3):
