@@ -3,7 +3,7 @@ from pathlib import Path
 import json,re
 from playwright.sync_api import sync_playwright
 rt=(Path(__file__).parent/'stable_runtime.generated.js').read_text()
-cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.13'}
+cfg={'panelWidth':1300,'panelHeight':400,'extensionVersion':'1.1.6-pre-dev.13','entryFileName':'stress.html'}
 script=re.sub(r'const CONFIG = [^\n]+;',lambda _: 'const CONFIG = '+json.dumps(cfg)+';',rt,count=1)
 marker='  function renderBreadcrumbs(){'
 assert marker in script
@@ -17,7 +17,7 @@ with sync_playwright() as pw:
  page.add_script_tag(content=script)
  ui=page.locator('vwb-isolated-root');root=ui.locator('#__vwb_root');root.wait_for();page.wait_for_timeout(650)
  badge=ui.locator('#__vwb_environment');assert badge.get_attribute('data-focus-entry')=='1';badge.hover();page.wait_for_timeout(350)
- assert 'Cliquer pour ouvrir ou retrouver' in ui.locator('#__vwb_action_tip').inner_text()
+ assert 'Cliquer pour ouvrir ou retrouver stress.html' in ui.locator('#__vwb_action_tip').inner_text()
  page.evaluate("testSelect(document.getElementById('deep'))");page.wait_for_timeout(200)
  more=ui.locator('.vwb-family-more');assert more.is_visible()
  assert ui.locator('#__vwb_breadcrumbs .__vwb_crumb').count()<=7
@@ -38,8 +38,16 @@ with sync_playwright() as pw:
   assert len(set(map(tuple,states)))==1,(width,states)
  page.set_viewport_size({'width':1500,'height':1000});page.wait_for_timeout(450)
  more.click();assert ui.locator('.vwb-family-trim-item').count()==50
+ assert ui.locator('.vwb-family-path-footer').is_visible()
+ assert ui.locator('.vwb-family-path-footer').evaluate('e=>e.parentElement.id')=='__vwb_children_panel'
+ more.click();assert 'open' not in (ui.locator('#__vwb_children_panel').get_attribute('class') or '')
+ more.click();assert ui.locator('.vwb-family-trim-item').count()==50
  assert ui.locator('.vwb-family-pages .vwb-page-button').last.evaluate('e=>getComputedStyle(e).borderRadius')=='8px'
  ui.locator('#__vwb_children_panel .head button').click()
+ page.evaluate("testSelect(document.getElementById('fixture').firstElementChild)");page.wait_for_timeout(200)
+ chain=ui.locator('.vwb-family-chain');assert chain.is_visible()
+ chain.click();assert ui.locator('.vwb-family-trim-item').count()==50
+ chain.click();assert 'open' not in (ui.locator('#__vwb_children_panel').get_attribute('class') or '')
  ui.locator('#__vwb_dom_search').click()
  page.wait_for_function("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot;return !s.getElementById('__vwb_dom_search_count').textContent.includes('Indexation')&&s.querySelectorAll('.vwb-dom-tree-row').length>0}""")
  assert ui.locator('.vwb-dom-tree-row').count()<=100

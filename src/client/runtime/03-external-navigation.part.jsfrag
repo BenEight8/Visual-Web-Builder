@@ -680,7 +680,7 @@
       const localEntry=CONFIG.cssPreview||PHP_PREVIEW||!EXTERNAL_READONLY;
       env.dataset.focusEntry=localEntry?'1':'0';
       if(localEntry)env.setAttribute('role','button');else env.removeAttribute('role');
-      env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip+(localEntry?' · Cliquer pour ouvrir ou retrouver le fichier associé':''));env.removeAttribute('title');
+      env.setAttribute('data-vwb-action-tip',tip);env.setAttribute('aria-label',tip+(localEntry?' · Cliquer pour ouvrir ou retrouver '+(CONFIG.entryFileName||'le fichier associé'):''));env.removeAttribute('title');
     }
     root.classList.toggle('__vwb_navigation_chrome',PHP_PREVIEW||!EXTERNAL_READONLY);
     root.classList.toggle('__vwb_php_preview',PHP_PREVIEW);

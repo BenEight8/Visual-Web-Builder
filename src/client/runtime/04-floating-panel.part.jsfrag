@@ -520,7 +520,7 @@
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
   function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===settingsButton?settingsActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
-  function actionTipBlocked(target){return !!(target?.classList.contains('vwb-family-more')&&target.getAttribute('aria-expanded')==='true')||!!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
+  function actionTipBlocked(target){return !!(target?.matches('.vwb-family-more,.vwb-family-chain')&&target.getAttribute('aria-expanded')==='true')||!!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
     if(!target||!target.isConnected||actionTipBlocked(target))return;
     if(menuTipButton(target)){
@@ -596,7 +596,7 @@
       if(target.dataset.focusEntry==='1'){
         const footer=document.createElement('span');footer.className='vwb-env-focus-entry';
         footer.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 2 10 5-5 2-2 5z"/></svg>';
-        const label=document.createElement('span');label.textContent='Cliquer pour ouvrir ou retrouver le fichier associé';footer.appendChild(label);actionTooltip.appendChild(footer);
+        const label=document.createElement('span');label.textContent='Cliquer pour ouvrir ou retrouver '+(CONFIG.entryFileName||'le fichier associé');footer.appendChild(label);actionTooltip.appendChild(footer);
       }
       return;
     }
