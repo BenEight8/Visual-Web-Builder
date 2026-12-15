@@ -491,17 +491,13 @@
   let vwbReadyForReveal=false;
   setTimeout(function(){
     if(!NATIVE_DM)restore();if(reloadView&&!NATIVE_DM)restoreVwbViewState(reloadView);
-    // La Webview peut être rétrécie par les DevTools pendant l'initialisation.
-    // Éviter de montrer les anciennes positions ou une largeur développée.
-    positionZoomDock();
-    requestAnimationFrame(function(){positionZoomDock();requestAnimationFrame(function(){
-      positionZoomDock();finishOpacityBoot(function(){
-        // Two additional frames keep the iframe swap after final geometry.
-        requestAnimationFrame(function(){requestAnimationFrame(function(){
-          positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();
-        });});
-      });
-    });});
+    // A throttled iframe may not receive animation frames during cold startup.
+    // Preserve the usual geometry settling path, with a bounded timer fallback.
+    let settling=false,completed=false,finishTimer=0;
+    function reveal(){if(completed)return;completed=true;clearTimeout(finishTimer);positionZoomDock();vwbReadyForReveal=true;keepVwbAlive();}
+    function settle(){if(settling)return;settling=true;clearTimeout(settleTimer);positionZoomDock();finishOpacityBoot(function(){finishTimer=setTimeout(reveal,500);requestAnimationFrame(function(){requestAnimationFrame(reveal);});});}
+    const settleTimer=setTimeout(settle,750);
+    positionZoomDock();requestAnimationFrame(function(){if(settling)return;positionZoomDock();requestAnimationFrame(settle);});
   },50);
   if(!NATIVE_DM)startPreviewLiveUpdates();
   // V0.7.9 : veille d'intégrité. Un script utilisateur peut remplacer body ou html ;

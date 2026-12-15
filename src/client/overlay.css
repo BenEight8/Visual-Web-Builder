@@ -2615,3 +2615,6 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 /* Keep the hit box aligned with the highlighted family row. */
 #__vwb_children_panel .vwb-sibling-branch{cursor:pointer!important;}
 #__vwb_children_panel .vwb-sibling-branch>.vwb-family-trim-item{align-self:stretch!important;min-width:0!important;width:100%!important;}
+
+/* PRE-DEV.13: actual selection is distinct from pointer/keyboard highlight. */
+#__vwb_dom_search_panel #__vwb_dom_search_results button.vwb-dom-current:not(.active):not(:hover){background:#202d3d!important;border-color:#405570!important;box-shadow:none!important;}

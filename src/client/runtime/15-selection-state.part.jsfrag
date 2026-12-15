@@ -144,13 +144,10 @@
   }
   function domSearchLabel(el){
     if(NATIVE_DM&&nativeTreeMeta.has(el))return nativeTreeMeta.get(el).label;
-    let label=el.tagName.toLowerCase();
-    if(el.hasAttribute('data-vwb-html-text'))return 'texte HTML';
-    if(el.hasAttribute('data-vwb-php-text'))return label+(el.getAttribute('data-vwb-php-text')==='literal'?' · echo':' · texte PHP');
-    if(el.id)label+='#'+el.id;
-    const classes=Array.from(el.classList||[]).filter(function(cls){return !cls.startsWith('__vwb_');});
-    if(classes.length)label+='.'+classes.slice(0,3).join('.');
-    return label;
+    return displayNodeName(el);
+  }
+  function domResultIsSelected(el){
+    return NATIVE_DM?!!nativeState?.family?.some(item=>item.current&&item.id===nativeTreeMeta.get(el)?.id):selectionTargets().includes(el);
   }
   function domSearchScore(el,terms){
     const meta=NATIVE_DM?nativeTreeMeta.get(el):null;
@@ -194,9 +191,10 @@
     if(centerTarget){
       const geometry=previewGeometry(el);beginNavigationPreviewScroll('dom',geometry?geometry.visual:el);centerNavigationTarget(el);
     }
+    if(domResultIsSelected(el)){hidePreviewBox();return;}
     positionPreviewBox(el);
     requestAnimationFrame(function(){
-      if(domSearchPanel.classList.contains('open')&&domSearchMatches[domSearchActiveIndex]===el)positionPreviewBox(el);
+      if(domSearchPanel.classList.contains('open')&&domSearchMatches[domSearchActiveIndex]===el&&!domResultIsSelected(el))positionPreviewBox(el);
     });
   }
   const domTreeRowElements=new WeakMap();
@@ -221,6 +219,7 @@
         toggle.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();toggleDomTreeBranch(el,true);});row.appendChild(toggle);
       }else{const spacer=document.createElement('span');spacer.className='vwb-dom-tree-spacer';row.appendChild(spacer);}
       const btn=document.createElement('button');btn.type='button';btn.setAttribute('role','option');
+      btn.classList.toggle('vwb-dom-current',domResultIsSelected(el));if(domResultIsSelected(el))btn.setAttribute('aria-current','true');
       if((domTreeQuery||domVisibilityFilter!=='all')&&!domTreeMatched.has(el))btn.classList.add('vwb-dom-tree-context');
       btn.id='__vwb_dom_result_'+domSearchShown+'_'+frag.childElementCount;
       const path=document.createElement('span');path.className='path';path.textContent=domSearchLabel(el).slice(0,300);

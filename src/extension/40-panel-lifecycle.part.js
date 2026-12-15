@@ -1050,11 +1050,13 @@ body{display:block!important;min-width:0!important;max-width:none!important}
   // de reload Chromium de l'iframe qui laisse le runtime d'inspection absent.
   let autoRecoveryAttempts=0;
   function recoveryNeeded(){
-    return !javascriptDialogOpen&&Date.now()-navigatingAt>=3200&&(!readyAt||Date.now()-readyAt>5300);
+    if(javascriptDialogOpen||document.hidden||!previewHostVisible)return false;
+    const now=Date.now();
+    return readyAt?now-navigatingAt>=3200&&now-readyAt>5300:now-navigatingAt>=15000;
   }
   function recoverIfUnresponsive(){
     if(!recoveryNeeded())return;
-    if(!pendingFrame&&autoRecoveryAttempts<1&&Date.now()-navigatingAt>5500){
+    if(!pendingFrame&&autoRecoveryAttempts<1&&Date.now()-navigatingAt>(readyAt?5500:15000)){
       autoRecoveryAttempts++;
       const retry=new URL(reloadTarget()||initialUrl,initialUrl);
       retry.searchParams.set('__vwb_retry',String(Date.now()));
