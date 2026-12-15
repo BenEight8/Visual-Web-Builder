@@ -1,0 +1,46 @@
+name: VWB PRE-DEV.13 - focused hover fix VSIX
+on:
+  push:
+    branches: [feature/vwb-116-pre-dev13-hover-fix]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact PRE-DEV bundle
+        run: |
+          node - <<'JS'
+          const fs=require('node:fs'),crypto=require('node:crypto'),p='tools/parts.json',m=JSON.parse(fs.readFileSync(p,'utf8'));
+          m.baselineSha256=crypto.createHash('sha256').update(m.parts.map(p=>fs.readFileSync(p,'utf8')).join('')).digest('hex');
+          fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n');
+          JS
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          node tools/generate-stable-test-runtime.js
+          node -e "require('node:assert/strict').equal(require('./src/extension/update-manager').channelFor(require('./package.json').version),null)"
+      - name: Package manual-install VSIX (no release)
+        run: |
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-pre-dev.13.vsix"
+          unzip -tq "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.6-pre-dev.13.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-1.1.6-pre-dev.13
+          path: ${{ runner.temp }}/vwb/*.vsix
+          if-no-files-found: error
+      - name: Reproduce DEV.12 and verify targeted Chromium fix
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" abc1b2847608e4af41917f46eba0742e4422eb99
+          (cd "$RUNNER_TEMP/base" && node tools/generate-stable-test-runtime.js)
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install playwright
+          "$RUNNER_TEMP/pw/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-opacity-hit-smoke.py "$RUNNER_TEMP/base/tests/stable_runtime.generated.js" --baseline
+          "$RUNNER_TEMP/pw/bin/python" tests/v116-pre-dev13-opacity-hit-smoke.py

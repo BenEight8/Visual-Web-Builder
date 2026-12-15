@@ -2475,3 +2475,6 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 /* Read-mode hyperlink destination hint; never captures page input. */
 #__vwb_link_hover_tip{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;box-sizing:border-box!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;padding:6px 9px!important;border:1px solid #60728b!important;border-radius:6px!important;background:#202936!important;color:#e8f1ff!important;font:12px/1.35 system-ui,sans-serif!important;box-shadow:0 4px 12px #0004!important;visibility:hidden!important;opacity:0!important;transition:opacity .12s ease!important;}
 #__vwb_link_hover_tip.show{visibility:visible!important;opacity:1!important;}
+
+/* PRE-DEV.13: never hit-test children of a closed opacity popup. */
+#__vwb_opacity_panel:not(.open),#__vwb_opacity_panel:not(.open) *{pointer-events:none!important;}
