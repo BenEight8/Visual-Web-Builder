@@ -105,19 +105,26 @@
     const fits=r=>r&&r.width>=minimum-.5&&r.left>=0&&r.top>=0&&r.left+r.width<=vw+.5&&r.top+r.height<=vh+.5&&!obstacles.some(b=>dockRectsIntersect(r,b,DOCK_LAYOUT_GAP));
     if(slot==='bottom'){const r=dockDefaultRects.get(d);return fits(r)?{...r,slot}:null;}
     const alignment=slot.split('-')[1],row=slot.split('-')[0];
-    const y=row==='top'?margin:row==='middle'?Math.round((vh-h)/2):row==='bottom'?vh-h-margin:panel?Math.round(panel.top-h-DOCK_LAYOUT_GAP):vh-h-64;
-    if(y<margin||y+h>vh-margin+.5)return null;
+    const idealY=row==='top'?margin:row==='middle'?Math.round((vh-h)/2):row==='bottom'?vh-h-margin:panel?Math.floor(panel.top-h-DOCK_LAYOUT_GAP):vh-h-64;
     let low=margin,high=vw-margin;
     if(row==='panel'&&panel){low=Math.max(low,panel.left);high=Math.min(high,panel.right);}
     const preferred=alignment==='left'?low:alignment==='right'?high:(low+high)/2;
-    let intervals=[[low,high]];
-    for(const b of obstacles){if(y+h+DOCK_LAYOUT_GAP<=b.top||y>=b.top+b.height+DOCK_LAYOUT_GAP)continue;
-      const a=b.left-DOCK_LAYOUT_GAP,z=b.left+b.width+DOCK_LAYOUT_GAP;
-      intervals=intervals.flatMap(([l,r])=>z<=l||a>=r?[[l,r]]:[[l,Math.min(r,a)],[Math.max(l,z),r]].filter(([x,y])=>y>x));
+    // A lateral anchor is a side lane, not one exact pixel row. If a
+    // panel or header covers the middle, slide along the same edge to
+    // the nearest legal row without changing the saved preference.
+    const rows=[idealY];
+    if(row==='middle')for(const b of obstacles)rows.push(Math.floor(b.top-h-DOCK_LAYOUT_GAP),Math.ceil(b.top+b.height+DOCK_LAYOUT_GAP));
+    const candidates=[];
+    for(const y of [...new Set(rows)].filter(y=>y>=margin&&y+h<=vh-margin+.5)){
+      let intervals=[[low,high]];
+      for(const b of obstacles){if(y+h+DOCK_LAYOUT_GAP<=b.top||y>=b.top+b.height+DOCK_LAYOUT_GAP)continue;
+        const a=b.left-DOCK_LAYOUT_GAP,z=b.left+b.width+DOCK_LAYOUT_GAP;
+        intervals=intervals.flatMap(([l,r])=>z<=l||a>=r?[[l,r]]:[[l,Math.min(r,a)],[Math.max(l,z),r]].filter(([x,y])=>y>x));
+      }
+      for(const [l,r] of intervals){const width=Math.min(wanted,Math.floor(r-l));const left=alignment==='left'?l:alignment==='right'?r-width:Math.max(l,Math.min(r-width,preferred-width/2));const anchor=alignment==='left'?left:alignment==='right'?left+width:left+width/2;const candidate={left,top:y,width,height:h,slot,shift:Math.abs(anchor-preferred),verticalShift:Math.abs(y-idealY)};
+        if(candidate.shift<=24&&fits(candidate))candidates.push(candidate);}
     }
-    const candidates=intervals.map(([l,r])=>{const width=Math.min(wanted,Math.floor(r-l));const left=alignment==='left'?l:alignment==='right'?r-width:Math.max(l,Math.min(r-width,preferred-width/2));const anchor=alignment==='left'?left:alignment==='right'?left+width:left+width/2;return {left,top:y,width,height:h,slot,shift:Math.abs(anchor-preferred)};}).filter(fits).sort((a,b)=>a.shift-b.shift||b.width-a.width);
-    // A lane on the opposite side isn't the requested anchor: reject it.
-    return candidates.find(r=>r.shift<=24)||null;
+    return candidates.sort((a,b)=>a.verticalShift-b.verticalShift||a.shift-b.shift||b.width-a.width)[0]||null;
   }
   function dockSlotRect(d,slot){return dockCandidate(d,slot,[dockOtherRect(d)])||dockCandidate(d,slot,[],true)||(slot==='bottom'?dockDefaultRects.get(d):null);}
   function dockSwapPlan(d,slot){

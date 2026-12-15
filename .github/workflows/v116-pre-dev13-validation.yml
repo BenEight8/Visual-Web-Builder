@@ -52,6 +52,7 @@ jobs:
           if [ ! -x /usr/bin/chromium ]; then
             sudo ln -s "$("$RUNNER_TEMP/vwb-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" /usr/bin/chromium
           fi
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev13-docks-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev5-favorites-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev6-favorites-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev7-php-diagnostic-smoke.py
@@ -62,7 +63,6 @@ jobs:
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev9-css-preview-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev10-zoom-tip-smoke.py
           "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev12-read-mode-smoke.py
-          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev13-docks-smoke.py
       - name: Commit only the verified generated files
         run: |
           git config user.name "github-actions[bot]"
