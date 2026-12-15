@@ -13493,7 +13493,6 @@ function clientScript(config = {}) {
     crumbMenu.style.display='flex';positionCrumbMenu(x,y);
   }
   function positionCrumbMenu(x,y){const r=crumbMenu.getBoundingClientRect();crumbMenu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x))+'px';crumbMenu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y))+'px';}
-  window.addEventListener('resize',()=>{if(STATE.crumbTarget)positionCrumbMenu(parseFloat(crumbMenu.style.left)||8,parseFloat(crumbMenu.style.top)||8);});
   document.addEventListener('pointerdown',function(e){if(crumbMenu.style.display!=='none'&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();if(childExplorer.classList.contains('open')&&!vwbEventInside(e,childExplorer)&&!vwbEventInside(e,root.querySelector('#__vwb_child_toggle'))&&!vwbEventInside(e,root.querySelector('.vwb-family-more'))&&!vwbEventInside(e,root.querySelector('.vwb-family-chain'))&&!vwbEventInside(e,root.querySelector('.vwb-family-siblings')))hideChildExplorer();if(STATE.searchOpen&&!vwbEventInside(e,searchControl)&&!vwbEventInside(e,searchPanel))closeSearch();},true);
   // Programmatic hover scrolling must not dismiss a just-opened context menu.
   document.addEventListener('wheel',function(e){if(STATE.crumbTarget&&!vwbEventInside(e,crumbMenu))hideCrumbMenu();},{capture:true,passive:true});
@@ -13521,7 +13520,7 @@ function clientScript(config = {}) {
     if(STATE.searchOpen)placeSearchPanel();
     updateBox();
   },true);
-  addEventListener('resize',function(){hideCrumbMenu();if(childExplorer.classList.contains('open')){const anchor=familyListAnchor();if(anchor)requestAnimationFrame(function(){placeChildExplorer(anchor);});else hideChildExplorer();}clearCrumbPreview();hideSmartTooltip();if(STATE.searchOpen)placeSearchPanel();updateBox();});
+  addEventListener('resize',function(){if(STATE.crumbTarget){if(!canInspect()||!document.contains(STATE.crumbTarget))hideCrumbMenu();else positionCrumbMenu(parseFloat(crumbMenu.style.left)||8,parseFloat(crumbMenu.style.top)||8);}if(childExplorer.classList.contains('open')){const anchor=familyListAnchor();if(anchor)requestAnimationFrame(function(){placeChildExplorer(anchor);});else hideChildExplorer();}clearCrumbPreview();hideSmartTooltip();if(STATE.searchOpen)placeSearchPanel();updateBox();});
 
   const VWB_STRUCTURAL_TAGS=new Set(['body','main','section','article','aside','nav','header','footer','div','ul','ol','dl','form','fieldset']);
   const VWB_INTRINSIC_TAGS=new Set(['img','picture','video','audio','canvas','svg','iframe','input','textarea','select','button','meter','progress','hr','table']);

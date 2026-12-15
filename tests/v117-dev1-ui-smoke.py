@@ -42,7 +42,9 @@ with sync_playwright() as pw:
             assert title.evaluate("e=>getComputedStyle(e).overflowY")=='auto'
             for size in ({'width':1500,'height':1000},{'width':800,'height':550}):
                 page.set_viewport_size(size);page.wait_for_timeout(200)
+                assert menu.is_visible(), ('menu closed unexpectedly after resize',size,errors)
                 bounds=menu.bounding_box()
+                assert bounds is not None, size
                 assert bounds['x']>=0 and bounds['y']>=0 and bounds['x']+bounds['width']<=size['width'] and bounds['y']+bounds['height']<=size['height'],bounds
                 assert bounds['width']<=320
                 assert menu.get_by_role('button',name='Copier le sélecteur CSS').is_visible()
@@ -51,6 +53,9 @@ with sync_playwright() as pw:
             assert menu.get_by_role('button',name='Copier le sélecteur CSS').is_visible()
             page.keyboard.press('Escape')
             assert not menu.is_visible()
+            crumb.click(button='right');menu.wait_for(state='visible')
+            page.set_viewport_size({'width':600,'height':350})
+            menu.wait_for(state='hidden')
         assert not errors,errors
         page.close()
     browser.close()
