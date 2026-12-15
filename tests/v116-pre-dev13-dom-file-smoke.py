@@ -69,10 +69,15 @@ with sync_playwright() as pw:
  page.wait_for_timeout(250)
  page.evaluate("testSelect(document.querySelector('.stress'))");page.wait_for_timeout(200)
  sibling=ui.locator('.vwb-family-siblings');sibling.wait_for(state='visible')
+ sibling.hover();page.wait_for_timeout(250)
+ assert 'Cliquer pour afficher les frères' in ui.locator('#__vwb_crumb_info').inner_text()
  sibling.click();panel.wait_for(state='visible')
  assert panel.locator('.title').inner_text()=='Éléments frères'
  assert panel.locator('.vwb-sibling-current').count()==1
  assert panel.locator('.vwb-family-trim-item').count()==50
+ for index in (1,2,3):
+  panel.locator('.vwb-family-trim-item').nth(index).hover();page.wait_for_timeout(250)
+  assert ui.locator('#__vwb_crumb_info').evaluate("e=>e.classList.contains('show')"),index
  sibling.click();assert 'open' not in (panel.get_attribute('class') or '')
  page.wait_for_timeout(250)
  sibling.click();panel.wait_for(state='visible')
