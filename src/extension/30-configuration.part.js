@@ -1,7 +1,8 @@
-const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
+const previewPreferenceKeys=new Set(['__vwb_panel_width_v1','__vwb_drawer_height','__vwb_ui_opacity_v1','__vwb_ui_opacity_profile_v1','__vwb_ui_opacity_hover_v1','__vwb_fab_pos','__vwb_panel_hidden_v1','__vwb_collapsed','__vwb_url_side_position_v1','__vwb_zoom_side_position_v1','__vwb_dock_layout_preference_v1','__vwb_url_width_v2','__vwb_url_top_width_v1','__vwb_url_dock_compact_v1','__vwb_page_zoom_v1','__vwb_page_zoom_compact_v1','__vwb_edit_mode','__vwb_php_inspect','__vwb_tab','__vwb_accent_v1','__vwb_radius_v1']);
 function preferenceValue(key,value){
   if(typeof value!=='string'||value.length>120)return false;
   if(key==='__vwb_accent_v1')return ['blue','violet','green','orange','pink','neutral'].includes(value);
+  if(key==='__vwb_dock_layout_preference_v1')return ['1','2','3'].includes(value);
   if(key==='__vwb_radius_v1')return ['6','10','14','20'].includes(value);
   if(key==='__vwb_tab')return ['Essentiel','Position','Espacement','Flex','Grid','Texte','Fond','Effets','Bordure','Transform','Listes/Table','Interaction','HTML','Avancé','Modifs','Favoris'].includes(value);
   if(key.endsWith('_position_v1'))return ['bottom','top','top-left','top-right'].includes(value);

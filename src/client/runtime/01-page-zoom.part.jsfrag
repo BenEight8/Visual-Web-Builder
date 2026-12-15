@@ -28,6 +28,36 @@
   let urlTopPreferredWidth=normalizeUrlWidth(zoomStored('__vwb_url_top_width_v1',String(urlPreferredWidth)));
   let dockSafetyCompact=false,dockSafetyInitialized=false,dockStacked=false,dockSide=false,dockLayoutInitialized=false;
   let urlTopAvailable=DOCK_URL_FULL_WIDTH,urlBottomAvailable=DOCK_URL_FULL_WIDTH;
+  // Preserve the actual lower layout at the first user-initiated toggle.
+  // 1 = side lanes, 2 = stacked above VWB, 3 = single row above VWB.
+  const DOCK_PLACEMENT_KEY='__vwb_dock_layout_preference_v1';
+  let dockPlacementPreference=zoomStored(DOCK_PLACEMENT_KEY,'');
+  if(!['1','2','3'].includes(dockPlacementPreference))dockPlacementPreference='';
+  function rememberDockPlacement(){
+    if(dockPlacementPreference||!dockLayoutInitialized||dockSafetyCompact||![urlDock,zoomDock].some(d=>dockVertical.get(d)==='bottom'))return;
+    dockPlacementPreference=dockSide?'1':dockStacked?'2':'3';
+    try{localStorage.setItem(DOCK_PLACEMENT_KEY,dockPlacementPreference);}catch(_){}
+  }
+  function keepPreferredDockPlacement(decision,left,right,viewport){
+    if(!dockPlacementPreference)return decision;
+    const urlBottom=dockVertical.get(urlDock)==='bottom',zoomBottom=dockVertical.get(zoomDock)==='bottom';
+    if(!urlBottom&&!zoomBottom)return decision;
+    const u=urlCompact?DOCK_URL_COMPACT_WIDTH:DOCK_URL_MIN_WIDTH,z=zoomCompact?DOCK_ZOOM_COMPACT_WIDTH:DOCK_ZOOM_FULL_WIDTH;
+    // Do not change the old top-lane solver or the saved top corner.
+    // Reject a preferred layout if the actual controls cannot fit safely.
+    if(!urlBottom&&viewport-24<(urlCompact?DOCK_URL_COMPACT_WIDTH:230)||!zoomBottom&&viewport-24<z)return decision;
+    const usable=decision.usable;
+    if(dockPlacementPreference==='1'&&(!urlBottom||left>=u+24)&&(!zoomBottom||right>=z+24))
+      return {...decision,side:true,stacked:false,safety:false,zoomWidth:z,urlWidth:u};
+    if(dockPlacementPreference==='2'&&usable>=Math.max(u,z))
+      return {...decision,side:false,stacked:true,safety:false,zoomWidth:z,urlWidth:u};
+    if(dockPlacementPreference==='3'&&usable>=u+z+DOCK_LAYOUT_GAP)
+      return {...decision,side:false,stacked:false,safety:false,zoomWidth:z,urlWidth:u};
+    // Keep the preference through a real space shortage. The existing
+    // responsive fallback is temporary; the original lane returns when safe.
+    return decision;
+  }
+
   function independentUrlTop(){return dockVertical.get(urlDock)!=='bottom';}
   function syncUrlPreferredWidth(){const width=(independentUrlTop()?urlTopPreferredWidth:urlPreferredWidth)+'px';if(urlDock.style.getPropertyValue('--vwb-url-preferred')!==width)urlDock.style.setProperty('--vwb-url-preferred',width);}
   function setUrlPreferredWidth(value){const top=independentUrlTop(),width=normalizeUrlWidth(value);if(top)urlTopPreferredWidth=width;else urlPreferredWidth=width;syncUrlPreferredWidth();try{localStorage.setItem(top?'__vwb_url_top_width_v1':'__vwb_url_width_v2',String(width));}catch(_){}}
@@ -58,6 +88,11 @@
     fadeDockGrip(d);saveDockVertical(d,slot);return other;
   }
   function urlRightAnchored(){return dockVertical.get(urlDock)==='top-right'||(!independentUrlTop()&&dockStacked);}
+  function syncDockCollapseArrows(){
+    const u=urlDock.querySelector('[data-url="compact"]'),z=zoomDock.querySelector('[data-zoom="compact"]');
+    const uc=urlRightAnchored()?'›':'‹',zc=dockVertical.get(zoomDock)==='top-left'?'‹':'›';
+    if(u.textContent!==uc)u.textContent=uc;if(z.textContent!==zc)z.textContent=zc;
+  }
   let dmHeaderZone=null,dmPanelZone=null,dmHeaderMotionPending=false;
   // DEV.11: use the same lane solver for the live layout and a prospective
   // permutation. The URL keeps its preferred width; Zoom gets its own actual
@@ -597,7 +632,7 @@
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();submitAddress(addressSuggestionIndex>=0?addressSuggestionItems[addressSuggestionIndex].url:urlInput.value);return;}
     if(!addressSuggestions.hidden&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();e.stopPropagation();addressSuggestionIndex=addressSuggestionIndex<0?(e.key==='ArrowDown'?0:addressSuggestionItems.length-1):(addressSuggestionIndex+(e.key==='ArrowDown'?1:-1)+addressSuggestionItems.length)%addressSuggestionItems.length;Array.from(addressSuggestions.children).forEach((el,i)=>el.setAttribute('aria-selected',String(i===addressSuggestionIndex)));urlInput.setAttribute('aria-activedescendant','__vwb_address_option_'+addressSuggestionIndex);}
   });
-  document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='l'&&!STATE.textEditing&&!STATE.hidden&&!vwbKeyboardModalOpen()){e.preventDefault();e.stopImmediatePropagation();if(effectiveUrlCompact()&&!dockSafetyCompact){urlCompact=false;syncAddressBar();followZoomDock(330);}startAddressEdit();}},true);
+  document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='l'&&!STATE.textEditing&&!STATE.hidden&&!vwbKeyboardModalOpen()){e.preventDefault();e.stopImmediatePropagation();if(effectiveUrlCompact()&&!dockSafetyCompact){rememberDockPlacement();urlCompact=false;syncAddressBar();followZoomDock(330);}startAddressEdit();}},true);
 
   function currentPreviewAddress(){
     if(NATIVE_DM)return nativeState?.address||'Connexion à l’aperçu…';
@@ -627,7 +662,7 @@
     e.preventDefault();e.stopPropagation();
     if(btn.dataset.url==='compact'||btn.dataset.url==='expand'){
       if(btn.dataset.url==='expand'&&dockSafetyCompact){flashDockSafetyDenied(btn);return;}
-      clearResponsiveDockSnap();if(urlEditing)endAddressEdit();urlCompact=btn.dataset.url==='compact';
+      rememberDockPlacement();clearResponsiveDockSnap();if(urlEditing)endAddressEdit();urlCompact=btn.dataset.url==='compact';
       hideVwbDockTip();
       // Préserver la position du tooltip de l'ANCIEN bouton avant que
       // display:none et la largeur animée ne changent sa géométrie.
@@ -674,7 +709,8 @@
   // et une hystérésis pour éviter les changements en boucle.
   function updateDockResponsiveState(left,right,animateAutomatic=false){
     const viewport=Math.max(1,Math.min(innerWidth,document.documentElement.clientWidth||innerWidth));
-    const decision=(${vwbDockLayoutDecision.toString()})(viewport,left,right,zoomCompact,urlCompact,dockSafetyCompact,dockStacked,dockSide,dockLayoutInitialized);
+    const responsive=(${vwbDockLayoutDecision.toString()})(viewport,left,right,zoomCompact,urlCompact,dockSafetyCompact,dockStacked,dockSide,dockLayoutInitialized);
+    const decision=keepPreferredDockPlacement(responsive,left,right,viewport);
     const {usable,side:nextSide,safety:nextSafety}=decision;
     const layoutResized=dockMeasuredViewport>=0&&(
       Math.abs(dockMeasuredViewport-viewport)>.5||Math.abs(dockMeasuredUsable-usable)>.5);
@@ -694,7 +730,7 @@
     const {zoomWidth,stacked:nextStacked}=decision;
     const changedPlacement=dockLayoutInitialized&&(dockStacked!==nextStacked||dockSide!==nextSide);
     const safetyChanged=dockLayoutInitialized&&(zoomDock.classList.contains('__vwb_safety_enter')||zoomDock.classList.contains('__vwb_safety_exit'));
-    dockStacked=nextStacked;dockSide=nextSide;
+    dockStacked=nextStacked;dockSide=nextSide;syncDockCollapseArrows();
     if(urlDrag&&urlDrag.top!==independentUrlTop())endUrlDrag();
     dockLayoutInitialized=true;
     // No blanket snap on layout changes: it suppressed the actual motion.
@@ -1239,7 +1275,7 @@
     // Pin the tooltip BEFORE zoom-induced layout/scroll changes. A synthetic
     // pointerout caused by reflow must not make the tooltip fade out.
     if(btn.dataset.zoom==='expand'&&dockSafetyCompact){flashDockSafetyDenied(btn);return;}
-    if(isDockToggle)clearResponsiveDockSnap();
+    if(isDockToggle){rememberDockPlacement();clearResponsiveDockSnap();}
     const retainedTip=(isDockToggle||(btn.matches(':hover')&&(btn!==zoomResetButton||(actionTipTarget===btn&&actionTooltip.classList.contains('show')))))?prepareDockToggleTooltip(btn):null;
     if(!isDockToggle&&retainedTip)pinDockToggleTooltip(zoomDock,btn,retainedTip);
     switch(btn.dataset.zoom){
