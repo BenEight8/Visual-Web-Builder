@@ -1,0 +1,71 @@
+name: VWB 1.1.7 DEV.1 - Validate and publish
+on:
+  push:
+    branches: [feature/vwb-117-dev1]
+    paths: ['.github/workflows/v117-dev1-release.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify exact DEV.1
+        run: |
+          test "$(node -p "require('./package.json').version")" = '1.1.7-dev.1'
+          node tools/build.js
+          node --check dist/extension.bundle.js
+          git diff --exit-code -- dist/extension.bundle.js tools/parts.json
+          if ! command -v php >/dev/null; then sudo apt-get update && sudo apt-get install -y php-cli; fi
+          node --test --test-timeout=90000 tests/*.test.js
+      - name: Chromium regressions for all three requested fixes
+        run: |
+          node tools/generate-stable-test-runtime.js
+          python3 -m venv "$RUNNER_TEMP/vwb-browser"
+          "$RUNNER_TEMP/vwb-browser/bin/pip" install playwright
+          "$RUNNER_TEMP/vwb-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-pre-dev9-css-preview-smoke.py
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v117-dev1-ui-smoke.py
+          node tools/generate-stable-test-runtime.js
+          "$RUNNER_TEMP/vwb-browser/bin/python" tests/v116-dev12-read-mode-smoke.py
+      - name: Package and verify DEV VSIX
+        run: |
+          node - <<'JS'
+          const a=require('node:assert/strict'),{selectRelease,selectPublicTransition,channelFor}=require('./src/extension/update-manager');
+          a.equal(channelFor('1.1.7-dev.1'),'dev');
+          const dev={tag_name:'v1.1.7-dev.1',draft:false,prerelease:true,assets:[{id:1,name:'visual-web-builder-dev-1.1.7-dev.1.vsix',size:100,state:'uploaded',digest:'sha256:'+'a'.repeat(64)}]};
+          a.equal(selectRelease([dev],'1.1.6-dev.13').version,'1.1.7-dev.1');
+          a.equal(selectRelease([dev],'1.1.6'),null);
+          JS
+          mkdir -p "$RUNNER_TEMP/vwb"
+          npx --yes @vscode/vsce@3.6.0 package --no-dependencies --allow-missing-repository --skip-license --out "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.7-dev.1.vsix"
+          python3 - <<'PY'
+          import json,os,zipfile
+          f=os.path.join(os.environ['RUNNER_TEMP'],'vwb','visual-web-builder-dev-1.1.7-dev.1.vsix')
+          with zipfile.ZipFile(f) as z:
+              p=json.loads(z.read('extension/package.json'))
+              assert p['version']=='1.1.7-dev.1' and p['publisher']+'.'+p['name']=='local-ben.visual-web-builder-dev'
+              for p in ('src/server/css-preview.js','src/client/overlay.css','dist/extension.bundle.js'):
+                  assert z.read('extension/'+p)==open(p,'rb').read()
+              assert z.testzip() is None
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vwb-117-dev1
+          path: ${{ runner.temp }}/vwb/visual-web-builder-dev-1.1.7-dev.1.vsix
+          if-no-files-found: error
+      - name: Publish DEV prerelease only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git ls-remote origin refs/heads/feature/vwb-117-dev1 | cut -f1)" = "$GITHUB_SHA"
+          if gh release view v1.1.7-dev.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create v1.1.7-dev.1 "$RUNNER_TEMP/vwb/visual-web-builder-dev-1.1.7-dev.1.vsix" --target "$GITHUB_SHA" --prerelease --latest=false --title "VWB 1.1.7-dev.1" --notes-file docs/release-notes/VWB-1.1.7-dev.1-NOTES.md

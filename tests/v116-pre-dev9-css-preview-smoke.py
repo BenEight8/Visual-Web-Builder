@@ -80,6 +80,12 @@ try:
   assert page.evaluate("cssNav.some(x=>x.fileId&&x.line===2)")
   page.mouse.click(10,10);page.wait_for_timeout(250)
   assert chip.get_attribute('aria-expanded')=='false'
+  zero=rule('.badge::before').locator('.css-usage-trigger')
+  assert zero.inner_text()=='0 ×'
+  zero.hover();page.wait_for_timeout(220)
+  assert rule('.badge::before').locator('.css-usage-token').inner_text()=='.badge'
+  assert rule('.badge::before').locator('.css-usage-empty').is_visible()
+  page.mouse.move(10,10)
   # Chromium canonicalizes the explicit universal pseudo-elements and nth formula.
   assert grid.locator('article').nth(8).locator('.css-preview-source').inner_text()=='Ligne 10'
   assert grid.locator('article').nth(9).locator('.css-preview-source').inner_text()=='Ligne 11'
