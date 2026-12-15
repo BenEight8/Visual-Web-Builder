@@ -2354,7 +2354,7 @@ html.__vwb_menu_grabbing body *{cursor:grabbing!important}
 .vwb-family-hidden-reason{display:inline-flex!important;align-items:center!important;gap:5px!important;color:#b7a5c9!important;flex:none!important;line-height:1!important;pointer-events:none!important}
 .vwb-family-hidden-reason svg{width:13px!important;height:13px!important;flex:none!important}
 #__vwb_crumb_info .vwb-family-hidden-reason.with-text{display:flex!important;white-space:normal!important;margin-top:5px!important;line-height:1.35!important}
-#__vwb_children_panel .__vwb_child_row:has(>.vwb-family-hidden-reason){grid-template-columns:26px minmax(0,1fr) auto auto!important}
+#__vwb_children_panel .__vwb_child_row .label > .vwb-family-hidden-reason{margin-left:5px!important;vertical-align:middle!important;}
 
 /* DEV.5: favorites are independent of CSS applicability. Dim only the
    actual CSS controls, never the favorite star or ordering tools. */

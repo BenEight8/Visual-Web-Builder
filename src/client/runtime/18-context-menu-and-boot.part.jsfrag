@@ -840,7 +840,7 @@
       if(a.action==='preview-clear'){restoreNavigationPreviewScroll('dm-native');hidePreviewBox();return;}
       if(a.action==='preview-node'||a.action==='select-node'){
         const el=dmValidNode(a.target);if(!el)return;
-        if(a.action==='preview-node'){restoreNavigationPreviewScroll('dm-native');if(domVisibilityReason(el)){hidePreviewBox();return;}const geometry=previewGeometry(el);beginNavigationPreviewScroll('dm-native',geometry?geometry.visual:el);centerNavigationTarget(el);positionPreviewBox(el);return;}
+        if(a.action==='preview-node'){const geometry=previewGeometry(el),target=geometry?geometry.visual:el;const same=navigationPreviewScroll?.owner==='dm-native'&&navigationPreviewScroll.target===target;if(!same)restoreNavigationPreviewScroll('dm-native');if(domVisibilityReason(el)){hidePreviewBox();return;}beginNavigationPreviewScroll('dm-native',target);if(!same)centerNavigationTarget(el);if(el===STATE.selected)hidePreviewBox();else positionPreviewBox(el);return;}
         if(!canInspect())return; // Lecture : aucune validation, même si une action tardive arrive du DM.
         const hidden=!!domVisibilityReason(el);if(hidden)restoreNavigationPreviewScroll('dm-native');else commitNavigationPreviewScroll('dm-native');hidePreviewBox();select(el,{additive:a.additive===true,toggle:a.additive===true});if(!hidden)centerNavigationTarget(el);dmSnapshot();return;
       }
