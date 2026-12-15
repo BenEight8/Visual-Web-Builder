@@ -2588,5 +2588,11 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 
 /* PRE-DEV.13: keep family popup geometry and tooltip text stationary while fading. */
 #__vwb_children_panel[data-family-trim]{transform:none!important;transition:opacity .18s ease,visibility .18s ease!important;}
-#__vwb_crumb_info,#__vwb_crumb_info.show{transform:none!important;transition:opacity .17s ease,visibility .19s ease!important;}
+/* Original family tooltip entrance/exit transform retained. */
 @media(prefers-reduced-motion:reduce){#__vwb_children_panel[data-family-trim],#__vwb_crumb_info,#__vwb_crumb_info.show{transition:none!important;}}
+
+/* Family lists follow the native child explorer visual rhythm. */
+#__vwb_children_panel .vwb-family-trim-item{gap:7px!important;min-height:31px!important;border:1px solid transparent!important;border-radius:6px!important;background:transparent!important;margin-bottom:0!important;padding:5px 8px 5px 36px!important;}
+#__vwb_children_panel .vwb-family-trim-item:hover{background:#263547!important;border-color:#536d8c!important;}
+#__vwb_children_panel .vwb-family-trim-item.vwb-sibling-current{background:#263a54!important;border-color:#58749a!important;}
+#__vwb_children_panel .vwb-family-trim-item .vwb-trim-label{font:600 12px/1.35 ui-monospace,Menlo,monospace!important;}

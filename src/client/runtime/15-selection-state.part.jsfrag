@@ -396,7 +396,16 @@
   domSearchResults.addEventListener('scroll',function(){if(domSearchResults.scrollTop+domSearchResults.clientHeight>=domSearchResults.scrollHeight-75&&domSearchShown<domSearchMatches.length)appendDomSearchResults();},{passive:true});
   domSearchButton.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();showDomSearch();});
   domSearchInput.addEventListener('input',()=>{++domScanGeneration;clearTimeout(domSearchDelay);domSearchDelay=setTimeout(renderDomSearch,90);});
-  new MutationObserver(()=>{if(!domSearchPanel.classList.contains('open')){++domScanGeneration;clearTimeout(domSearchDelay);domAllVisible=[];domSearchMatches=[];domTreeRoots=[];domTreeChildren.clear();domTreeDepth.clear();domTreeMatched.clear();domVisibilityAncestors=new WeakMap();domSearchShown=0;domSearchActiveIndex=-1;domSearchResults.replaceChildren();domPager.hidden=true;}}).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
+  let domCloseCleanupTimer=0;
+  new MutationObserver(()=>{
+    clearTimeout(domCloseCleanupTimer);
+    if(domSearchPanel.classList.contains('open'))return;
+    ++domScanGeneration;clearTimeout(domSearchDelay);
+    domCloseCleanupTimer=setTimeout(()=>{
+      if(domSearchPanel.classList.contains('open'))return;
+      domAllVisible=[];domSearchMatches=[];domTreeRoots=[];domTreeChildren.clear();domTreeDepth.clear();domTreeMatched.clear();domVisibilityAncestors=new WeakMap();domSearchShown=0;domSearchActiveIndex=-1;domSearchResults.replaceChildren();domPager.hidden=true;
+    },220);
+  }).observe(domSearchPanel,{attributes:true,attributeFilter:['class']});
   // Capture clavier au niveau du document : même si l'ouverture animée
   // empêche temporairement input.focus(), la sélection reste opérationnelle.
   document.addEventListener('keydown',function(e){

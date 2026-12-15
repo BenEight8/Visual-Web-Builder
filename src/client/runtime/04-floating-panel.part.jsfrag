@@ -579,6 +579,7 @@
     actionTooltip.classList.add('__vwb_reload_tip_restoring','show');publishReloadTip();requestAnimationFrame(()=>requestAnimationFrame(()=>actionTooltip.classList.remove('__vwb_reload_tip_restoring')));
   });
   function actionTipText(target){
+    if(target===opacityToggle)return opacitySummaryText();
     if(target===resizeHandle)return resizeTipText();
     // La barre URL et la barre zoom utilisent la même source de texte dynamique,
     // mais une seule infobulle et une seule animation avec le panneau VWB.

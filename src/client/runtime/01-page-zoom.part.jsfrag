@@ -1565,13 +1565,19 @@
   const opacityTargetSlide=opacityPanel.querySelector('.vwb-opacity-target-slide');
   const opacityModeGroup=opacityPanel.querySelector('.vwb-opacity-mode');
   let opacityTargetOrder='';
-  function syncOpacityTargetOrder(){
+  function opacityInterfaceOrder(){
     const u=dockVertical.get(urlDock),z=dockVertical.get(zoomDock);
-    // A dock still attached below keeps its usual side: URL left, Zoom right.
-    // The upper corners determine order only when BOTH docks are above.
-    // VWB always stays in the middle.
     const left=u==='top-right'&&z==='top-left'?'zoom':'url';
-    const order=[left,'panel',left==='url'?'zoom':'url'];
+    return [left,'panel',left==='url'?'zoom':'url'];
+  }
+  function opacitySummaryText(){
+    if(opacityProfile.mode==='common')return 'Opacité des interfaces : '+opacityProfile.common+' %';
+    const names={panel:'VWB',url:'URL',zoom:'Zoom'};
+    return 'Opacité · '+opacityInterfaceOrder().map(key=>names[key]+' '+opacityProfile[key]+' %').join(' · ');
+  }
+  function syncOpacityTargetOrder(){
+    const order=opacityInterfaceOrder();
+    opacityToggle.setAttribute('title',opacitySummaryText());
     if(opacityTargetOrder===order.join(','))return;
     opacityTargetOrder=order.join(',');
     for(const key of order)opacityTargetGroup.appendChild(opacityTargetButtons.find(b=>b.dataset.opacityTarget===key));
@@ -1942,7 +1948,7 @@
     // to the newly selected opacity; never skip the new animation.
     if(contextSwitch&&opacityDisplayReady)resetOpacityDisplay(opacityDisplayValue);
     animateOpacityValue(uiOpacityPercent);
-    opacityToggle.setAttribute('title',opacityProfile.mode==='common'?'Opacité des interfaces : '+opacityProfile.common+' %':'Opacité · VWB '+opacityProfile.panel+' % · URL '+opacityProfile.url+' % · Zoom '+opacityProfile.zoom+' %');
+    opacityToggle.setAttribute('title',opacitySummaryText());
     opacityRange.setAttribute('aria-label','Opacité '+(opacityProfile.mode==='common'?'de toutes les interfaces':({panel:'du panneau VWB',url:'de la barre URL',zoom:'de la barre Zoom'})[opacityTarget]));
     syncOpacityControls();
     opacityMarks.forEach(function(mark){
