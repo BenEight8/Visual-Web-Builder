@@ -25,14 +25,23 @@ with sync_playwright() as pw:
     page.wait_for_timeout(250)
     assert tip.is_visible()
     def colors():
-        return page.evaluate("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot,b=s.getElementById('__vwb_brand_version'),t=s.getElementById('__vwb_version_reward_tip');return [b,t].map(e=>['background','color','border-color'].map(k=>e.style.getPropertyValue(k)))}""")
-    def hue(value):
-        import re
-        return float(re.search(r'hsl\\(([-.0-9]+)',value).group(1))
-    a,b=colors();assert a!=b and abs(hue(a[0])-hue(b[0]))<0.1,(a,b)
-    assert '30%' in b[0] and '20%' in b[0] and '36%' in b[1],b
+        # Canvas normalizes CSSOM serializations (rgb(), hsl(), etc.) to sRGB.
+        return page.evaluate("""()=>{const s=document.querySelector('vwb-isolated-root').shadowRoot,b=s.getElementById('__vwb_brand_version'),t=s.getElementById('__vwb_version_reward_tip'),ctx=document.createElement('canvas').getContext('2d');return [b,t].map(e=>['background','color','border-color'].map(k=>{ctx.fillStyle=e.style.getPropertyValue(k);return ctx.fillStyle;}))}""")
+    def hls(value):
+        import colorsys
+        assert value.startswith('#') and len(value)==7,value
+        return colorsys.rgb_to_hls(*(int(value[i:i+2],16)/255 for i in (1,3,5)))
+    def same_hue(left,right):
+        delta=abs(hls(left)[0]-hls(right)[0])
+        return min(delta,1-delta)<.02
+    a,b=colors()
+    assert a!=b and same_hue(a[0],b[0]),(a,b)
+    _,light,saturation=hls(b[0])
+    assert abs(light-.20)<.02 and abs(saturation-.30)<.04,(b,light,saturation)
+    assert hls(b[1])[1]<hls(a[1])[1] and hls(b[1])[2]<hls(a[1])[2],(a,b)
     page.wait_for_timeout(180)
-    c,d=colors();assert c!=a and d!=b and abs(hue(c[0])-hue(d[0]))<0.1,(a,c,d)
+    c,d=colors()
+    assert c!=a and d!=b and same_hue(c[0],d[0]),(a,c,d)
     assert 'Tu as trouvé' in tip.inner_text()
     assert not tip.locator('small').is_visible()
     assert page.evaluate("window.localStorage.getItem('visualWebBuilderDev.versionDiscoveries')")=='1'
