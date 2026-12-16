@@ -1720,6 +1720,11 @@
       // moving dock passes under the pointer. Never promote its opacity.
       if(panelGripActive){opacityHovered.delete(urlDock);opacityHovered.delete(zoomDock);}
     }
+    // Settings/Update Center live in the parent webview. Moving into them can
+    // blur this iframe; a confirmed open popup still belongs to the VWB panel.
+    // The existing opacityHoverEnabled switch gates the promotion in
+    // effectiveInterfaceOpacity(), exactly as for local search popups.
+    if(!document.hidden&&(settingsPopupOpen||updatePopupOpen))opacityHovered.add(root);
     syncInterfaceOpacity();
   }
   function queueOpacityOwners(){if(!opacityFrame)opacityFrame=requestAnimationFrame(refreshOpacityOwners);}

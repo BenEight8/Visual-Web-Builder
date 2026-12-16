@@ -2642,3 +2642,6 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 /* DEV.3 — restrained discovery counter, only displayed after a repeat. */
 #__vwb_version_reward_tip .vwb-version-discovery-count{display:block!important;font:400 10px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:inherit!important;opacity:.76!important;margin-top:3px!important;}
 #__vwb_version_reward_tip .vwb-version-discovery-count[hidden]{display:none!important;}
+
+/* DEV.4 — celebration tooltip: no text selection, native context menu or link dragging. */
+#__vwb_version_reward_tip,#__vwb_version_reward_tip *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-user-drag:none!important;}

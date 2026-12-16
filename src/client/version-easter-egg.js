@@ -106,6 +106,14 @@
       hideActionTooltip();badge.dataset.vwbCelebrating='1';
       const tip=document.createElement('div');tip.id='__vwb_version_reward_tip';tip.setAttribute('role','region');tip.setAttribute('aria-label','Easter egg VWB');
       const message=document.createElement('strong');message.textContent='🎉 Tu as trouvé l’easter egg !';
+      // Like the other VWB tooltips, the celebration is not selectable or draggable.
+      // Keep genuine primary clicks on the repository link and keyboard activation.
+      for(const type of ['contextmenu','selectstart','dragstart']){
+        tip.addEventListener(type,e=>{e.preventDefault();e.stopImmediatePropagation();},true);
+      }
+      for(const type of ['pointerdown','pointerup','mousedown','mouseup','auxclick']){
+        tip.addEventListener(type,e=>{if(e.button!==0){e.preventDefault();e.stopImmediatePropagation();}},true);
+      }
       const countLabel=document.createElement('small');countLabel.className='vwb-version-discovery-count';countLabel.hidden=true;
       const link=document.createElement('a');link.href=REPOSITORY_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Découvrir VWB sur GitHub ↗';
       link.addEventListener('click',function(e){
