@@ -6,7 +6,8 @@
     const REQUIRED_CLICKS=8;
     const CLICK_WINDOW_MS=3000;
     let clicks=0,idleTimer=0,rainbowTimer=0,locked=false;
-    let activeRound=[],previousRound=[],rewardTip=null;
+    let activeRound=[],previousRound=[],rewardTip=null,discoveryRequest=null;
+    const DISCOVERY_KEY='visualWebBuilderDev.versionDiscoveries';
     const REPOSITORY_URL='https://github.com/BenEight8/Visual-Web-Builder';
     badge.tabIndex=0;
     badge.setAttribute('role','button');
@@ -61,19 +62,51 @@
       badge.style.removeProperty('color');
       badge.style.removeProperty('border-color');
     }
-    function tint(bg,fg){
+    function tint(bg,fg,hue){
       badge.style.setProperty('background',bg,'important');
       badge.style.setProperty('color',fg,'important');
       badge.style.setProperty('border-color',fg,'important');
-      if(rewardTip){for(const [key,value] of [['background',bg],['color',fg],['border-color',fg]])rewardTip.style.setProperty(key,value,'important');}
+      if(rewardTip)paintReward(hue);
+    }
+    function paintReward(hue){
+      if(!rewardTip)return;
+      const fgHue=(hue+165)%360;
+      for(const [key,value] of [['background','hsl('+hue+' 30% 20%)'],['color','hsl('+fgHue+' 36% 76%)'],['border-color','hsl('+fgHue+' 28% 43%)']])rewardTip.style.setProperty(key,value,'important');
     }
     function positionRewardTip(){
       if(rewardTip?.isConnected)positionActionTooltip(badge,true,rewardTip);
     }
-    function showRewardTip(){
+    function renderDiscoveryCount(count){
+      if(!rewardTip||!Number.isSafeInteger(count)||count<1)return;
+      const title=rewardTip.querySelector('strong'),label=rewardTip.querySelector('small');
+      title.textContent=count===1?'🎉 Tu as trouvé l’easter egg !':'🎉 Tu as retrouvé l’easter egg !';
+      label.hidden=count<2;
+      label.textContent=count>=2?'Découvert '+count+' fois':'';
+      positionRewardTip();
+    }
+    function recordDiscovery(){
+      // One message per completed sequence; the extension serializes durable increments.
+      const id=Date.now().toString(36)+'-'+randomInt(2147483647).toString(36)+'-'+randomInt(2147483647).toString(36);
+      discoveryRequest=id;
+      if(NATIVE_DM){window.parent.postMessage({__vwbNativeVersionDiscovery:true,id},'*');return;}
+      if(window.parent!==window){window.parent.postMessage({__vwbHost:'version-discovery',id},'*');return;}
+      // Standalone browser fixture / preview without a VS Code host.
+      let count=0;try{count=Number(window.localStorage.getItem(DISCOVERY_KEY));}catch(_){}
+      count=Number.isSafeInteger(count)&&count>=0?Math.min(count+1,Number.MAX_SAFE_INTEGER):1;
+      try{window.localStorage.setItem(DISCOVERY_KEY,String(count));}catch(_){}
+      renderDiscoveryCount(count);
+    }
+    window.addEventListener('message',e=>{
+      const d=e.data;
+      if(e.source!==window.parent||!d||d.__vwbVersionDiscoveryResult!==true||d.id!==discoveryRequest)return;
+      discoveryRequest=null;
+      if(d.ok===true)renderDiscoveryCount(d.count);
+    });
+    function showRewardTip(hue){
       hideActionTooltip();badge.dataset.vwbCelebrating='1';
       const tip=document.createElement('div');tip.id='__vwb_version_reward_tip';tip.setAttribute('role','region');tip.setAttribute('aria-label','Easter egg VWB');
       const message=document.createElement('strong');message.textContent='🎉 Tu as trouvé l’easter egg !';
+      const countLabel=document.createElement('small');countLabel.className='vwb-version-discovery-count';countLabel.hidden=true;
       const link=document.createElement('a');link.href=REPOSITORY_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Découvrir VWB sur GitHub ↗';
       link.addEventListener('click',function(e){
         e.preventDefault();e.stopPropagation();if(!e.isTrusted||!tip.classList.contains('show'))return;
@@ -81,15 +114,15 @@
         else if(window.parent!==window)window.parent.postMessage({__vwbHost:'open-vwb-repository'},'*');
         else window.open(REPOSITORY_URL,'_blank','noopener,noreferrer');
       });
-      tip.append(message,link);rewardTip=tip;vwbUiMount.appendChild(tip);
-      for(const key of ['background','color','border-color'])tip.style.setProperty(key,badge.style.getPropertyValue(key),'important');
+      tip.append(message,countLabel,link);rewardTip=tip;vwbUiMount.appendChild(tip);
+      paintReward(hue);
       positionRewardTip();void tip.offsetHeight;
       requestAnimationFrame(()=>{if(rewardTip===tip){tip.classList.add('show');positionRewardTip();}});
       window.addEventListener('resize',positionRewardTip,{passive:true});
       window.visualViewport?.addEventListener('resize',positionRewardTip,{passive:true});
     }
     function hideRewardTip(){
-      const tip=rewardTip;if(!tip)return;rewardTip=null;tip.classList.remove('show');tip.inert=true;
+      const tip=rewardTip;if(!tip)return;rewardTip=null;discoveryRequest=null;tip.classList.remove('show');tip.inert=true;
       window.removeEventListener('resize',positionRewardTip);window.visualViewport?.removeEventListener('resize',positionRewardTip);
       setTimeout(()=>{tip.remove();delete badge.dataset.vwbCelebrating;},190);
     }
@@ -108,9 +141,9 @@
       }
       setTimeout(function(){layer.remove();},4000);
     }
-    function celebrate(){
-      locked=true;clicks=0;activeRound=[];clearIdle();confetti();showRewardTip();const start=performance.now();
-      rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)');positionRewardTip();},65);
+    function celebrate(hue){
+      locked=true;clicks=0;activeRound=[];clearIdle();confetti();showRewardTip(hue);recordDiscovery();const start=performance.now();
+      rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)',hue);positionRewardTip();},65);
       setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;hideRewardTip();restore();setTimeout(function(){locked=false;},2000);},4000);
     }
     function tap(){
@@ -120,8 +153,8 @@
       const color=activeRound[clicks];
       clicks++;
       tint('hsl('+color.hue+' '+color.saturation+'% '+color.lightness+'%)',
-           'hsl('+color.hue+' 95% 94%)');
-      if(clicks>=REQUIRED_CLICKS){celebrate();return;}
+           'hsl('+color.hue+' 95% 94%)',color.hue);
+      if(clicks>=REQUIRED_CLICKS){celebrate(color.hue);return;}
       idleTimer=setTimeout(reset,CLICK_WINDOW_MS);
     }
     badge.addEventListener('click',function(e){

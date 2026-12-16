@@ -2630,7 +2630,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_crumb_menu .vwb-crumb-menu-actions{flex:1 1 auto!important;min-height:0!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;}
 
 /* Version easter egg: same tooltip surface and fade, independent of hover. */
-#__vwb_version_reward_tip{box-sizing:border-box!important;width:max-content!important;max-width:min(330px,calc(100vw - 16px))!important;text-align:center!important;transition:opacity .17s ease,transform .17s ease,visibility .17s,background .16s ease,color .16s ease,border-color .16s ease!important;box-shadow:0 13px 38px rgba(0,0,0,.5),0 0 16px -4px currentColor!important;}
+#__vwb_version_reward_tip{box-sizing:border-box!important;width:max-content!important;max-width:min(330px,calc(100vw - 16px))!important;text-align:center!important;transition:opacity .17s ease,transform .17s ease,visibility .17s,background .16s ease,color .16s ease,border-color .16s ease!important;box-shadow:0 13px 38px rgba(0,0,0,.5),0 0 9px -5px currentColor!important;}
 #__vwb_version_reward_tip.show{pointer-events:auto!important;}
 #__vwb_version_reward_tip strong,#__vwb_version_reward_tip a{display:block!important;color:inherit!important;font:inherit!important;overflow-wrap:anywhere!important;}
 #__vwb_version_reward_tip strong{font-weight:650!important;}
@@ -2638,3 +2638,7 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_version_reward_tip a:focus-visible{outline:2px solid currentColor!important;outline-offset:2px!important;border-radius:2px!important;}
 :host(.__vwb_dm_detached:not(.__vwb_dm_mirror)) #__vwb_version_reward_tip{visibility:hidden!important;pointer-events:none!important;}
 @media(prefers-reduced-motion:reduce){#__vwb_version_reward_tip{transition:none!important;transform:none!important;}}
+
+/* DEV.3 — restrained discovery counter, only displayed after a repeat. */
+#__vwb_version_reward_tip .vwb-version-discovery-count{display:block!important;font:400 10px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:inherit!important;opacity:.76!important;margin-top:3px!important;}
+#__vwb_version_reward_tip .vwb-version-discovery-count[hidden]{display:none!important;}
