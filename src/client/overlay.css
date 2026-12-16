@@ -129,8 +129,8 @@
 #__vwb_tooltip.crumb-info{white-space:pre-line;max-width:min(460px,calc(100vw - 24px))}
 #__vwb_tooltip.field-info{white-space:pre-line}
 /* V0.7.8 : bulles VWB personnalisées, réactives, sans délai natif du title. */
-#__vwb_action_tip,#__vwb_category_tip{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;display:block!important;max-width:min(330px,calc(100vw - 18px))!important;padding:9px 11px!important;border-radius:9px!important;border:1px solid #526d90!important;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985))!important;color:#ebf5ff!important;box-shadow:0 13px 38px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.07)!important;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;letter-spacing:normal!important;white-space:normal!important;overflow-wrap:anywhere!important;opacity:0!important;visibility:hidden!important;transform:translateY(5px) scale(.98)!important;transition:opacity .17s ease,transform .17s ease,visibility .17s!important;backdrop-filter:blur(14px)!important;-webkit-backdrop-filter:blur(14px)!important}
-#__vwb_action_tip.show,#__vwb_category_tip.show{opacity:1!important;visibility:visible!important;transform:translateY(0) scale(1)!important}
+#__vwb_action_tip,#__vwb_category_tip,#__vwb_version_reward_tip{position:fixed!important;z-index:2147483647!important;pointer-events:none!important;display:block!important;max-width:min(330px,calc(100vw - 18px))!important;padding:9px 11px!important;border-radius:9px!important;border:1px solid #526d90!important;background:linear-gradient(155deg,rgba(31,43,60,.985),rgba(15,22,33,.985))!important;color:#ebf5ff!important;box-shadow:0 13px 38px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.07)!important;font:500 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;letter-spacing:normal!important;white-space:normal!important;overflow-wrap:anywhere!important;opacity:0!important;visibility:hidden!important;transform:translateY(5px) scale(.98)!important;transition:opacity .17s ease,transform .17s ease,visibility .17s!important;backdrop-filter:blur(14px)!important;-webkit-backdrop-filter:blur(14px)!important}
+#__vwb_action_tip.show,#__vwb_category_tip.show,#__vwb_version_reward_tip.show{opacity:1!important;visibility:visible!important;transform:translateY(0) scale(1)!important}
 /* La bulle de la poignée reprend sa taille naturelle, comme en V0.8.44. */
 @keyframes __vwb_ready_shake{0%,100%{translate:0 0}20%{translate:-2px 0}40%{translate:2px 0}60%{translate:-1.5px 0}80%{translate:1.5px 0}}
 #__vwb_action_tip.show.vwb-gesture-ready{animation:__vwb_ready_shake .42s ease-in-out infinite!important;border-color:#4fd18b!important}
@@ -2628,3 +2628,13 @@ html.__vwb_favorite_grabbing,html.__vwb_favorite_grabbing body,html.__vwb_favori
 #__vwb_crumb_menu{box-sizing:border-box!important;flex-direction:column!important;width:max-content!important;min-width:min(210px,calc(100vw - 16px))!important;max-width:min(320px,calc(100vw - 16px))!important;max-height:calc(100vh - 16px)!important;overflow:hidden!important;}
 #__vwb_crumb_menu .title{flex:0 1 auto!important;min-height:0!important;max-height:min(100px,25vh)!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;white-space:normal!important;overflow-wrap:anywhere!important;user-select:text!important;-webkit-user-select:text!important;}
 #__vwb_crumb_menu .vwb-crumb-menu-actions{flex:1 1 auto!important;min-height:0!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;}
+
+/* Version easter egg: same tooltip surface and fade, independent of hover. */
+#__vwb_version_reward_tip{box-sizing:border-box!important;width:max-content!important;max-width:min(330px,calc(100vw - 16px))!important;text-align:center!important;transition:opacity .17s ease,transform .17s ease,visibility .17s,background .16s ease,color .16s ease,border-color .16s ease!important;box-shadow:0 13px 38px rgba(0,0,0,.5),0 0 16px -4px currentColor!important;}
+#__vwb_version_reward_tip.show{pointer-events:auto!important;}
+#__vwb_version_reward_tip strong,#__vwb_version_reward_tip a{display:block!important;color:inherit!important;font:inherit!important;overflow-wrap:anywhere!important;}
+#__vwb_version_reward_tip strong{font-weight:650!important;}
+#__vwb_version_reward_tip a{margin-top:5px!important;text-decoration:underline!important;cursor:pointer!important;}
+#__vwb_version_reward_tip a:focus-visible{outline:2px solid currentColor!important;outline-offset:2px!important;border-radius:2px!important;}
+:host(.__vwb_dm_detached:not(.__vwb_dm_mirror)) #__vwb_version_reward_tip{visibility:hidden!important;pointer-events:none!important;}
+@media(prefers-reduced-motion:reduce){#__vwb_version_reward_tip{transition:none!important;transform:none!important;}}

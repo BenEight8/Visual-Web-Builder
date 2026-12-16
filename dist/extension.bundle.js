@@ -1632,6 +1632,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if(d.__vwbHost==='ready'){relayPreviewVisibility(pendingFrame,false);pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='open-vwb-repository'){if(fromCurrent&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'open-vwb-repository'});return;}
     if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
     if(d.__vwbHost==='source-sync-token'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)syncSourceToken(d.token);return;}
     if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
@@ -1796,6 +1797,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if (!message || typeof message !== 'object') return;
     if(message.command==='preview-shell-ready'){if(!session.disposed&&session.panel===panel)confirmRestoredShell();return;}
     if(message.command==='focus-entry-file'){if(session.panel===panel&&!session.disposed&&panel.visible)await focusPreviewEntry(session);return;}
+    if(message.command==='open-vwb-repository'){if(session.panel===panel&&!session.disposed&&panel.visible&&vscode.workspace.isTrusted===true)try{await vscode.env.openExternal(vscode.Uri.parse('https://github.com/BenEight8/Visual-Web-Builder'));}catch(_){}return;}
     if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;
@@ -2219,6 +2221,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,viewportNarrow:dm.viewportNarrow===true,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
+    if(m.type==='open-vwb-repository'){if(native&&panel.visible&&vscode.workspace.isTrusted===true)try{await vscode.env.openExternal(vscode.Uri.parse('https://github.com/BenEight8/Visual-Web-Builder'));}catch(_){}return;}
     if(m.type==='editor-tab'){if(panel.active&&vscode.workspace.isTrusted===true&&typeof m.reverse==='boolean'){try{await vscode.commands.executeCommand(m.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(m.type==='vwb-settings-request'){if(native&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterOpen',panel,'dm',m.anchor,session.dmIdle?undefined:vscode.Uri.file(session.entryHtml));return;}
     if(m.type==='vwb-settings-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterAction',panel,m.instance,m.action,m.payload);return;}
@@ -3026,6 +3029,7 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   window.addEventListener('message',e=>{
     const d=e.data;if(!d||typeof d!=='object')return;
     if(e.source===frame.contentWindow){
+      if(d.__vwbNativeOpenRepository===true){api.postMessage({type:'open-vwb-repository'});return;}
       if(d.__vwbNativeEditorTab===true&&typeof d.reverse==='boolean'){api.postMessage({type:'editor-tab',reverse:d.reverse});return;}
       if(d.__vwbNativeViewport===true&&typeof d.narrow==='boolean'){send({type:'viewport-narrow',narrow:d.narrow});return;}
       if(d.__vwbNativeSearchOpen===true&&typeof d.open==='boolean'){bar.classList.toggle('dm-search-open',d.open);return;}
@@ -11802,7 +11806,7 @@ function clientScript(config = {}) {
     return hit?hit===target||target.contains(hit):vwbUiHovered(target);
   }
   function actionTipHovered(target){return target===updateTipButton?updateActuallyHovered():target===settingsButton?settingsActuallyHovered():target===versionBadge?versionActuallyHovered():menuTipButton(target)?menuButtonActuallyHovered(target):vwbUiHovered(target);}
-  function actionTipBlocked(target){return !!(target?.classList.contains('__vwb_canvas_label')&&target.scrollWidth<=target.clientWidth+1)||!!(target?.matches('.vwb-family-more,.vwb-family-chain')&&target.getAttribute('aria-expanded')==='true')||!!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
+  function actionTipBlocked(target){return !!(target===versionBadge&&versionBadge?.dataset.vwbCelebrating==='1')||!!(target?.classList.contains('__vwb_canvas_label')&&target.scrollWidth<=target.clientWidth+1)||!!(target?.matches('.vwb-family-more,.vwb-family-chain')&&target.getAttribute('aria-expanded')==='true')||!!(target===updateTipButton&&updatePopupOpen)||!!(target===settingsButton&&settingsPopupOpen)||copyHoverBlocked(target)||historyPopup.classList.contains('open')||!!(target===searchToggle&&STATE.searchOpen)||!!(target===opacityToggle&&opacityPanel.classList.contains('open'))||!!(target===domSearchButton&&domSearchPanel.classList.contains('open'));}
   function restoreActionTipIfHovered(target){
     if(!target||!target.isConnected||actionTipBlocked(target))return;
     if(menuTipButton(target)){
@@ -12051,17 +12055,17 @@ function clientScript(config = {}) {
   // offsetWidth/Height mesurent la vraie taille, sans être faussés par
   // scale(.98)/translateY(5px) de l'animation du tooltip.
   let actionTipPositionFrame=0;
-  function positionActionTooltip(target,forcePinnedDockReposition){
-    if(!target||!target.isConnected||!actionTooltip.isConnected)return;
-    actionTooltip.classList.toggle('vwb-environment-tip',target.id==='__vwb_environment');
-    actionTooltip.classList.toggle('vwb-version-tip',target===versionBadge);
-    actionTooltip.classList.toggle('vwb-reload-tip',target===navReload);
-    actionTooltip.classList.toggle('vwb-source-tip',target.id==='__vwb_reveal');
-    if(target.id==='__vwb_environment')actionTooltip.style.setProperty('--vwb-env-opacity',String(effectiveInterfaceOpacity(root)));
-    if(!forcePinnedDockReposition&&dockToggleTipPin&&dockToggleTipPin.target===target)return;
+  function positionActionTooltip(target,forcePinnedDockReposition,surface=actionTooltip){
+    if(!target||!target.isConnected||!surface.isConnected)return;
+    surface.classList.toggle('vwb-environment-tip',target.id==='__vwb_environment');
+    surface.classList.toggle('vwb-version-tip',target===versionBadge);
+    surface.classList.toggle('vwb-reload-tip',target===navReload);
+    surface.classList.toggle('vwb-source-tip',target.id==='__vwb_reveal');
+    if(target.id==='__vwb_environment')surface.style.setProperty('--vwb-env-opacity',String(effectiveInterfaceOpacity(root)));
+    if(surface===actionTooltip&&!forcePinnedDockReposition&&dockToggleTipPin&&dockToggleTipPin.target===target)return;
     const r=target.getBoundingClientRect();
-    const w=actionTooltip.offsetWidth||actionTooltip.getBoundingClientRect().width;
-    const h=actionTooltip.offsetHeight||actionTooltip.getBoundingClientRect().height;
+    const w=surface.offsetWidth||surface.getBoundingClientRect().width;
+    const h=surface.offsetHeight||surface.getBoundingClientRect().height;
     // Espacement / ancrage EXACTS du profil historique V0.8.44/V0.8.48 :
     // les boutons du bandeau utilisent le haut commun de la barre, écart 7 px.
     // Aucun algorithme de collision avec les autres barres / infobulles.
@@ -12097,8 +12101,8 @@ function clientScript(config = {}) {
     const proposed=above>=viewTop+pad?above:base.bottom+gap;
     const top=clamp(proposed,viewTop+pad,viewBottom-h-pad);
     const leftPx=Math.round(left)+'px',topPx=Math.round(top)+'px';
-    if(actionTooltip.style.left!==leftPx)actionTooltip.style.left=leftPx;
-    if(actionTooltip.style.top!==topPx)actionTooltip.style.top=topPx;
+    if(surface.style.left!==leftPx)surface.style.left=leftPx;
+    if(surface.style.top!==topPx)surface.style.top=topPx;
   }
   function scheduleActionTipPosition(){
     if(actionTipPositionFrame)return;

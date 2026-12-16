@@ -953,6 +953,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
       if(d.__vwbHost==='ready'){relayPreviewVisibility(pendingFrame,false);pendingReady=true;pendingSourceSyncToken=e.origin===new URL(initialUrl).origin?d.sourceSyncToken:null;if(validDockToken(d.dockToken)){pendingDockToken=d.dockToken;pendingDockOrigin=e.origin;}childCommand('quiet-loading-ready');finishSeamlessReload();}
       return; // Ne pas afficher les diagnostics du document encore invisible.
     }
+    if(d.__vwbHost==='open-vwb-repository'){if(fromCurrent&&e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'open-vwb-repository'});return;}
     if(d.__vwbHost==='editor-tab'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame&&typeof d.reverse==='boolean')vscode.postMessage({command:'editor-tab',reverse:d.reverse});return;}
     if(d.__vwbHost==='source-sync-token'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)syncSourceToken(d.token);return;}
     if(d.__vwbHost==='source-sync-result'){if(e.origin===new URL(initialUrl).origin&&!pendingFrame)vscode.postMessage({command:'source-sync-result',id:d.id,token:d.token,count:d.count,reason:d.reason});return;}
@@ -1117,6 +1118,7 @@ body{display:block!important;min-width:0!important;max-width:none!important}
     if (!message || typeof message !== 'object') return;
     if(message.command==='preview-shell-ready'){if(!session.disposed&&session.panel===panel)confirmRestoredShell();return;}
     if(message.command==='focus-entry-file'){if(session.panel===panel&&!session.disposed&&panel.visible)await focusPreviewEntry(session);return;}
+    if(message.command==='open-vwb-repository'){if(session.panel===panel&&!session.disposed&&panel.visible&&vscode.workspace.isTrusted===true)try{await vscode.env.openExternal(vscode.Uri.parse('https://github.com/BenEight8/Visual-Web-Builder'));}catch(_){}return;}
     if(message.command==='editor-tab'){if(session.panel===panel&&!session.disposed&&panel.active&&vscode.workspace.isTrusted===true&&typeof message.reverse==='boolean'){try{await vscode.commands.executeCommand(message.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(message.command==='vwb-php-logs-read'){
       if(session.disposed||session.panel!==panel||!panel.visible||!session.phpMode||session.phpInternalSource||vscode.workspace.isTrusted!==true||!Number.isSafeInteger(message.id)||message.id<1)return;

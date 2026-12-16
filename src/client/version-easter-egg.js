@@ -6,7 +6,8 @@
     const REQUIRED_CLICKS=8;
     const CLICK_WINDOW_MS=3000;
     let clicks=0,idleTimer=0,rainbowTimer=0,locked=false;
-    let activeRound=[],previousRound=[];
+    let activeRound=[],previousRound=[],rewardTip=null;
+    const REPOSITORY_URL='https://github.com/BenEight8/Visual-Web-Builder';
     badge.tabIndex=0;
     badge.setAttribute('role','button');
     badge.setAttribute('aria-label','Version de Visual Web Builder');
@@ -64,6 +65,33 @@
       badge.style.setProperty('background',bg,'important');
       badge.style.setProperty('color',fg,'important');
       badge.style.setProperty('border-color',fg,'important');
+      if(rewardTip){for(const [key,value] of [['background',bg],['color',fg],['border-color',fg]])rewardTip.style.setProperty(key,value,'important');}
+    }
+    function positionRewardTip(){
+      if(rewardTip?.isConnected)positionActionTooltip(badge,true,rewardTip);
+    }
+    function showRewardTip(){
+      hideActionTooltip();badge.dataset.vwbCelebrating='1';
+      const tip=document.createElement('div');tip.id='__vwb_version_reward_tip';tip.setAttribute('role','region');tip.setAttribute('aria-label','Easter egg VWB');
+      const message=document.createElement('strong');message.textContent='🎉 Tu as trouvé l’easter egg !';
+      const link=document.createElement('a');link.href=REPOSITORY_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Découvrir VWB sur GitHub ↗';
+      link.addEventListener('click',function(e){
+        e.preventDefault();e.stopPropagation();if(!e.isTrusted||!tip.classList.contains('show'))return;
+        if(NATIVE_DM)window.parent.postMessage({__vwbNativeOpenRepository:true},'*');
+        else if(window.parent!==window)window.parent.postMessage({__vwbHost:'open-vwb-repository'},'*');
+        else window.open(REPOSITORY_URL,'_blank','noopener,noreferrer');
+      });
+      tip.append(message,link);rewardTip=tip;vwbUiMount.appendChild(tip);
+      for(const key of ['background','color','border-color'])tip.style.setProperty(key,badge.style.getPropertyValue(key),'important');
+      positionRewardTip();void tip.offsetHeight;
+      requestAnimationFrame(()=>{if(rewardTip===tip){tip.classList.add('show');positionRewardTip();}});
+      window.addEventListener('resize',positionRewardTip,{passive:true});
+      window.visualViewport?.addEventListener('resize',positionRewardTip,{passive:true});
+    }
+    function hideRewardTip(){
+      const tip=rewardTip;if(!tip)return;rewardTip=null;tip.classList.remove('show');tip.inert=true;
+      window.removeEventListener('resize',positionRewardTip);window.visualViewport?.removeEventListener('resize',positionRewardTip);
+      setTimeout(()=>{tip.remove();delete badge.dataset.vwbCelebrating;},190);
     }
     function clearIdle(){if(idleTimer){clearTimeout(idleTimer);idleTimer=0;}}
     function reset(){clearIdle();clicks=0;activeRound=[];restore();}
@@ -81,9 +109,9 @@
       setTimeout(function(){layer.remove();},4000);
     }
     function celebrate(){
-      locked=true;clicks=0;activeRound=[];clearIdle();confetti();const start=performance.now();
-      rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)');},65);
-      setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;restore();setTimeout(function(){locked=false;},2000);},4000);
+      locked=true;clicks=0;activeRound=[];clearIdle();confetti();showRewardTip();const start=performance.now();
+      rainbowTimer=setInterval(function(){const hue=((performance.now()-start)/11)%360;tint('hsl('+hue+' 65% 26%)','hsl('+((hue+165)%360)+' 100% 87%)');positionRewardTip();},65);
+      setTimeout(function(){clearInterval(rainbowTimer);rainbowTimer=0;hideRewardTip();restore();setTimeout(function(){locked=false;},2000);},4000);
     }
     function tap(){
       if(locked)return;

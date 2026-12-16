@@ -208,6 +208,7 @@ async function openDetachedController(session=previewSessions.get(activeSessionI
   const send=(refresh=false)=>{if(session.detached!==dm||idle)return;void detachedSend(session,{command:'dm-control',enabled:true,channel:dm.channel,mirror:!native,native,viewportNarrow:dm.viewportNarrow===true,refresh:refresh===true});};
   async function receive(m){
     if(session.detached!==dm||session.disposed||!m||typeof m!=='object')return;
+    if(m.type==='open-vwb-repository'){if(native&&panel.visible&&vscode.workspace.isTrusted===true)try{await vscode.env.openExternal(vscode.Uri.parse('https://github.com/BenEight8/Visual-Web-Builder'));}catch(_){}return;}
     if(m.type==='editor-tab'){if(panel.active&&vscode.workspace.isTrusted===true&&typeof m.reverse==='boolean'){try{await vscode.commands.executeCommand(m.reverse?'workbench.action.quickOpenLeastRecentlyUsedEditor':'workbench.action.quickOpenPreviousRecentlyUsedEditor');}catch(_){}}return;}
     if(m.type==='vwb-settings-request'){if(native&&panel.visible)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterOpen',panel,'dm',m.anchor,session.dmIdle?undefined:vscode.Uri.file(session.entryHtml));return;}
     if(m.type==='vwb-settings-action'){if(native)await vscode.commands.executeCommand('visualWebBuilderDev.settingsCenterAction',panel,m.instance,m.action,m.payload);return;}
@@ -1015,6 +1016,7 @@ function detachedNativeShell(html,idle=false,persisted=null,mountUpdatePopup=nul
   window.addEventListener('message',e=>{
     const d=e.data;if(!d||typeof d!=='object')return;
     if(e.source===frame.contentWindow){
+      if(d.__vwbNativeOpenRepository===true){api.postMessage({type:'open-vwb-repository'});return;}
       if(d.__vwbNativeEditorTab===true&&typeof d.reverse==='boolean'){api.postMessage({type:'editor-tab',reverse:d.reverse});return;}
       if(d.__vwbNativeViewport===true&&typeof d.narrow==='boolean'){send({type:'viewport-narrow',narrow:d.narrow});return;}
       if(d.__vwbNativeSearchOpen===true&&typeof d.open==='boolean'){bar.classList.toggle('dm-search-open',d.open);return;}
